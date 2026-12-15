@@ -1,0 +1,6 @@
+{
+  "name": "TorqueBay",
+  "description": "Mobile-first automotive repair community for looking up common vehicle problems, sharing step-by-step photo repair guides, managing your personal garage, and rating verified fixes.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,12 @@
+{
+  "projectId": "audi-dtc",
+  "appId": "1:35111434704:web:25d115709bdbf8ae9361d5",
+  "apiKey": "AIzaSyAU2q1pvW13B5x3TH-OP8NfGX9MnM78LVo",
+  "authDomain": "audi-dtc.firebaseapp.com",
+  "firestoreDatabaseId": "ai-studio-4f6bebdd-8912-4c05-b7ed-c763b8520ba5",
+  "storageBucket": "audi-dtc.firebasestorage.app",
+  "messagingSenderId": "35111434704",
+  "measurementId": "",
+  "oAuthClientId": "35111434704-6era87heef9vg3o37rmlvcnibusilu2e.apps.googleusercontent.com",
+  "recaptchaSiteKey": ""
+}

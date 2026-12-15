@@ -1,0 +1,700 @@
+{
+  "entities": {
+    "UserPublic": {
+      "title": "UserPublic",
+      "description": "Public mechanic and car owner profile visible on repair guides and profile pages.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "username": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 40
+        },
+        "photoUrl": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "bio": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "reputationScore": {
+          "type": "number"
+        },
+        "guidesCount": {
+          "type": "number"
+        },
+        "isVerifiedMechanic": {
+          "type": "boolean"
+        },
+        "isSuspended": {
+          "type": "boolean"
+        },
+        "joinedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "uid",
+        "username",
+        "photoUrl",
+        "bio",
+        "reputationScore",
+        "guidesCount",
+        "isVerifiedMechanic",
+        "isSuspended",
+        "joinedAt",
+        "updatedAt"
+      ]
+    },
+    "UserPrivate": {
+      "title": "UserPrivate",
+      "description": "Isolated user PII (email address) restricted strictly to the owner and admins.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "emailVerified": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "email", "emailVerified", "createdAt", "updatedAt"]
+    },
+    "AdminRole": {
+      "title": "AdminRole",
+      "description": "Trusted admin role assignment document keyed by Firebase Auth UID.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "grantedBy": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "email", "grantedBy", "createdAt"]
+    },
+    "ModeratorRole": {
+      "title": "ModeratorRole",
+      "description": "Trusted moderator role assignment document keyed by Firebase Auth UID. Strictly managed by Admins.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "username": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "grantedBy": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "username", "grantedBy", "createdAt"]
+    },
+    "GarageCar": {
+      "title": "GarageCar",
+      "description": "A vehicle saved in a user's personal My Garage list for one-click access.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "vehicleId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "year": {
+          "type": "number"
+        },
+        "make": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 50
+        },
+        "model": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "engine": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "nickname": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "mileage": {
+          "type": "number"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "ownerId",
+        "vehicleId",
+        "year",
+        "make",
+        "model",
+        "engine",
+        "nickname",
+        "mileage",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Vehicle": {
+      "title": "Vehicle",
+      "description": "Catalog vehicle model entry with aggregate problem and guide counts.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "year": {
+          "type": "number"
+        },
+        "make": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 50
+        },
+        "model": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "engine": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "trim": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "bodyStyle": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "problemCount": {
+          "type": "number"
+        },
+        "guideCount": {
+          "type": "number"
+        },
+        "createdBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "year",
+        "make",
+        "model",
+        "engine",
+        "trim",
+        "bodyStyle",
+        "problemCount",
+        "guideCount",
+        "createdBy",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Problem": {
+      "title": "Problem",
+      "description": "Known common mechanical or electrical failure for a specific vehicle.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "vehicleId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "category": {
+          "type": "string",
+          "enum": ["Engine", "Transmission", "Electrical", "Brakes", "Suspension", "AC/Heating"]
+        },
+        "title": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 140
+        },
+        "symptoms": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "dtcCodes": {
+          "type": "array"
+        },
+        "severity": {
+          "type": "string",
+          "enum": ["Low", "Medium", "High", "Safety Critical"]
+        },
+        "fixCount": {
+          "type": "number"
+        },
+        "createdBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdByName": {
+          "type": "string",
+          "maxLength": 50
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "vehicleId",
+        "category",
+        "title",
+        "symptoms",
+        "dtcCodes",
+        "severity",
+        "fixCount",
+        "createdBy",
+        "createdByName",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Guide": {
+      "title": "Guide",
+      "description": "Community step-by-step repair guide with tools, part numbers, steps, and captioned photos.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "vehicleId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "problemId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "vehicleLabel": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "problemTitle": {
+          "type": "string",
+          "maxLength": 140
+        },
+        "category": {
+          "type": "string",
+          "enum": ["Engine", "Transmission", "Electrical", "Brakes", "Suspension", "AC/Heating"]
+        },
+        "authorId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "authorName": {
+          "type": "string",
+          "maxLength": 50
+        },
+        "authorPhotoUrl": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "authorReputation": {
+          "type": "number"
+        },
+        "authorVerified": {
+          "type": "boolean"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 140
+        },
+        "summary": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "difficulty": {
+          "type": "string",
+          "enum": ["Beginner", "Intermediate", "Advanced"]
+        },
+        "estimatedTime": {
+          "type": "string",
+          "enum": ["15-30 mins", "30-60 mins", "1-2 hours", "2-4 hours", "Half day+"]
+        },
+        "tools": {
+          "type": "array"
+        },
+        "parts": {
+          "type": "array"
+        },
+        "steps": {
+          "type": "array"
+        },
+        "photos": {
+          "type": "array"
+        },
+        "ratingSum": {
+          "type": "number"
+        },
+        "ratingCount": {
+          "type": "number"
+        },
+        "averageRating": {
+          "type": "number"
+        },
+        "helpfulCount": {
+          "type": "number"
+        },
+        "commentCount": {
+          "type": "number"
+        },
+        "isVerifiedGuide": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "vehicleId",
+        "problemId",
+        "vehicleLabel",
+        "problemTitle",
+        "category",
+        "authorId",
+        "authorName",
+        "authorPhotoUrl",
+        "authorReputation",
+        "authorVerified",
+        "title",
+        "summary",
+        "difficulty",
+        "estimatedTime",
+        "tools",
+        "parts",
+        "steps",
+        "photos",
+        "ratingSum",
+        "ratingCount",
+        "averageRating",
+        "helpfulCount",
+        "commentCount",
+        "isVerifiedGuide",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "GuideVote": {
+      "title": "GuideVote",
+      "description": "Single vote and star rating record per user per guide.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 260,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "guideId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "voterId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "stars": {
+          "type": "number"
+        },
+        "helpful": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "guideId", "voterId", "stars", "helpful", "createdAt", "updatedAt"]
+    },
+    "GuideComment": {
+      "title": "GuideComment",
+      "description": "Questions and repair follow-up comments attached to a repair guide.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "guideId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "authorId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "authorName": {
+          "type": "string",
+          "maxLength": 50
+        },
+        "authorVerified": {
+          "type": "boolean"
+        },
+        "body": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 600
+        },
+        "isQuestion": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "guideId",
+        "authorId",
+        "authorName",
+        "authorVerified",
+        "body",
+        "isQuestion",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SiteSettings": {
+      "title": "SiteSettings",
+      "description": "Site-wide announcement and operational configuration controlled by admins.",
+      "type": "object",
+      "properties": {
+        "announcement": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "allowCommunityVehicles": {
+          "type": "boolean"
+        },
+        "maintenanceNotice": {
+          "type": "boolean"
+        },
+        "updatedBy": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "announcement",
+        "allowCommunityVehicles",
+        "maintenanceNotice",
+        "updatedBy",
+        "updatedAt"
+      ]
+    },
+    "SeedMeta": {
+      "title": "SeedMeta",
+      "description": "One-time starter catalog initialization flag.",
+      "type": "object",
+      "properties": {
+        "seeded": {
+          "type": "boolean"
+        },
+        "seededBy": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "seededAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["seeded", "seededBy", "seededAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserPublic" },
+      "description": "Public user profile metrics and mechanic verification badges."
+    },
+    "/users_private/{userId}": {
+      "schema": { "$ref": "#/entities/UserPrivate" },
+      "description": "Private user PII such as email address, restricted to owner and admin."
+    },
+    "/admins/{userId}": {
+      "schema": { "$ref": "#/entities/AdminRole" },
+      "description": "Admin role grants keyed by user UID."
+    },
+    "/moderators/{userId}": {
+      "schema": { "$ref": "#/entities/ModeratorRole" },
+      "description": "Moderator role grants keyed by user UID, exclusively assigned or revoked by Admins."
+    },
+    "/garage_cars/{garageCarId}": {
+      "schema": { "$ref": "#/entities/GarageCar" },
+      "description": "Personal saved vehicles in a user's My Garage."
+    },
+    "/vehicles/{vehicleId}": {
+      "schema": { "$ref": "#/entities/Vehicle" },
+      "description": "Vehicle catalog entries filterable by year, make, model, and engine."
+    },
+    "/problems/{problemId}": {
+      "schema": { "$ref": "#/entities/Problem" },
+      "description": "Common vehicle problems organized by automotive system category."
+    },
+    "/guides/{guideId}": {
+      "schema": { "$ref": "#/entities/Guide" },
+      "description": "Step-by-step repair guides with tools, parts, steps, and captioned photo URLs."
+    },
+    "/guide_votes/{voteId}": {
+      "schema": { "$ref": "#/entities/GuideVote" },
+      "description": "Deterministic composite ID votes (${guideId}_${voterId}) preventing self-votes and duplicates."
+    },
+    "/guide_comments/{commentId}": {
+      "schema": { "$ref": "#/entities/GuideComment" },
+      "description": "Q&A questions and comments attached to repair guides."
+    },
+    "/settings/{settingId}": {
+      "schema": { "$ref": "#/entities/SiteSettings" },
+      "description": "Admin-managed site configuration and announcement banner."
+    },
+    "/meta/{docId}": {
+      "schema": { "$ref": "#/entities/SeedMeta" },
+      "description": "One-time starter catalog seed sentinel."
+    }
+  }
+}

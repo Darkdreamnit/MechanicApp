@@ -1,0 +1,649 @@
+import React, { useMemo, useState } from 'react';
+import { ArrowDown, ArrowUp, Camera, Plus, Trash2, Upload, X } from 'lucide-react';
+import { uploadRepairPhoto } from '../services/uploadService';
+import {
+  ESTIMATED_TIMES,
+  type EstimatedTime,
+  GUIDE_DIFFICULTIES,
+  type GuideDifficulty,
+  type GuidePhoto,
+  type GuideStep,
+  type Problem,
+  type RepairGuide,
+  type Vehicle,
+} from '../types/repair';
+
+interface PostGuideModalProps {
+  open: boolean;
+  onClose: () => void;
+  vehicles: Vehicle[];
+  problems: Problem[];
+  initialVehicle?: Vehicle | null;
+  initialProblem?: Problem | null;
+  editingGuide?: RepairGuide | null;
+  onSubmitNew: (
+    vehicle: Vehicle,
+    problem: Problem,
+    payload: {
+      title: string;
+      summary: string;
+      difficulty: GuideDifficulty;
+      estimatedTime: EstimatedTime;
+      tools: string[];
+      parts: string[];
+      steps: GuideStep[];
+      photos: GuidePhoto[];
+    },
+  ) => Promise<void>;
+  onSubmitEdit: (
+    guideId: string,
+    payload: {
+      title: string;
+      summary: string;
+      difficulty: GuideDifficulty;
+      estimatedTime: EstimatedTime;
+      tools: string[];
+      parts: string[];
+      steps: GuideStep[];
+      photos: GuidePhoto[];
+    },
+  ) => Promise<void>;
+}
+
+export function PostGuideModal({
+  open,
+  onClose,
+  vehicles,
+  problems,
+  initialVehicle,
+  initialProblem,
+  editingGuide,
+  onSubmitNew,
+  onSubmitEdit,
+}: PostGuideModalProps) {
+  const defaultVehicleId =
+    editingGuide?.vehicleId || initialVehicle?.id || vehicles[0]?.id || '';
+  const [vehicleId, setVehicleId] = useState<string>(defaultVehicleId);
+
+  const matchingProblems = useMemo(
+    () => problems.filter((p) => p.vehicleId === vehicleId),
+    [problems, vehicleId],
+  );
+
+  const defaultProblemId =
+    editingGuide?.problemId ||
+    initialProblem?.id ||
+    matchingProblems[0]?.id ||
+    '';
+
+  const [problemId, setProblemId] = useState<string>(defaultProblemId);
+  const [title, setTitle] = useState(editingGuide?.title || '');
+  const [summary, setSummary] = useState(editingGuide?.summary || '');
+  const [difficulty, setDifficulty] = useState<GuideDifficulty>(
+    editingGuide?.difficulty || 'Beginner',
+  );
+  const [estimatedTime, setEstimatedTime] = useState<EstimatedTime>(
+    editingGuide?.estimatedTime || '30-60 mins',
+  );
+
+  const [tools, setTools] = useState<string[]>(editingGuide?.tools || []);
+  const [toolInput, setToolInput] = useState('');
+
+  const [parts, setParts] = useState<string[]>(editingGuide?.parts || []);
+  const [partInput, setPartInput] = useState('');
+
+  const [steps, setSteps] = useState<GuideStep[]>(
+    editingGuide?.steps.length
+      ? editingGuide.steps
+      : [
+          { stepNumber: 1, title: '', instruction: '' },
+          { stepNumber: 2, title: '', instruction: '' },
+        ],
+  );
+
+  const [photos, setPhotos] = useState<GuidePhoto[]>(editingGuide?.photos || []);
+  const [uploadingPhoto, setUploadingPhoto] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  if (!open) return null;
+
+  function addTool() {
+    const val = toolInput.trim();
+    if (!val) return;
+    if (tools.length >= 25) return;
+    setTools((prev) => [...prev, val]);
+    setToolInput('');
+  }
+
+  function addPart() {
+    const val = partInput.trim();
+    if (!val) return;
+    if (parts.length >= 25) return;
+    setParts((prev) => [...prev, val]);
+    setPartInput('');
+  }
+
+  function addStep() {
+    if (steps.length >= 30) return;
+    setSteps((prev) => [
+      ...prev,
+      { stepNumber: prev.length + 1, title: '', instruction: '' },
+    ]);
+  }
+
+  function moveStep(index: number, delta: -1 | 1) {
+    const target = index + delta;
+    if (target < 0 || target >= steps.length) return;
+    const copy = [...steps];
+    const [item] = copy.splice(index, 1);
+    copy.splice(target, 0, item);
+    setSteps(copy.map((s, i) => ({ ...s, stepNumber: i + 1 })));
+  }
+
+  async function handleFileUpload(e: React.ChangeEvent<HTMLInputElement>) {
+    const files = Array.from(e.target.files || []);
+    if (files.length === 0) return;
+    setError(null);
+    setUploadingPhoto(true);
+    try {
+      const remaining = 10 - photos.length;
+      const toUpload = files.slice(0, remaining);
+      for (const file of toUpload) {
+        const url = await uploadRepairPhoto(file);
+        setPhotos((prev) => [...prev, { url, caption: '' }]);
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Photo upload failed.');
+    } finally {
+      setUploadingPhoto(false);
+      e.target.value = '';
+    }
+  }
+
+  async function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    setError(null);
+
+    const payload = {
+      title,
+      summary,
+      difficulty,
+      estimatedTime,
+      tools,
+      parts,
+      steps: steps.map((s, idx) => ({
+        stepNumber: idx + 1,
+        title: s.title.trim() || `Step ${idx + 1}`,
+        instruction: s.instruction.trim(),
+      })),
+      photos,
+    };
+
+    if (payload.title.trim().length < 5) {
+      setError('Please enter a descriptive guide title (at least 5 characters).');
+      return;
+    }
+    if (payload.steps.filter((s) => s.instruction.length > 0).length === 0) {
+      setError('Please write at least one step-by-step instruction.');
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      if (editingGuide) {
+        await onSubmitEdit(editingGuide.id, payload);
+      } else {
+        const veh = vehicles.find((v) => v.id === vehicleId);
+        const prob = problems.find((p) => p.id === problemId && p.vehicleId === vehicleId);
+        if (!veh || !prob) {
+          throw new Error('Select a valid vehicle and common problem first.');
+        }
+        await onSubmitNew(veh, prob, payload);
+      }
+      onClose();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not publish repair guide.');
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/80 backdrop-blur-sm sm:p-4"
+      role="dialog"
+      aria-modal="true"
+      aria-label={editingGuide ? 'Edit repair guide' : 'Post your fix'}
+    >
+      <div className="w-full max-w-2xl max-h-[92vh] bg-[#131720] border border-white/10 rounded-t-3xl sm:rounded-2xl flex flex-col overflow-hidden">
+        {/* Sticky Modal Header */}
+        <div className="px-5 py-4 border-b border-white/10 flex items-center justify-between gap-4 shrink-0">
+          <div>
+            <h2 className="text-lg font-semibold text-white">
+              {editingGuide ? 'Edit Repair Guide' : 'Post Your Fix'}
+            </h2>
+            <p className="text-xs text-slate-400">
+              Share exact tools, part numbers, numbered steps, and captioned photos.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close repair guide builder"
+            className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-slate-400 hover:text-white"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+
+        {/* Scrollable Body */}
+        <form onSubmit={handleSubmit} className="overflow-y-auto p-5 space-y-5 flex-1">
+          {error && (
+            <div className="p-3 rounded-xl bg-red-500/10 border border-red-500/30 text-xs text-red-200">
+              {error}
+            </div>
+          )}
+
+          {/* Vehicle & Problem Selection (locked when editing) */}
+          {!editingGuide && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <label className="block space-y-1">
+                <span className="text-xs font-medium text-slate-300">Vehicle</span>
+                <select
+                  value={vehicleId}
+                  onChange={(e) => {
+                    const nextV = e.target.value;
+                    setVehicleId(nextV);
+                    const firstProb = problems.find((p) => p.vehicleId === nextV);
+                    setProblemId(firstProb?.id || '');
+                  }}
+                  className="w-full min-h-[44px] px-3 rounded-xl bg-[#0B0D10] border border-white/10 text-sm text-white"
+                >
+                  {vehicles.map((v) => (
+                    <option key={v.id} value={v.id}>
+                      {v.year} {v.make} {v.model}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <label className="block space-y-1">
+                <span className="text-xs font-medium text-slate-300">Problem</span>
+                <select
+                  value={problemId}
+                  onChange={(e) => setProblemId(e.target.value)}
+                  className="w-full min-h-[44px] px-3 rounded-xl bg-[#0B0D10] border border-white/10 text-sm text-white"
+                >
+                  {matchingProblems.length === 0 ? (
+                    <option value="">No problems logged for this car yet</option>
+                  ) : (
+                    matchingProblems.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        [{p.category}] {p.title}
+                      </option>
+                    ))
+                  )}
+                </select>
+              </label>
+            </div>
+          )}
+
+          {/* Title & Summary */}
+          <label className="block space-y-1">
+            <span className="text-xs font-medium text-slate-300">Guide Title</span>
+            <input
+              type="text"
+              required
+              minLength={5}
+              maxLength={140}
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              placeholder='e.g. "Replaced broken clock spring and cleared airbag light"'
+              className="w-full min-h-[44px] px-3.5 rounded-xl bg-[#0B0D10] border border-white/10 text-sm text-white placeholder:text-slate-500"
+            />
+          </label>
+
+          <label className="block space-y-1">
+            <span className="text-xs font-medium text-slate-300">Quick Summary</span>
+            <textarea
+              rows={2}
+              maxLength={500}
+              value={summary}
+              onChange={(e) => setSummary(e.target.value)}
+              placeholder="What fixed the issue and any gotchas to watch out for..."
+              className="w-full p-3.5 rounded-xl bg-[#0B0D10] border border-white/10 text-sm text-white placeholder:text-slate-500"
+            />
+          </label>
+
+          {/* Difficulty & Estimated Time */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <label className="block space-y-1">
+              <span className="text-xs font-medium text-slate-300">Difficulty</span>
+              <select
+                value={difficulty}
+                onChange={(e) => setDifficulty(e.target.value as GuideDifficulty)}
+                className="w-full min-h-[44px] px-3 rounded-xl bg-[#0B0D10] border border-white/10 text-sm text-white"
+              >
+                {GUIDE_DIFFICULTIES.map((d) => (
+                  <option key={d} value={d}>
+                    {d}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <label className="block space-y-1">
+              <span className="text-xs font-medium text-slate-300">Time Required</span>
+              <select
+                value={estimatedTime}
+                onChange={(e) => setEstimatedTime(e.target.value as EstimatedTime)}
+                className="w-full min-h-[44px] px-3 rounded-xl bg-[#0B0D10] border border-white/10 text-sm text-white"
+              >
+                {ESTIMATED_TIMES.map((t) => (
+                  <option key={t} value={t}>
+                    {t}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+
+          {/* Tools & Parts Lists */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className="space-y-2">
+              <span className="text-xs font-medium text-slate-300 block">Tools Needed</span>
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  value={toolInput}
+                  onChange={(e) => setToolInput(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      addTool();
+                    }
+                  }}
+                  placeholder="e.g. 10mm Deep Socket"
+                  className="flex-1 min-h-[42px] px-3 rounded-xl bg-[#0B0D10] border border-white/10 text-xs text-white"
+                />
+                <button
+                  type="button"
+                  onClick={addTool}
+                  className="min-h-[42px] px-3 rounded-xl bg-[#1D2432] hover:bg-[#273145] text-xs font-medium text-white shrink-0"
+                >
+                  Add
+                </button>
+              </div>
+              {tools.length > 0 && (
+                <ul className="space-y-1.5">
+                  {tools.map((t, idx) => (
+                    <li
+                      key={`${t}-${idx}`}
+                      className="flex items-center justify-between gap-2 px-3 py-1.5 rounded-lg bg-[#0B0D10] border border-white/10 text-xs text-slate-200"
+                    >
+                      <span className="truncate">{t}</span>
+                      <button
+                        type="button"
+                        onClick={() => setTools((prev) => prev.filter((_, i) => i !== idx))}
+                        aria-label={`Remove ${t}`}
+                        className="text-slate-400 hover:text-red-400"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+
+            <div className="space-y-2">
+              <span className="text-xs font-medium text-slate-300 block">
+                Parts &amp; Part Numbers
+              </span>
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  value={partInput}
+                  onChange={(e) => setPartInput(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      addPart();
+                    }
+                  }}
+                  placeholder="e.g. OEM #77900-TBA-A11"
+                  className="flex-1 min-h-[42px] px-3 rounded-xl bg-[#0B0D10] border border-white/10 font-mono text-xs text-white"
+                />
+                <button
+                  type="button"
+                  onClick={addPart}
+                  className="min-h-[42px] px-3 rounded-xl bg-[#1D2432] hover:bg-[#273145] text-xs font-medium text-white shrink-0"
+                >
+                  Add
+                </button>
+              </div>
+              {parts.length > 0 && (
+                <ul className="space-y-1.5">
+                  {parts.map((p, idx) => (
+                    <li
+                      key={`${p}-${idx}`}
+                      className="flex items-center justify-between gap-2 px-3 py-1.5 rounded-lg bg-[#0B0D10] border border-white/10 font-mono text-xs text-slate-200"
+                    >
+                      <span className="truncate">{p}</span>
+                      <button
+                        type="button"
+                        onClick={() => setParts((prev) => prev.filter((_, i) => i !== idx))}
+                        aria-label={`Remove ${p}`}
+                        className="text-slate-400 hover:text-red-400"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          </div>
+
+          {/* Numbered Steps */}
+          <div className="space-y-3">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-medium text-slate-300">
+                Step-by-Step Instructions
+              </span>
+              <button
+                type="button"
+                onClick={addStep}
+                className="inline-flex items-center gap-1 min-h-[36px] px-3 rounded-lg bg-[#1D2432] hover:bg-[#273145] text-xs font-medium text-white"
+              >
+                <Plus className="w-3.5 h-3.5 text-[#F97316]" />
+                Add Step
+              </button>
+            </div>
+
+            <div className="space-y-3">
+              {steps.map((step, idx) => (
+                <div
+                  key={`edit-step-${idx}`}
+                  className="p-3.5 rounded-xl bg-[#0B0D10] border border-white/10 space-y-2.5"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-mono font-semibold text-[#F97316]">
+                      Step {idx + 1}
+                    </span>
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        disabled={idx === 0}
+                        onClick={() => moveStep(idx, -1)}
+                        aria-label="Move step up"
+                        className="p-1.5 rounded-lg text-slate-400 hover:text-white disabled:opacity-30"
+                      >
+                        <ArrowUp className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        disabled={idx === steps.length - 1}
+                        onClick={() => moveStep(idx, 1)}
+                        aria-label="Move step down"
+                        className="p-1.5 rounded-lg text-slate-400 hover:text-white disabled:opacity-30"
+                      >
+                        <ArrowDown className="w-3.5 h-3.5" />
+                      </button>
+                      {steps.length > 1 && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setSteps((prev) =>
+                              prev
+                                .filter((_, i) => i !== idx)
+                                .map((s, newIdx) => ({ ...s, stepNumber: newIdx + 1 })),
+                            )
+                          }
+                          aria-label="Remove step"
+                          className="p-1.5 rounded-lg text-slate-400 hover:text-red-400"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  <input
+                    type="text"
+                    maxLength={120}
+                    value={step.title}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setSteps((prev) =>
+                        prev.map((s, i) => (i === idx ? { ...s, title: val } : s)),
+                      );
+                    }}
+                    placeholder="Short step title (e.g. Disconnect negative terminal)"
+                    className="w-full min-h-[40px] px-3 rounded-lg bg-[#131720] border border-white/10 text-xs text-white placeholder:text-slate-500"
+                  />
+                  <textarea
+                    rows={2}
+                    maxLength={1500}
+                    value={step.instruction}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setSteps((prev) =>
+                        prev.map((s, i) => (i === idx ? { ...s, instruction: val } : s)),
+                      );
+                    }}
+                    placeholder="Detailed instructions, fastener sizes, or torque specs..."
+                    className="w-full p-3 rounded-lg bg-[#131720] border border-white/10 text-xs sm:text-sm text-white placeholder:text-slate-500"
+                  />
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {/* Multi-Photo Uploader with Captions */}
+          <div className="space-y-3">
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <span className="text-xs font-medium text-slate-300 block">
+                  Repair Photos ({photos.length}/10)
+                </span>
+                <span className="text-[11px] text-slate-400">
+                  Upload wiring, part locations, or before-and-after shots.
+                </span>
+              </div>
+
+              <label className="inline-flex items-center gap-2 min-h-[42px] px-3.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold cursor-pointer shrink-0 transition-colors">
+                {uploadingPhoto ? (
+                  <>
+                    <Upload className="w-4 h-4" />
+                    Uploading...
+                  </>
+                ) : (
+                  <>
+                    <Camera className="w-4 h-4" />
+                    Add Photos
+                  </>
+                )}
+                <input
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  multiple
+                  disabled={uploadingPhoto || photos.length >= 10}
+                  onChange={handleFileUpload}
+                  className="hidden"
+                />
+              </label>
+            </div>
+
+            {photos.length > 0 && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {photos.map((photo, idx) => (
+                  <div
+                    key={`${photo.url}-${idx}`}
+                    className="bg-[#0B0D10] border border-white/10 rounded-xl overflow-hidden"
+                  >
+                    <div className="relative aspect-[4/3]">
+                      <img
+                        src={photo.url}
+                        alt={photo.caption || `Uploaded photo ${idx + 1}`}
+                        referrerPolicy="no-referrer"
+                        className="w-full h-full object-cover"
+                      />
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setPhotos((prev) => prev.filter((_, i) => i !== idx))
+                        }
+                        aria-label="Remove photo"
+                        className="absolute top-2 right-2 w-8 h-8 rounded-lg bg-black/75 text-white flex items-center justify-center hover:bg-red-600 transition-colors"
+                      >
+                        <X className="w-4 h-4" />
+                      </button>
+                    </div>
+                    <div className="p-2.5 border-t border-white/10">
+                      <input
+                        type="text"
+                        maxLength={200}
+                        value={photo.caption}
+                        onChange={(e) => {
+                          const cap = e.target.value;
+                          setPhotos((prev) =>
+                            prev.map((p, i) => (i === idx ? { ...p, caption: cap } : p)),
+                          );
+                        }}
+                        placeholder="Add caption under photo..."
+                        className="w-full min-h-[38px] px-2.5 rounded-lg bg-[#131720] border border-white/10 text-xs text-white placeholder:text-slate-500"
+                      />
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div className="pt-2 flex justify-end gap-3 border-t border-white/10">
+            <button
+              type="button"
+              onClick={onClose}
+              className="min-h-[46px] px-4 rounded-xl bg-[#1D2432] text-slate-200 text-sm font-medium"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={submitting || uploadingPhoto || (!editingGuide && !problemId)}
+              className="min-h-[46px] px-6 rounded-xl bg-[#F97316] hover:bg-[#EA580C] text-slate-950 text-sm font-semibold disabled:opacity-50"
+            >
+              {submitting
+                ? 'Publishing...'
+                : editingGuide
+                  ? 'Save Changes'
+                  : 'Publish Repair Guide'}
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+}

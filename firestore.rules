@@ -1,0 +1,728 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: default-deny all unspecified paths
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // Global Hardened Primitives
+    // -------------------------------------------------------------------------
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidVoteId(id) {
+      return id is string && id.size() >= 3 && id.size() <= 260 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isAdmin() {
+      return isVerifiedUser() && (
+        request.auth.token.email.lower() == 'pommellskevin@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isNotSuspended() {
+      return !exists(/databases/$(database)/documents/users/$(request.auth.uid)) ||
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.isSuspended == false;
+    }
+
+    function isModerator() {
+      return isVerifiedUser() &&
+        isNotSuspended() &&
+        exists(/databases/$(database)/documents/moderators/$(request.auth.uid));
+    }
+
+    function isStaff() {
+      return isAdmin() || isModerator();
+    }
+
+    function isBootstrapAdminUser(uid) {
+      return exists(/databases/$(database)/documents/users_private/$(uid)) &&
+        get(/databases/$(database)/documents/users_private/$(uid)).data.email.lower() == 'pommellskevin@gmail.com';
+    }
+
+    function isPrivilegedUser(uid) {
+      return isBootstrapAdminUser(uid) ||
+        exists(/databases/$(database)/documents/admins/$(uid)) ||
+        exists(/databases/$(database)/documents/moderators/$(uid));
+    }
+
+    function isValidCategory(cat) {
+      return cat in ['Engine', 'Transmission', 'Electrical', 'Brakes', 'Suspension', 'AC/Heating'];
+    }
+
+    function isValidSeverity(sev) {
+      return sev in ['Low', 'Medium', 'High', 'Safety Critical'];
+    }
+
+    function isValidDifficulty(diff) {
+      return diff in ['Beginner', 'Intermediate', 'Advanced'];
+    }
+
+    function isValidEstimatedTime(t) {
+      return t in ['15-30 mins', '30-60 mins', '1-2 hours', '2-4 hours', 'Half day+'];
+    }
+
+    function isBoundedStringList(arr, maxLen) {
+      return arr is list && arr.size() <= maxLen && (arr.size() == 0 || arr[0] is string);
+    }
+
+    function isBoundedMapList(arr, maxLen) {
+      return arr is list && arr.size() <= maxLen && (arr.size() == 0 || arr[0] is map);
+    }
+
+    // -------------------------------------------------------------------------
+    // Entity Validation Blueprints
+    // -------------------------------------------------------------------------
+    function isValidUserPublic(data) {
+      return data.keys().hasAll([
+          'uid', 'username', 'photoUrl', 'bio', 'reputationScore',
+          'guidesCount', 'isVerifiedMechanic', 'isSuspended', 'joinedAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'uid', 'username', 'photoUrl', 'bio', 'reputationScore',
+          'guidesCount', 'isVerifiedMechanic', 'isSuspended', 'joinedAt', 'updatedAt'
+        ]) &&
+        isValidId(data.uid) &&
+        data.username is string && data.username.size() >= 2 && data.username.size() <= 40 &&
+        data.photoUrl is string && data.photoUrl.size() <= 500 &&
+        data.bio is string && data.bio.size() <= 300 &&
+        data.reputationScore is int && data.reputationScore >= 0 && data.reputationScore <= 1000000 &&
+        data.guidesCount is int && data.guidesCount >= 0 && data.guidesCount <= 100000 &&
+        data.isVerifiedMechanic is bool &&
+        data.isSuspended is bool &&
+        data.joinedAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidUserPrivate(data) {
+      return data.keys().hasAll(['uid', 'email', 'emailVerified', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'email', 'emailVerified', 'createdAt', 'updatedAt']) &&
+        isValidId(data.uid) &&
+        data.email is string && data.email.size() <= 160 &&
+        data.emailVerified is bool &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAdminRole(data) {
+      return data.keys().hasAll(['uid', 'email', 'grantedBy', 'createdAt']) &&
+        data.keys().hasOnly(['uid', 'email', 'grantedBy', 'createdAt']) &&
+        isValidId(data.uid) &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 160 &&
+        isValidId(data.grantedBy) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidModeratorRole(data) {
+      return data.keys().hasAll(['uid', 'username', 'grantedBy', 'createdAt']) &&
+        data.keys().hasOnly(['uid', 'username', 'grantedBy', 'createdAt']) &&
+        isValidId(data.uid) &&
+        data.username is string && data.username.size() >= 1 && data.username.size() <= 40 &&
+        isValidId(data.grantedBy) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidGarageCar(data) {
+      return data.keys().hasAll([
+          'id', 'ownerId', 'vehicleId', 'year', 'make', 'model',
+          'engine', 'nickname', 'mileage', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'ownerId', 'vehicleId', 'year', 'make', 'model',
+          'engine', 'nickname', 'mileage', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidId(data.ownerId) &&
+        isValidId(data.vehicleId) &&
+        data.year is int && data.year >= 1950 && data.year <= 2030 &&
+        data.make is string && data.make.size() >= 1 && data.make.size() <= 50 &&
+        data.model is string && data.model.size() >= 1 && data.model.size() <= 60 &&
+        data.engine is string && data.engine.size() <= 80 &&
+        data.nickname is string && data.nickname.size() <= 60 &&
+        data.mileage is int && data.mileage >= 0 && data.mileage <= 2000000 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidVehicle(data) {
+      return data.keys().hasAll([
+          'id', 'year', 'make', 'model', 'engine', 'trim', 'bodyStyle',
+          'problemCount', 'guideCount', 'createdBy', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'year', 'make', 'model', 'engine', 'trim', 'bodyStyle',
+          'problemCount', 'guideCount', 'createdBy', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        data.year is int && data.year >= 1950 && data.year <= 2030 &&
+        data.make is string && data.make.size() >= 1 && data.make.size() <= 50 &&
+        data.model is string && data.model.size() >= 1 && data.model.size() <= 60 &&
+        data.engine is string && data.engine.size() <= 80 &&
+        data.trim is string && data.trim.size() <= 60 &&
+        data.bodyStyle is string && data.bodyStyle.size() <= 40 &&
+        data.problemCount is int && data.problemCount >= 0 && data.problemCount <= 100000 &&
+        data.guideCount is int && data.guideCount >= 0 && data.guideCount <= 1000000 &&
+        isValidId(data.createdBy) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidProblem(data) {
+      return data.keys().hasAll([
+          'id', 'vehicleId', 'category', 'title', 'symptoms', 'dtcCodes',
+          'severity', 'fixCount', 'createdBy', 'createdByName', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'vehicleId', 'category', 'title', 'symptoms', 'dtcCodes',
+          'severity', 'fixCount', 'createdBy', 'createdByName', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidId(data.vehicleId) &&
+        isValidCategory(data.category) &&
+        data.title is string && data.title.size() >= 4 && data.title.size() <= 140 &&
+        data.symptoms is string && data.symptoms.size() <= 400 &&
+        isBoundedStringList(data.dtcCodes, 8) &&
+        isValidSeverity(data.severity) &&
+        data.fixCount is int && data.fixCount >= 0 && data.fixCount <= 100000 &&
+        isValidId(data.createdBy) &&
+        data.createdByName is string && data.createdByName.size() >= 1 && data.createdByName.size() <= 50 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidGuide(data) {
+      return data.keys().hasAll([
+          'id', 'vehicleId', 'problemId', 'vehicleLabel', 'problemTitle', 'category',
+          'authorId', 'authorName', 'authorPhotoUrl', 'authorReputation', 'authorVerified',
+          'title', 'summary', 'difficulty', 'estimatedTime', 'tools', 'parts', 'steps', 'photos',
+          'ratingSum', 'ratingCount', 'averageRating', 'helpfulCount', 'commentCount',
+          'isVerifiedGuide', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'vehicleId', 'problemId', 'vehicleLabel', 'problemTitle', 'category',
+          'authorId', 'authorName', 'authorPhotoUrl', 'authorReputation', 'authorVerified',
+          'title', 'summary', 'difficulty', 'estimatedTime', 'tools', 'parts', 'steps', 'photos',
+          'ratingSum', 'ratingCount', 'averageRating', 'helpfulCount', 'commentCount',
+          'isVerifiedGuide', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidId(data.vehicleId) &&
+        isValidId(data.problemId) &&
+        data.vehicleLabel is string && data.vehicleLabel.size() >= 3 && data.vehicleLabel.size() <= 120 &&
+        data.problemTitle is string && data.problemTitle.size() >= 3 && data.problemTitle.size() <= 140 &&
+        isValidCategory(data.category) &&
+        isValidId(data.authorId) &&
+        data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 50 &&
+        data.authorPhotoUrl is string && data.authorPhotoUrl.size() <= 500 &&
+        data.authorReputation is int && data.authorReputation >= 0 && data.authorReputation <= 1000000 &&
+        data.authorVerified is bool &&
+        data.title is string && data.title.size() >= 5 && data.title.size() <= 140 &&
+        data.summary is string && data.summary.size() <= 500 &&
+        isValidDifficulty(data.difficulty) &&
+        isValidEstimatedTime(data.estimatedTime) &&
+        isBoundedStringList(data.tools, 25) &&
+        isBoundedStringList(data.parts, 25) &&
+        isBoundedMapList(data.steps, 30) && data.steps.size() >= 1 &&
+        isBoundedMapList(data.photos, 10) &&
+        data.ratingSum is int && data.ratingSum >= 0 &&
+        data.ratingCount is int && data.ratingCount >= 0 &&
+        data.averageRating is number && data.averageRating >= 0 && data.averageRating <= 5 &&
+        data.helpfulCount is int && data.helpfulCount >= 0 &&
+        data.commentCount is int && data.commentCount >= 0 &&
+        data.isVerifiedGuide is bool &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidGuideVote(data) {
+      return data.keys().hasAll(['id', 'guideId', 'voterId', 'stars', 'helpful', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'guideId', 'voterId', 'stars', 'helpful', 'createdAt', 'updatedAt']) &&
+        isValidVoteId(data.id) &&
+        isValidId(data.guideId) &&
+        isValidId(data.voterId) &&
+        data.stars is int && data.stars >= 0 && data.stars <= 5 &&
+        data.helpful is bool &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidGuideComment(data) {
+      return data.keys().hasAll([
+          'id', 'guideId', 'authorId', 'authorName', 'authorVerified',
+          'body', 'isQuestion', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'guideId', 'authorId', 'authorName', 'authorVerified',
+          'body', 'isQuestion', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidId(data.guideId) &&
+        isValidId(data.authorId) &&
+        data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 50 &&
+        data.authorVerified is bool &&
+        data.body is string && data.body.size() >= 2 && data.body.size() <= 600 &&
+        data.isQuestion is bool &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidSiteSettings(data) {
+      return data.keys().hasAll(['announcement', 'allowCommunityVehicles', 'maintenanceNotice', 'updatedBy', 'updatedAt']) &&
+        data.keys().hasOnly(['announcement', 'allowCommunityVehicles', 'maintenanceNotice', 'updatedBy', 'updatedAt']) &&
+        data.announcement is string && data.announcement.size() <= 240 &&
+        data.allowCommunityVehicles is bool &&
+        data.maintenanceNotice is bool &&
+        isValidId(data.updatedBy) &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidSeedMeta(data) {
+      return data.keys().hasAll(['seeded', 'seededBy', 'seededAt']) &&
+        data.keys().hasOnly(['seeded', 'seededBy', 'seededAt']) &&
+        data.seeded is bool &&
+        isValidId(data.seededBy) &&
+        data.seededAt is timestamp;
+    }
+
+    // -------------------------------------------------------------------------
+    // Collection Rules
+    // -------------------------------------------------------------------------
+
+    // 1. Public User Profiles (zero PII; list restricted to Staff: Admins & Moderators)
+    match /users/{userId} {
+      allow get: if isValidId(userId);
+      allow list: if isStaff();
+
+      allow create: if isSignedIn() &&
+        isValidId(userId) &&
+        isValidUserPublic(incoming()) &&
+        incoming().uid == userId &&
+        incoming().joinedAt == request.time &&
+        incoming().updatedAt == request.time && (
+          isAdmin() || (
+            isOwner(userId) &&
+            incoming().reputationScore == 0 &&
+            incoming().guidesCount == 0 &&
+            incoming().isVerifiedMechanic == false &&
+            incoming().isSuspended == false
+          )
+        );
+
+      allow update: if isSignedIn() &&
+        isValidId(userId) &&
+        isValidUserPublic(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().joinedAt == existing().joinedAt &&
+        incoming().updatedAt == request.time && (
+          isAdmin() ||
+          // Moderator can verify mechanics or suspend/restore non-staff members (cannot alter roles, rep, or staff)
+          (
+            isModerator() &&
+            !isPrivilegedUser(userId) &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['isSuspended', 'isVerifiedMechanic', 'updatedAt'])
+          ) ||
+          // Moderator may decrement guidesCount by 1 when deleting a non-compliant repair guide
+          (
+            isModerator() &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['guidesCount', 'updatedAt']) &&
+            incoming().guidesCount >= existing().guidesCount - 1 &&
+            incoming().guidesCount <= existing().guidesCount
+          ) ||
+          (
+            isVerifiedUser() &&
+            isOwner(userId) &&
+            isNotSuspended() &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['username', 'photoUrl', 'bio', 'updatedAt'])
+          ) ||
+          (
+            isVerifiedUser() &&
+            isOwner(userId) &&
+            isNotSuspended() &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['guidesCount', 'updatedAt']) &&
+            incoming().guidesCount >= existing().guidesCount - 1 &&
+            incoming().guidesCount <= existing().guidesCount + 1
+          ) ||
+          (
+            isVerifiedUser() &&
+            request.auth.uid != userId &&
+            isNotSuspended() &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['reputationScore', 'updatedAt']) &&
+            incoming().reputationScore >= existing().reputationScore - 15 &&
+            incoming().reputationScore <= existing().reputationScore + 15
+          )
+        );
+
+      allow delete: if isValidId(userId) && isAdmin();
+    }
+
+    // 2. Private User PII (strict owner or admin only)
+    match /users_private/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isSignedIn() &&
+        isValidId(userId) &&
+        isValidUserPrivate(incoming()) &&
+        incoming().uid == userId &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        (isOwner(userId) || isAdmin());
+
+      allow update: if isSignedIn() &&
+        isValidId(userId) &&
+        isValidUserPrivate(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (isOwner(userId) || isAdmin()) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['email', 'emailVerified', 'updatedAt']);
+
+      allow delete: if isValidId(userId) && isAdmin();
+    }
+
+    // 3. Admin Role Grants (strictly Admin-only write)
+    match /admins/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+
+      allow create, update: if isValidId(userId) &&
+        isAdmin() &&
+        isValidAdminRole(incoming()) &&
+        incoming().uid == userId &&
+        incoming().grantedBy == request.auth.uid &&
+        incoming().createdAt == request.time;
+
+      allow delete: if isValidId(userId) && isAdmin();
+    }
+
+    // 3b. Moderator Role Grants (strictly Admin-only write; Moderators cannot alter any roles)
+    match /moderators/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+
+      allow create, update: if isValidId(userId) &&
+        isAdmin() &&
+        isValidModeratorRole(incoming()) &&
+        incoming().uid == userId &&
+        incoming().grantedBy == request.auth.uid &&
+        incoming().createdAt == request.time;
+
+      allow delete: if isValidId(userId) && isAdmin();
+    }
+
+    // 4. Personal "My Garage" Saved Cars (owner or admin only)
+    match /garage_cars/{garageCarId} {
+      allow get: if isSignedIn() && isValidId(garageCarId) &&
+        (resource == null || existing().ownerId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() &&
+        (existing().ownerId == request.auth.uid || isAdmin());
+
+      allow create: if isVerifiedUser() &&
+        isValidId(garageCarId) &&
+        isValidGarageCar(incoming()) &&
+        incoming().id == garageCarId &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        isNotSuspended();
+
+      allow update: if isVerifiedUser() &&
+        isValidId(garageCarId) &&
+        isValidGarageCar(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (existing().ownerId == request.auth.uid || isAdmin()) &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'vehicleId', 'year', 'make', 'model', 'engine', 'nickname', 'mileage', 'updatedAt'
+        ]) &&
+        isNotSuspended();
+
+      allow delete: if isSignedIn() && isValidId(garageCarId) &&
+        (existing().ownerId == request.auth.uid || isAdmin());
+    }
+
+    // 5. Vehicle Catalog (public automotive directory)
+    match /vehicles/{vehicleId} {
+      allow get: if isValidId(vehicleId);
+      allow list: if true;
+
+      allow create: if isVerifiedUser() &&
+        isValidId(vehicleId) &&
+        isValidVehicle(incoming()) &&
+        incoming().id == vehicleId &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time && (
+          isAdmin() || (
+            isNotSuspended() &&
+            incoming().createdBy == request.auth.uid &&
+            incoming().problemCount == 0 &&
+            incoming().guideCount == 0
+          )
+        );
+
+      allow update: if isVerifiedUser() &&
+        isValidId(vehicleId) &&
+        isValidVehicle(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().createdBy == existing().createdBy &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isAdmin() ||
+          (
+            isModerator() &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'year', 'make', 'model', 'engine', 'trim', 'bodyStyle', 'updatedAt'
+            ])
+          ) ||
+          (
+            isNotSuspended() &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['problemCount', 'guideCount', 'updatedAt']) &&
+            incoming().problemCount >= existing().problemCount - 1 &&
+            incoming().problemCount <= existing().problemCount + 1 &&
+            incoming().guideCount >= existing().guideCount - 1 &&
+            incoming().guideCount <= existing().guideCount + 1
+          )
+        );
+
+      allow delete: if isValidId(vehicleId) && isAdmin();
+    }
+
+    // 6. Common Vehicle Problems (public automotive directory)
+    match /problems/{problemId} {
+      allow get: if isValidId(problemId);
+      allow list: if true;
+
+      allow create: if isVerifiedUser() &&
+        isValidId(problemId) &&
+        isValidProblem(incoming()) &&
+        incoming().id == problemId &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        exists(/databases/$(database)/documents/vehicles/$(incoming().vehicleId)) && (
+          isAdmin() || (
+            isNotSuspended() &&
+            incoming().createdBy == request.auth.uid &&
+            incoming().fixCount == 0
+          )
+        );
+
+      allow update: if isVerifiedUser() &&
+        isValidId(problemId) &&
+        isValidProblem(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().vehicleId == existing().vehicleId &&
+        incoming().createdBy == existing().createdBy &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isAdmin() ||
+          (
+            isModerator() &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'category', 'title', 'symptoms', 'dtcCodes', 'severity', 'updatedAt'
+            ])
+          ) ||
+          (
+            isNotSuspended() &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['fixCount', 'updatedAt']) &&
+            incoming().fixCount >= existing().fixCount - 1 &&
+            incoming().fixCount <= existing().fixCount + 1
+          )
+        );
+
+      allow delete: if isValidId(problemId) && isStaff();
+    }
+
+    // 7. Step-by-Step Repair Guides (public automotive community knowledge base)
+    match /guides/{guideId} {
+      allow get: if isValidId(guideId);
+      allow list: if true;
+
+      allow create: if isVerifiedUser() &&
+        isValidId(guideId) &&
+        isValidGuide(incoming()) &&
+        incoming().id == guideId &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        exists(/databases/$(database)/documents/vehicles/$(incoming().vehicleId)) &&
+        exists(/databases/$(database)/documents/problems/$(incoming().problemId)) && (
+          isAdmin() || (
+            isNotSuspended() &&
+            incoming().authorId == request.auth.uid &&
+            incoming().ratingSum == 0 &&
+            incoming().ratingCount == 0 &&
+            incoming().averageRating == 0 &&
+            incoming().helpfulCount == 0 &&
+            incoming().commentCount == 0 &&
+            incoming().isVerifiedGuide == false
+          )
+        );
+
+      allow update: if isVerifiedUser() &&
+        isValidId(guideId) &&
+        isValidGuide(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().vehicleId == existing().vehicleId &&
+        incoming().problemId == existing().problemId &&
+        incoming().authorId == existing().authorId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isAdmin() ||
+          (
+            isModerator() &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'isVerifiedGuide', 'title', 'summary', 'difficulty', 'estimatedTime', 'category', 'updatedAt'
+            ])
+          ) ||
+          (
+            existing().authorId == request.auth.uid &&
+            isNotSuspended() &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'title', 'summary', 'difficulty', 'estimatedTime', 'tools', 'parts', 'steps', 'photos', 'updatedAt'
+            ])
+          ) ||
+          (
+            existing().authorId != request.auth.uid &&
+            isNotSuspended() &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'ratingSum', 'ratingCount', 'averageRating', 'helpfulCount', 'updatedAt'
+            ]) &&
+            incoming().ratingSum >= existing().ratingSum - 5 &&
+            incoming().ratingSum <= existing().ratingSum + 5 &&
+            incoming().ratingCount >= existing().ratingCount &&
+            incoming().ratingCount <= existing().ratingCount + 1 &&
+            incoming().helpfulCount >= existing().helpfulCount - 1 &&
+            incoming().helpfulCount <= existing().helpfulCount + 1 &&
+            existsAfter(/databases/$(database)/documents/guide_votes/$(guideId + '_' + request.auth.uid))
+          ) ||
+          (
+            isNotSuspended() &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['commentCount', 'updatedAt']) &&
+            incoming().commentCount >= existing().commentCount - 1 &&
+            incoming().commentCount <= existing().commentCount + 1
+          )
+        );
+
+      allow delete: if isValidId(guideId) &&
+        (isStaff() || (isVerifiedUser() && existing().authorId == request.auth.uid && isNotSuspended()));
+    }
+
+    // 8. Guide Votes & Star Ratings (deterministic composite ID: guideId_voterId)
+    match /guide_votes/{voteId} {
+      allow get: if isSignedIn() && isValidVoteId(voteId) &&
+        (resource == null || existing().voterId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() &&
+        (existing().voterId == request.auth.uid || isAdmin());
+
+      allow create: if isVerifiedUser() &&
+        isValidVoteId(voteId) &&
+        isValidGuideVote(incoming()) &&
+        incoming().id == voteId &&
+        incoming().voterId == request.auth.uid &&
+        voteId == (incoming().guideId + '_' + request.auth.uid) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        isNotSuspended() &&
+        exists(/databases/$(database)/documents/guides/$(incoming().guideId)) &&
+        get(/databases/$(database)/documents/guides/$(incoming().guideId)).data.authorId != request.auth.uid;
+
+      allow update: if isVerifiedUser() &&
+        isValidVoteId(voteId) &&
+        isValidGuideVote(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().guideId == existing().guideId &&
+        incoming().voterId == existing().voterId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (existing().voterId == request.auth.uid || isAdmin()) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['stars', 'helpful', 'updatedAt']) &&
+        isNotSuspended();
+
+      allow delete: if isValidVoteId(voteId) &&
+        (isAdmin() || (isVerifiedUser() && existing().voterId == request.auth.uid && isNotSuspended()));
+    }
+
+    // 9. Guide Q&A Comments
+    match /guide_comments/{commentId} {
+      allow get: if isValidId(commentId);
+      allow list: if true;
+
+      allow create: if isVerifiedUser() &&
+        isValidId(commentId) &&
+        isValidGuideComment(incoming()) &&
+        incoming().id == commentId &&
+        incoming().authorId == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        isNotSuspended() &&
+        exists(/databases/$(database)/documents/guides/$(incoming().guideId));
+
+      allow update: if isValidId(commentId) &&
+        isValidGuideComment(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().guideId == existing().guideId &&
+        incoming().authorId == existing().authorId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (isAdmin() || (isVerifiedUser() && existing().authorId == request.auth.uid && isNotSuspended())) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['body', 'isQuestion', 'updatedAt']);
+
+      allow delete: if isValidId(commentId) &&
+        (isStaff() || (isVerifiedUser() && existing().authorId == request.auth.uid && isNotSuspended()));
+    }
+
+    // 10. Site Settings (Admin-only write)
+    match /settings/{settingId} {
+      allow get: if isValidId(settingId);
+      allow list: if false;
+
+      allow create, update: if isValidId(settingId) &&
+        isAdmin() &&
+        isValidSiteSettings(incoming()) &&
+        incoming().updatedBy == request.auth.uid &&
+        incoming().updatedAt == request.time;
+
+      allow delete: if isValidId(settingId) && isAdmin();
+    }
+
+    // 11. Starter Seed Metadata
+    match /meta/{docId} {
+      allow get: if isValidId(docId);
+      allow list: if false;
+
+      allow create: if isValidId(docId) &&
+        isAdmin() &&
+        isValidSeedMeta(incoming()) &&
+        incoming().seededBy == request.auth.uid &&
+        incoming().seededAt == request.time;
+
+      allow update, delete: if isValidId(docId) && isAdmin();
+    }
+  }
+}

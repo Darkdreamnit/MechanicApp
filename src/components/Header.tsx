@@ -1,0 +1,83 @@
+import React from 'react';
+import { Wrench } from 'lucide-react';
+
+export type ActiveTab = 'lookup' | 'guides' | 'garage' | 'profile' | 'moderate' | 'admin';
+
+interface HeaderProps {
+  activeTab: ActiveTab;
+  onNavigate: (tab: ActiveTab) => void;
+  onPrimaryAction: () => void;
+  isSignedIn: boolean;
+  isAdmin: boolean;
+  isModerator: boolean;
+}
+
+export function Header({
+  activeTab,
+  onNavigate,
+  onPrimaryAction,
+  isSignedIn,
+  isAdmin,
+  isModerator,
+}: HeaderProps) {
+  const navItems: Array<{ id: ActiveTab; label: string }> = [
+    { id: 'lookup', label: 'Lookup' },
+    { id: 'guides', label: 'Guides' },
+    { id: 'garage', label: 'My Garage' },
+    { id: 'profile', label: 'Profile' },
+  ];
+
+  if (isAdmin) {
+    navItems.push({ id: 'admin', label: 'Admin' });
+  } else if (isModerator) {
+    navItems.push({ id: 'moderate', label: 'Moderate' });
+  }
+
+  return (
+    <header className="sticky top-0 z-30 h-[52px] md:h-16 bg-[#0B0D10]/95 backdrop-blur-md border-b border-white/10">
+      <div className="max-w-7xl mx-auto h-full px-4 md:px-6 flex items-center justify-between gap-8">
+        {/* Zone 1: Brand wordmark (single text element) */}
+        <button
+          type="button"
+          onClick={() => onNavigate('lookup')}
+          className="text-lg md:text-xl font-bold tracking-tight text-white whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded-md px-1"
+        >
+          TorqueBay
+        </button>
+
+        {/* Zone 2: 4-5 concise single-line nav links */}
+        <nav className="hidden md:flex items-center gap-6" aria-label="Primary navigation">
+          {navItems.map((item) => {
+            const active = activeTab === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => onNavigate(item.id)}
+                className={`min-h-[44px] px-1 text-sm font-medium whitespace-nowrap shrink-0 border-b-2 transition-colors cursor-pointer ${
+                  active
+                    ? 'text-white border-[#F97316]'
+                    : 'text-slate-400 border-transparent hover:text-white hover:border-white/30'
+                }`}
+              >
+                {item.label}
+              </button>
+            );
+          })}
+        </nav>
+
+        {/* Zone 3: 1 Primary Action CTA */}
+        <div className="shrink-0">
+          <button
+            type="button"
+            onClick={onPrimaryAction}
+            className="inline-flex items-center gap-2 min-h-[40px] md:min-h-[44px] px-4 py-2 rounded-xl bg-[#F97316] hover:bg-[#EA580C] text-slate-950 font-semibold text-xs md:text-sm whitespace-nowrap shrink-0 transition-colors cursor-pointer"
+          >
+            <Wrench className="w-4 h-4 shrink-0" />
+            <span>{isSignedIn ? 'Post a Fix' : 'Sign In'}</span>
+          </button>
+        </div>
+      </div>
+    </header>
+  );
+}

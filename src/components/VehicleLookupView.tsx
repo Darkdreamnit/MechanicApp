@@ -1,0 +1,957 @@
+import React, { useMemo, useState } from 'react';
+import {
+  AlertTriangle,
+  ArrowRight,
+  Bookmark,
+  Check,
+  ChevronRight,
+  Plus,
+  Search,
+  Wrench,
+  X,
+} from 'lucide-react';
+import { HERO_IMAGE_PATH } from '../data/seedCatalog';
+import {
+  type GarageCar,
+  type Problem,
+  PROBLEM_CATEGORIES,
+  PROBLEM_SEVERITIES,
+  type ProblemCategory,
+  type ProblemSeverity,
+  type Vehicle,
+} from '../types/repair';
+
+interface VehicleLookupViewProps {
+  vehicles: Vehicle[];
+  problems: Problem[];
+  garageCars: GarageCar[];
+  selectedVehicleId: string | null;
+  onSelectVehicle: (vehicleId: string) => void;
+  onSelectProblem: (problem: Problem) => void;
+  onSaveToGarage: (vehicle: Vehicle) => Promise<void>;
+  onAddProblem: (
+    vehicle: Vehicle,
+    input: {
+      category: ProblemCategory;
+      title: string;
+      symptoms: string;
+      dtcCodes: string[];
+      severity: ProblemSeverity;
+    },
+  ) => Promise<void>;
+  onAddVehicle: (input: {
+    year: number;
+    make: string;
+    model: string;
+    engine: string;
+    trim: string;
+    bodyStyle: string;
+  }) => Promise<Vehicle>;
+  onOpenPostFix: (vehicle?: Vehicle, problem?: Problem) => void;
+  onRequireAuth: () => void;
+  isSignedIn: boolean;
+  allowCommunityVehicles: boolean;
+}
+
+export function VehicleLookupView({
+  vehicles,
+  problems,
+  garageCars,
+  selectedVehicleId,
+  onSelectVehicle,
+  onSelectProblem,
+  onSaveToGarage,
+  onAddProblem,
+  onAddVehicle,
+  onOpenPostFix,
+  onRequireAuth,
+  isSignedIn,
+  allowCommunityVehicles,
+}: VehicleLookupViewProps) {
+  const [searchQuery, setSearchQuery] = useState('');
+  const [filterYear, setFilterYear] = useState<string>('');
+  const [filterMake, setFilterMake] = useState<string>('');
+  const [filterModel, setFilterModel] = useState<string>('');
+  const [filterEngine, setFilterEngine] = useState<string>('');
+  const [activeCategory, setActiveCategory] = useState<'All' | ProblemCategory>('All');
+  const [heroImgFailed, setHeroImgFailed] = useState(false);
+
+  // Add Missing Problem modal state
+  const [showAddProblem, setShowAddProblem] = useState(false);
+  const [newProbCategory, setNewProbCategory] = useState<ProblemCategory>('Engine');
+  const [newProbTitle, setNewProbTitle] = useState('');
+  const [newProbSymptoms, setNewProbSymptoms] = useState('');
+  const [newProbCodes, setNewProbCodes] = useState('');
+  const [newProbSeverity, setNewProbSeverity] = useState<ProblemSeverity>('Medium');
+  const [probBusy, setProbBusy] = useState(false);
+  const [probError, setProbError] = useState<string | null>(null);
+
+  // Add Missing Vehicle modal state
+  const [showAddVehicle, setShowAddVehicle] = useState(false);
+  const [vehYear, setVehYear] = useState('2020');
+  const [vehMake, setVehMake] = useState('');
+  const [vehModel, setVehModel] = useState('');
+  const [vehEngine, setVehEngine] = useState('');
+  const [vehTrim, setVehTrim] = useState('');
+  const [vehBody, setVehBody] = useState('Sedan');
+  const [vehBusy, setVehBusy] = useState(false);
+  const [vehError, setVehError] = useState<string | null>(null);
+
+  const [savingGarageId, setSavingGarageId] = useState<string | null>(null);
+
+  const years = useMemo(
+    () => Array.from(new Set(vehicles.map((v) => v.year))).sort((a, b) => b - a),
+    [vehicles],
+  );
+
+  const makes = useMemo(() => {
+    const base = filterYear ? vehicles.filter((v) => v.year === Number(filterYear)) : vehicles;
+    return Array.from(new Set(base.map((v) => v.make))).sort();
+  }, [vehicles, filterYear]);
+
+  const models = useMemo(() => {
+    const base = vehicles.filter(
+      (v) =>
+        (!filterYear || v.year === Number(filterYear)) &&
+        (!filterMake || v.make === filterMake),
+    );
+    return Array.from(new Set(base.map((v) => v.model))).sort();
+  }, [vehicles, filterYear, filterMake]);
+
+  const engines = useMemo(() => {
+    const base = vehicles.filter(
+      (v) =>
+        (!filterYear || v.year === Number(filterYear)) &&
+        (!filterMake || v.make === filterMake) &&
+        (!filterModel || v.model === filterModel),
+    );
+    return Array.from(new Set(base.map((v) => v.engine).filter(Boolean))).sort();
+  }, [vehicles, filterYear, filterMake, filterModel]);
+
+  const filteredVehicles = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return vehicles.filter((v) => {
+      if (filterYear && v.year !== Number(filterYear)) return false;
+      if (filterMake && v.make !== filterMake) return false;
+      if (filterModel && v.model !== filterModel) return false;
+      if (filterEngine && v.engine !== filterEngine) return false;
+      if (!q) return true;
+      const hay = `${v.year} ${v.make} ${v.model} ${v.engine} ${v.trim}`.toLowerCase();
+      if (hay.includes(q)) return true;
+      // Also match OBD-II DTC codes or problem keywords associated with the vehicle
+      return problems.some(
+        (p) =>
+          p.vehicleId === v.id &&
+          (p.title.toLowerCase().includes(q) ||
+            p.dtcCodes.some((c) => c.toLowerCase().includes(q))),
+      );
+    });
+  }, [vehicles, problems, searchQuery, filterYear, filterMake, filterModel, filterEngine]);
+
+  const selectedVehicle = useMemo(() => {
+    if (selectedVehicleId) {
+      return vehicles.find((v) => v.id === selectedVehicleId) || null;
+    }
+    return filteredVehicles[0] || vehicles[0] || null;
+  }, [vehicles, filteredVehicles, selectedVehicleId]);
+
+  const vehicleProblems = useMemo(() => {
+    if (!selectedVehicle) return [];
+    const list = problems.filter((p) => p.vehicleId === selectedVehicle.id);
+    if (activeCategory === 'All') return list;
+    return list.filter((p) => p.category === activeCategory);
+  }, [problems, selectedVehicle, activeCategory]);
+
+  const categoryCounts = useMemo(() => {
+    const map: Record<string, number> = { All: 0 };
+    for (const c of PROBLEM_CATEGORIES) map[c] = 0;
+    if (!selectedVehicle) return map;
+    for (const p of problems) {
+      if (p.vehicleId === selectedVehicle.id) {
+        map.All += 1;
+        map[p.category] = (map[p.category] || 0) + 1;
+      }
+    }
+    return map;
+  }, [problems, selectedVehicle]);
+
+  const isSavedInGarage = useMemo(() => {
+    if (!selectedVehicle) return false;
+    return garageCars.some((g) => g.vehicleId === selectedVehicle.id);
+  }, [garageCars, selectedVehicle]);
+
+  async function handleAddProblemSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!selectedVehicle) return;
+    setProbError(null);
+    setProbBusy(true);
+    try {
+      const codes = newProbCodes
+        .split(/[\s,]+/)
+        .map((s) => s.trim().toUpperCase())
+        .filter(Boolean);
+      await onAddProblem(selectedVehicle, {
+        category: newProbCategory,
+        title: newProbTitle,
+        symptoms: newProbSymptoms,
+        dtcCodes: codes,
+        severity: newProbSeverity,
+      });
+      setNewProbTitle('');
+      setNewProbSymptoms('');
+      setNewProbCodes('');
+      setShowAddProblem(false);
+      setActiveCategory(newProbCategory);
+    } catch (err) {
+      setProbError(err instanceof Error ? err.message : 'Failed to add problem.');
+    } finally {
+      setProbBusy(false);
+    }
+  }
+
+  async function handleAddVehicleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    setVehError(null);
+    setVehBusy(true);
+    try {
+      const created = await onAddVehicle({
+        year: Number(vehYear),
+        make: vehMake,
+        model: vehModel,
+        engine: vehEngine,
+        trim: vehTrim,
+        bodyStyle: vehBody,
+      });
+      onSelectVehicle(created.id);
+      setShowAddVehicle(false);
+      setVehMake('');
+      setVehModel('');
+      setVehEngine('');
+      setVehTrim('');
+    } catch (err) {
+      setVehError(err instanceof Error ? err.message : 'Failed to add vehicle.');
+    } finally {
+      setVehBusy(false);
+    }
+  }
+
+  return (
+    <div className="space-y-8 pb-12">
+      {/* Hero & Search Bay */}
+      <section className="relative overflow-hidden rounded-2xl border border-white/10 bg-[#131720]">
+        {!heroImgFailed ? (
+          <img
+            src={HERO_IMAGE_PATH}
+            alt="Automotive technician inspecting a sedan under shop bay lighting"
+            referrerPolicy="no-referrer"
+            onError={() => setHeroImgFailed(true)}
+            className="absolute inset-0 w-full h-full object-cover opacity-35"
+          />
+        ) : (
+          <div className="absolute inset-0 bg-gradient-to-br from-[#161E2E] via-[#0F141D] to-[#0B0D10]" />
+        )}
+        <div className="absolute inset-0 bg-gradient-to-t from-[#0B0D10] via-[#0B0D10]/80 to-[#0B0D10]/55" />
+
+        <div className="relative z-10 p-5 sm:p-8 lg:p-10 space-y-6">
+          <div className="max-w-2xl space-y-3">
+            <h1 className="text-3xl sm:text-4xl lg:text-5xl font-bold tracking-tight text-white leading-[1.1]">
+              Diagnose faster. Fix it right the first time.
+            </h1>
+            <p className="text-sm sm:text-base text-slate-300 leading-relaxed max-w-xl">
+              Look up your exact vehicle, inspect what commonly fails by system, and follow field-tested photo repair guides built for phone screens in the garage.
+            </p>
+          </div>
+
+          {/* Search Bar + Quick Garage Shortcuts */}
+          <div className="space-y-3 max-w-4xl">
+            <div className="flex flex-col sm:flex-row gap-3">
+              <div className="relative flex-1">
+                <Search className="w-5 h-5 text-slate-400 absolute left-4 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="search"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Search year, make, model, symptom, or OBD-II code (e.g. 2018 Civic, P0128)..."
+                  className="w-full min-h-[50px] pl-12 pr-4 rounded-xl bg-[#0B0D10]/90 border border-white/15 text-sm sm:text-base text-white placeholder:text-slate-400 focus:outline-none focus:border-blue-500"
+                />
+              </div>
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery('')}
+                  className="min-h-[50px] px-4 rounded-xl bg-[#1C222E] hover:bg-[#252D3D] text-slate-200 text-sm font-medium whitespace-nowrap shrink-0 transition-colors"
+                >
+                  Clear search
+                </button>
+              )}
+            </div>
+
+            {/* Cascading Vehicle Filters */}
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
+              <select
+                aria-label="Filter by Year"
+                value={filterYear}
+                onChange={(e) => {
+                  setFilterYear(e.target.value);
+                  setFilterMake('');
+                  setFilterModel('');
+                  setFilterEngine('');
+                }}
+                className="min-h-[44px] px-3.5 rounded-xl bg-[#0B0D10]/90 border border-white/10 text-sm text-slate-200 focus:outline-none focus:border-blue-500"
+              >
+                <option value="">All Years</option>
+                {years.map((y) => (
+                  <option key={y} value={y}>
+                    {y}
+                  </option>
+                ))}
+              </select>
+
+              <select
+                aria-label="Filter by Make"
+                value={filterMake}
+                onChange={(e) => {
+                  setFilterMake(e.target.value);
+                  setFilterModel('');
+                  setFilterEngine('');
+                }}
+                className="min-h-[44px] px-3.5 rounded-xl bg-[#0B0D10]/90 border border-white/10 text-sm text-slate-200 focus:outline-none focus:border-blue-500"
+              >
+                <option value="">All Makes</option>
+                {makes.map((m) => (
+                  <option key={m} value={m}>
+                    {m}
+                  </option>
+                ))}
+              </select>
+
+              <select
+                aria-label="Filter by Model"
+                value={filterModel}
+                onChange={(e) => {
+                  setFilterModel(e.target.value);
+                  setFilterEngine('');
+                }}
+                className="min-h-[44px] px-3.5 rounded-xl bg-[#0B0D10]/90 border border-white/10 text-sm text-slate-200 focus:outline-none focus:border-blue-500"
+              >
+                <option value="">All Models</option>
+                {models.map((m) => (
+                  <option key={m} value={m}>
+                    {m}
+                  </option>
+                ))}
+              </select>
+
+              <select
+                aria-label="Filter by Engine"
+                value={filterEngine}
+                onChange={(e) => setFilterEngine(e.target.value)}
+                className="min-h-[44px] px-3.5 rounded-xl bg-[#0B0D10]/90 border border-white/10 text-sm text-slate-200 focus:outline-none focus:border-blue-500"
+              >
+                <option value="">All Engines</option>
+                {engines.map((eng) => (
+                  <option key={eng} value={eng}>
+                    {eng}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {/* One-Click My Garage Shortcuts */}
+            {isSignedIn && garageCars.length > 0 && (
+              <div className="pt-1 flex flex-wrap items-center gap-2">
+                <span className="text-xs font-medium text-slate-400 mr-1">My Garage:</span>
+                {garageCars.map((gc) => {
+                  const matched = vehicles.find(
+                    (v) =>
+                      v.id === gc.vehicleId ||
+                      (v.year === gc.year &&
+                        v.make.toLowerCase() === gc.make.toLowerCase() &&
+                        v.model.toLowerCase() === gc.model.toLowerCase()),
+                  );
+                  return (
+                    <button
+                      key={gc.id}
+                      type="button"
+                      onClick={() => matched && onSelectVehicle(matched.id)}
+                      disabled={!matched}
+                      className={`min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+                        matched && selectedVehicle?.id === matched.id
+                          ? 'bg-blue-600 text-white'
+                          : 'bg-[#1A202C] text-slate-200 hover:bg-[#232B3A] border border-white/10 disabled:opacity-50'
+                      }`}
+                    >
+                      {gc.nickname ? `${gc.nickname} · ` : ''}
+                      {gc.year} {gc.make} {gc.model}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        </div>
+      </section>
+
+      {/* Main Responsive Split: Vehicle Selector List + Active Vehicle Problem Inspector */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        {/* Left Column: Matching Vehicles */}
+        <aside className="lg:col-span-4 space-y-3">
+          <div className="flex items-center justify-between gap-3 px-1">
+            <div>
+              <h2 className="text-base font-semibold text-white">Vehicles</h2>
+              <p className="text-xs text-slate-400 tabular-nums">
+                {filteredVehicles.length} matching models
+              </p>
+            </div>
+            {allowCommunityVehicles && (
+              <button
+                type="button"
+                onClick={() => {
+                  if (!isSignedIn) {
+                    onRequireAuth();
+                    return;
+                  }
+                  setShowAddVehicle(true);
+                }}
+                className="inline-flex items-center gap-1.5 min-h-[40px] px-3 rounded-xl bg-[#181D27] hover:bg-[#202735] border border-white/10 text-xs font-medium text-slate-200 whitespace-nowrap shrink-0 transition-colors"
+              >
+                <Plus className="w-3.5 h-3.5 text-[#F97316]" />
+                Add Car
+              </button>
+            )}
+          </div>
+
+          <div className="bg-[#131720] border border-white/10 rounded-2xl divide-y divide-white/10 overflow-hidden">
+            {filteredVehicles.length === 0 ? (
+              <div className="p-6 text-center space-y-3">
+                <p className="text-sm text-slate-300">No catalog vehicles match your filters.</p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearchQuery('');
+                    setFilterYear('');
+                    setFilterMake('');
+                    setFilterModel('');
+                    setFilterEngine('');
+                  }}
+                  className="min-h-[44px] px-4 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-medium transition-colors"
+                >
+                  Reset Filters
+                </button>
+              </div>
+            ) : (
+              filteredVehicles.map((vehicle) => {
+                const active = selectedVehicle?.id === vehicle.id;
+                const probCount = problems.filter((p) => p.vehicleId === vehicle.id).length;
+                return (
+                  <button
+                    key={vehicle.id}
+                    type="button"
+                    onClick={() => {
+                      onSelectVehicle(vehicle.id);
+                      setActiveCategory('All');
+                    }}
+                    className={`w-full text-left p-4 min-h-[68px] flex items-center justify-between gap-3 transition-colors cursor-pointer ${
+                      active ? 'bg-[#1A2232]' : 'hover:bg-white/[0.03]'
+                    }`}
+                  >
+                    <div className="min-w-0 space-y-1">
+                      <div className="flex items-center gap-2">
+                        <span className="text-sm font-semibold text-white truncate">
+                          {vehicle.year} {vehicle.make} {vehicle.model}
+                        </span>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-1.5 text-xs text-slate-400">
+                        <span className="font-mono text-slate-300">{vehicle.engine}</span>
+                        {vehicle.trim && (
+                          <>
+                            <span aria-hidden="true">·</span>
+                            <span>{vehicle.trim}</span>
+                          </>
+                        )}
+                      </div>
+                      <div className="text-xs text-slate-400 tabular-nums">
+                        {probCount} common problems · {vehicle.guideCount} fixes
+                      </div>
+                    </div>
+                    <ChevronRight
+                      className={`w-4 h-4 shrink-0 ${
+                        active ? 'text-[#F97316]' : 'text-slate-500'
+                      }`}
+                    />
+                  </button>
+                );
+              })
+            )}
+          </div>
+        </aside>
+
+        {/* Right Column: Common Problems Organized by Category */}
+        <section className="lg:col-span-8 space-y-5">
+          {selectedVehicle ? (
+            <>
+              {/* Selected Vehicle Summary Header */}
+              <div className="bg-[#131720] border border-white/10 rounded-2xl p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div className="space-y-1">
+                  <div className="text-xs font-medium text-blue-400">Selected Vehicle</div>
+                  <h2 className="text-2xl font-bold text-white">
+                    {selectedVehicle.year} {selectedVehicle.make} {selectedVehicle.model}
+                  </h2>
+                  <div className="flex flex-wrap items-center gap-2 text-xs sm:text-sm text-slate-400">
+                    <span className="font-mono text-slate-300">{selectedVehicle.engine}</span>
+                    {selectedVehicle.trim && (
+                      <>
+                        <span aria-hidden="true">·</span>
+                        <span>{selectedVehicle.trim}</span>
+                      </>
+                    )}
+                    <span aria-hidden="true">·</span>
+                    <span>{selectedVehicle.bodyStyle}</span>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+                  <button
+                    type="button"
+                    disabled={savingGarageId === selectedVehicle.id || isSavedInGarage}
+                    onClick={async () => {
+                      if (!isSignedIn) {
+                        onRequireAuth();
+                        return;
+                      }
+                      setSavingGarageId(selectedVehicle.id);
+                      try {
+                        await onSaveToGarage(selectedVehicle);
+                      } finally {
+                        setSavingGarageId(null);
+                      }
+                    }}
+                    className={`inline-flex items-center gap-2 min-h-[44px] px-4 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 transition-colors border ${
+                      isSavedInGarage
+                        ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300'
+                        : 'bg-[#191F2C] hover:bg-[#222A3B] border-white/10 text-slate-200'
+                    }`}
+                  >
+                    {isSavedInGarage ? (
+                      <>
+                        <Check className="w-4 h-4" />
+                        In My Garage
+                      </>
+                    ) : (
+                      <>
+                        <Bookmark className="w-4 h-4 text-blue-400" />
+                        Save to My Garage
+                      </>
+                    )}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!isSignedIn) {
+                        onRequireAuth();
+                        return;
+                      }
+                      setShowAddProblem(true);
+                    }}
+                    className="inline-flex items-center gap-2 min-h-[44px] px-4 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold whitespace-nowrap shrink-0 transition-colors"
+                  >
+                    <Plus className="w-4 h-4" />
+                    Add Missing Problem
+                  </button>
+                </div>
+              </div>
+
+              {/* System Category Filter Tabs */}
+              <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+                {(['All', ...PROBLEM_CATEGORIES] as const).map((cat) => {
+                  const active = activeCategory === cat;
+                  const count = categoryCounts[cat] || 0;
+                  return (
+                    <button
+                      key={cat}
+                      type="button"
+                      onClick={() => setActiveCategory(cat)}
+                      className={`min-h-[42px] px-3.5 py-2 rounded-xl text-xs font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                        active
+                          ? 'bg-[#F97316] text-slate-950 font-semibold'
+                          : 'bg-[#131720] text-slate-300 hover:text-white border border-white/10'
+                      }`}
+                    >
+                      {cat} <span className="tabular-nums opacity-80">({count})</span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Problems List */}
+              <div className="bg-[#131720] border border-white/10 rounded-2xl divide-y divide-white/10 overflow-hidden">
+                {vehicleProblems.length === 0 ? (
+                  <div className="p-8 text-center space-y-3">
+                    <p className="text-sm text-slate-300">
+                      No problems logged in {activeCategory === 'All' ? 'this vehicle' : activeCategory} yet.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (!isSignedIn) {
+                          onRequireAuth();
+                          return;
+                        }
+                        if (activeCategory !== 'All') setNewProbCategory(activeCategory);
+                        setShowAddProblem(true);
+                      }}
+                      className="inline-flex items-center gap-2 min-h-[44px] px-4 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-sm font-medium transition-colors"
+                    >
+                      <Plus className="w-4 h-4" />
+                      Report First Problem
+                    </button>
+                  </div>
+                ) : (
+                  vehicleProblems.map((prob) => (
+                    <div
+                      key={prob.id}
+                      className="p-5 hover:bg-white/[0.02] transition-colors flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+                    >
+                      <div className="space-y-2 min-w-0">
+                        <div className="flex flex-wrap items-center gap-2 text-xs text-slate-400">
+                          <span className="font-medium text-blue-400">{prob.category}</span>
+                          <span aria-hidden="true">·</span>
+                          <span
+                            className={`inline-flex items-center gap-1 font-medium ${
+                              prob.severity === 'Safety Critical'
+                                ? 'text-red-400'
+                                : prob.severity === 'High'
+                                  ? 'text-amber-400'
+                                  : 'text-slate-300'
+                            }`}
+                          >
+                            {(prob.severity === 'Safety Critical' || prob.severity === 'High') && (
+                              <AlertTriangle className="w-3.5 h-3.5" />
+                            )}
+                            Severity: {prob.severity}
+                          </span>
+                          {prob.dtcCodes.length > 0 && (
+                            <>
+                              <span aria-hidden="true">·</span>
+                              <span className="font-mono text-slate-300">
+                                DTC {prob.dtcCodes.join(', ')}
+                              </span>
+                            </>
+                          )}
+                        </div>
+
+                        <h3 className="text-base sm:text-lg font-semibold text-white">
+                          <button
+                            type="button"
+                            onClick={() => onSelectProblem(prob)}
+                            className="text-left hover:text-[#F97316] transition-colors cursor-pointer"
+                          >
+                            {prob.title}
+                          </button>
+                        </h3>
+
+                        {prob.symptoms && (
+                          <p className="text-sm text-slate-400 leading-relaxed max-w-2xl">
+                            {prob.symptoms}
+                          </p>
+                        )}
+
+                        <div className="text-xs text-slate-400 tabular-nums pt-0.5">
+                          {prob.fixCount} {prob.fixCount === 1 ? 'submitted fix' : 'submitted fixes'}
+                          <span aria-hidden="true"> · </span>
+                          Logged by {prob.createdByName}
+                        </div>
+                      </div>
+
+                      <div className="flex sm:flex-col items-stretch sm:items-end gap-2 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => onSelectProblem(prob)}
+                          className="inline-flex items-center justify-center gap-1.5 min-h-[44px] px-4 rounded-xl bg-[#1D2432] hover:bg-[#263042] text-white text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer"
+                        >
+                          <span>View Fixes ({prob.fixCount})</span>
+                          <ArrowRight className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onOpenPostFix(selectedVehicle, prob)}
+                          className="inline-flex items-center justify-center gap-1.5 min-h-[40px] px-3 rounded-xl text-xs font-medium text-[#F97316] hover:bg-[#F97316]/10 whitespace-nowrap transition-colors cursor-pointer"
+                        >
+                          <Wrench className="w-3.5 h-3.5" />
+                          <span>Post a Fix</span>
+                        </button>
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
+            </>
+          ) : null}
+        </section>
+      </div>
+
+      {/* Add Missing Problem Modal */}
+      {showAddProblem && selectedVehicle && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Add missing problem"
+        >
+          <div className="w-full max-w-lg bg-[#131720] border border-white/10 rounded-2xl p-6 space-y-4">
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <h3 className="text-lg font-semibold text-white">Add Missing Problem</h3>
+                <p className="text-xs text-slate-400 mt-0.5">
+                  {selectedVehicle.year} {selectedVehicle.make} {selectedVehicle.model}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowAddProblem(false)}
+                aria-label="Close modal"
+                className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-slate-400 hover:text-white"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {probError && (
+              <p className="p-3 rounded-xl bg-red-500/10 border border-red-500/30 text-xs text-red-200">
+                {probError}
+              </p>
+            )}
+
+            <form onSubmit={handleAddProblemSubmit} className="space-y-3.5">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <label className="block space-y-1">
+                  <span className="text-xs font-medium text-slate-300">System Category</span>
+                  <select
+                    value={newProbCategory}
+                    onChange={(e) => setNewProbCategory(e.target.value as ProblemCategory)}
+                    className="w-full min-h-[44px] px-3 rounded-xl bg-[#0B0D10] border border-white/10 text-sm text-white"
+                  >
+                    {PROBLEM_CATEGORIES.map((cat) => (
+                      <option key={cat} value={cat}>
+                        {cat}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                <label className="block space-y-1">
+                  <span className="text-xs font-medium text-slate-300">Severity</span>
+                  <select
+                    value={newProbSeverity}
+                    onChange={(e) => setNewProbSeverity(e.target.value as ProblemSeverity)}
+                    className="w-full min-h-[44px] px-3 rounded-xl bg-[#0B0D10] border border-white/10 text-sm text-white"
+                  >
+                    {PROBLEM_SEVERITIES.map((sev) => (
+                      <option key={sev} value={sev}>
+                        {sev}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+
+              <label className="block space-y-1">
+                <span className="text-xs font-medium text-slate-300">Problem Title</span>
+                <input
+                  type="text"
+                  required
+                  minLength={4}
+                  maxLength={140}
+                  value={newProbTitle}
+                  onChange={(e) => setNewProbTitle(e.target.value)}
+                  placeholder="e.g. Failing Purge Valve Causing Hard Start After Refueling"
+                  className="w-full min-h-[44px] px-3.5 rounded-xl bg-[#0B0D10] border border-white/10 text-sm text-white placeholder:text-slate-500"
+                />
+              </label>
+
+              <label className="block space-y-1">
+                <span className="text-xs font-medium text-slate-300">Common Symptoms</span>
+                <textarea
+                  rows={3}
+                  maxLength={400}
+                  value={newProbSymptoms}
+                  onChange={(e) => setNewProbSymptoms(e.target.value)}
+                  placeholder="Describe noises, warning lights, or when it occurs..."
+                  className="w-full p-3.5 rounded-xl bg-[#0B0D10] border border-white/10 text-sm text-white placeholder:text-slate-500"
+                />
+              </label>
+
+              <label className="block space-y-1">
+                <span className="text-xs font-medium text-slate-300">
+                  Check-Engine / OBD-II Codes (optional, comma separated)
+                </span>
+                <input
+                  type="text"
+                  value={newProbCodes}
+                  onChange={(e) => setNewProbCodes(e.target.value)}
+                  placeholder="e.g. P0456, P0442"
+                  className="w-full min-h-[44px] px-3.5 rounded-xl bg-[#0B0D10] border border-white/10 font-mono text-sm text-white placeholder:text-slate-500"
+                />
+              </label>
+
+              <div className="flex justify-end gap-2.5 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setShowAddProblem(false)}
+                  className="min-h-[44px] px-4 rounded-xl bg-[#1D2432] text-slate-200 text-sm font-medium"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={probBusy}
+                  className="min-h-[44px] px-5 rounded-xl bg-[#F97316] hover:bg-[#EA580C] text-slate-950 text-sm font-semibold disabled:opacity-50"
+                >
+                  {probBusy ? 'Saving...' : 'Save Problem'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Add Missing Vehicle Modal */}
+      {showAddVehicle && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Add vehicle to catalog"
+        >
+          <div className="w-full max-w-lg bg-[#131720] border border-white/10 rounded-2xl p-6 space-y-4">
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <h3 className="text-lg font-semibold text-white">Add Vehicle to Catalog</h3>
+                <p className="text-xs text-slate-400 mt-0.5">
+                  Not seeing your car? Add it so mechanics can log common failures and fixes.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowAddVehicle(false)}
+                aria-label="Close modal"
+                className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-slate-400 hover:text-white"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {vehError && (
+              <p className="p-3 rounded-xl bg-red-500/10 border border-red-500/30 text-xs text-red-200">
+                {vehError}
+              </p>
+            )}
+
+            <form onSubmit={handleAddVehicleSubmit} className="space-y-3.5">
+              <div className="grid grid-cols-2 gap-3">
+                <label className="block space-y-1">
+                  <span className="text-xs font-medium text-slate-300">Year</span>
+                  <input
+                    type="number"
+                    required
+                    min={1950}
+                    max={2030}
+                    value={vehYear}
+                    onChange={(e) => setVehYear(e.target.value)}
+                    className="w-full min-h-[44px] px-3.5 rounded-xl bg-[#0B0D10] border border-white/10 text-sm text-white"
+                  />
+                </label>
+                <label className="block space-y-1">
+                  <span className="text-xs font-medium text-slate-300">Body Style</span>
+                  <select
+                    value={vehBody}
+                    onChange={(e) => setVehBody(e.target.value)}
+                    className="w-full min-h-[44px] px-3.5 rounded-xl bg-[#0B0D10] border border-white/10 text-sm text-white"
+                  >
+                    <option value="Sedan">Sedan</option>
+                    <option value="SUV">SUV</option>
+                    <option value="Truck">Truck</option>
+                    <option value="Hatchback">Hatchback</option>
+                    <option value="Coupe">Coupe</option>
+                    <option value="Wagon">Wagon</option>
+                    <option value="Van">Van</option>
+                  </select>
+                </label>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <label className="block space-y-1">
+                  <span className="text-xs font-medium text-slate-300">Make</span>
+                  <input
+                    type="text"
+                    required
+                    maxLength={50}
+                    value={vehMake}
+                    onChange={(e) => setVehMake(e.target.value)}
+                    placeholder="e.g. Mazda"
+                    className="w-full min-h-[44px] px-3.5 rounded-xl bg-[#0B0D10] border border-white/10 text-sm text-white"
+                  />
+                </label>
+                <label className="block space-y-1">
+                  <span className="text-xs font-medium text-slate-300">Model</span>
+                  <input
+                    type="text"
+                    required
+                    maxLength={60}
+                    value={vehModel}
+                    onChange={(e) => setVehModel(e.target.value)}
+                    placeholder="e.g. CX-5"
+                    className="w-full min-h-[44px] px-3.5 rounded-xl bg-[#0B0D10] border border-white/10 text-sm text-white"
+                  />
+                </label>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <label className="block space-y-1">
+                  <span className="text-xs font-medium text-slate-300">Engine</span>
+                  <input
+                    type="text"
+                    maxLength={80}
+                    value={vehEngine}
+                    onChange={(e) => setVehEngine(e.target.value)}
+                    placeholder="e.g. 2.5L Skyactiv-G"
+                    className="w-full min-h-[44px] px-3.5 rounded-xl bg-[#0B0D10] border border-white/10 text-sm text-white"
+                  />
+                </label>
+                <label className="block space-y-1">
+                  <span className="text-xs font-medium text-slate-300">Trim (optional)</span>
+                  <input
+                    type="text"
+                    maxLength={60}
+                    value={vehTrim}
+                    onChange={(e) => setVehTrim(e.target.value)}
+                    placeholder="e.g. Touring AWD"
+                    className="w-full min-h-[44px] px-3.5 rounded-xl bg-[#0B0D10] border border-white/10 text-sm text-white"
+                  />
+                </label>
+              </div>
+
+              <div className="flex justify-end gap-2.5 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setShowAddVehicle(false)}
+                  className="min-h-[44px] px-4 rounded-xl bg-[#1D2432] text-slate-200 text-sm font-medium"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={vehBusy}
+                  className="min-h-[44px] px-5 rounded-xl bg-[#F97316] hover:bg-[#EA580C] text-slate-950 text-sm font-semibold disabled:opacity-50"
+                >
+                  {vehBusy ? 'Adding...' : 'Add Vehicle'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

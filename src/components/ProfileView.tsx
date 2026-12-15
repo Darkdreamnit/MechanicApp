@@ -1,0 +1,494 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  AlertCircle,
+  ArrowLeft,
+  Camera,
+  CheckCircle2,
+  Edit3,
+  LogOut,
+  ShieldCheck,
+  Star,
+  ThumbsUp,
+  Trash2,
+} from 'lucide-react';
+import { useAuth } from '../context/AuthContext';
+import { getUserPublicProfile } from '../services/firestoreService';
+import { uploadRepairPhoto } from '../services/uploadService';
+import type { RepairGuide, UserPublicProfile } from '../types/repair';
+
+interface ProfileViewProps {
+  viewingUid: string | null;
+  guides: RepairGuide[];
+  onBackToOwnProfile: () => void;
+  onOpenGuide: (guide: RepairGuide) => void;
+  onEditGuide: (guide: RepairGuide) => void;
+  onDeleteGuide: (guide: RepairGuide) => Promise<void>;
+  onRequireAuth: () => void;
+  onOpenAdmin?: () => void;
+  onOpenModerator?: () => void;
+}
+
+export function ProfileView({
+  viewingUid,
+  guides,
+  onBackToOwnProfile,
+  onOpenGuide,
+  onEditGuide,
+  onDeleteGuide,
+  onRequireAuth,
+  onOpenAdmin,
+  onOpenModerator,
+}: ProfileViewProps) {
+  const {
+    firebaseUser,
+    profile: ownProfile,
+    privateInfo,
+    isAdmin,
+    isModerator,
+    resendVerification,
+    refreshUserSession,
+    signOutUser,
+    updateProfileDetails,
+  } = useAuth();
+
+  const [viewedProfile, setViewedProfile] = useState<UserPublicProfile | null>(null);
+  const [loadingProfile, setLoadingProfile] = useState(false);
+
+  const [editing, setEditing] = useState(false);
+  const [username, setUsername] = useState('');
+  const [photoUrl, setPhotoUrl] = useState('');
+  const [bio, setBio] = useState('');
+  const [saveBusy, setSaveBusy] = useState(false);
+  const [avatarUploading, setAvatarUploading] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
+
+  const isViewingOwn = !viewingUid || (ownProfile && viewingUid === ownProfile.uid);
+  const activeProfile = isViewingOwn ? ownProfile : viewedProfile;
+
+  useEffect(() => {
+    if (!viewingUid || (ownProfile && viewingUid === ownProfile.uid)) {
+      setViewedProfile(null);
+      return;
+    }
+    let mounted = true;
+    setLoadingProfile(true);
+    getUserPublicProfile(viewingUid)
+      .then((p) => {
+        if (mounted) setViewedProfile(p);
+      })
+      .finally(() => {
+        if (mounted) setLoadingProfile(false);
+      });
+    return () => {
+      mounted = false;
+    };
+  }, [viewingUid, ownProfile]);
+
+  const authoredGuides = useMemo(() => {
+    if (!activeProfile) return [];
+    return guides
+      .filter((g) => g.authorId === activeProfile.uid)
+      .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+  }, [guides, activeProfile]);
+
+  if (isViewingOwn && !firebaseUser) {
+    return (
+      <div className="max-w-xl mx-auto py-12">
+        <div className="bg-[#131720] border border-white/10 rounded-2xl p-8 text-center space-y-4">
+          <h1 className="text-2xl font-bold text-white">Mechanic Profile &amp; Reputation</h1>
+          <p className="text-sm text-slate-400 leading-relaxed">
+            Sign in with Google or email to track your Reputation Score, edit your shop bio, and manage all the repair guides you have published.
+          </p>
+          <button
+            type="button"
+            onClick={onRequireAuth}
+            className="min-h-[48px] px-6 rounded-xl bg-[#F97316] hover:bg-[#EA580C] text-slate-950 font-semibold text-sm transition-colors"
+          >
+            Sign In or Create Account
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  if (loadingProfile || !activeProfile) {
+    return (
+      <div className="max-w-4xl mx-auto py-10">
+        <div className="bg-[#131720] border border-white/10 rounded-2xl p-8 text-center text-sm text-slate-400">
+          {loadingProfile ? 'Loading mechanic profile...' : 'Profile not found.'}
+        </div>
+      </div>
+    );
+  }
+
+  function startEditing() {
+    if (!activeProfile) return;
+    setUsername(activeProfile.username);
+    setPhotoUrl(activeProfile.photoUrl);
+    setBio(activeProfile.bio);
+    setMessage(null);
+    setEditing(true);
+  }
+
+  async function handleAvatarUpload(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setAvatarUploading(true);
+    setMessage(null);
+    try {
+      const url = await uploadRepairPhoto(file);
+      setPhotoUrl(url);
+    } catch (err) {
+      setMessage(err instanceof Error ? err.message : 'Could not upload avatar.');
+    } finally {
+      setAvatarUploading(false);
+    }
+  }
+
+  async function handleSaveProfile(e: React.FormEvent) {
+    e.preventDefault();
+    setSaveBusy(true);
+    setMessage(null);
+    try {
+      await updateProfileDetails({ username, photoUrl, bio });
+      setEditing(false);
+      setMessage('Profile updated.');
+    } catch (err) {
+      setMessage(err instanceof Error ? err.message : 'Failed to update profile.');
+    } finally {
+      setSaveBusy(false);
+    }
+  }
+
+  const totalHelpful = authoredGuides.reduce((acc, g) => acc + g.helpfulCount, 0);
+
+  return (
+    <div className="max-w-5xl mx-auto space-y-6 pb-12">
+      {!isViewingOwn && (
+        <button
+          type="button"
+          onClick={onBackToOwnProfile}
+          className="inline-flex items-center gap-2 min-h-[42px] px-3.5 rounded-xl bg-[#131720] border border-white/10 text-xs font-medium text-slate-200 hover:text-white"
+        >
+          <ArrowLeft className="w-4 h-4" />
+          Back to My Profile
+        </button>
+      )}
+
+      {/* Email Verification Notice (for Email/Password Signups) */}
+      {isViewingOwn && firebaseUser && !firebaseUser.emailVerified && (
+        <div className="bg-amber-500/10 border border-amber-500/30 rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="flex items-start gap-3">
+            <AlertCircle className="w-5 h-5 text-amber-400 shrink-0 mt-0.5" />
+            <div>
+              <h2 className="text-sm font-semibold text-amber-200">
+                Verify your email to post repair guides &amp; vote
+              </h2>
+              <p className="text-xs text-amber-200/80 mt-0.5">
+                We sent a verification link to {firebaseUser.email}. Click it, then refresh your status.
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={async () => {
+                await resendVerification();
+                setMessage('Verification email resent.');
+              }}
+              className="min-h-[40px] px-3.5 rounded-xl bg-[#131720] border border-white/15 text-xs font-medium text-white"
+            >
+              Resend Link
+            </button>
+            <button
+              type="button"
+              onClick={refreshUserSession}
+              className="min-h-[40px] px-3.5 rounded-xl bg-amber-400 text-slate-950 text-xs font-semibold"
+            >
+              I&apos;ve Verified
+            </button>
+          </div>
+        </div>
+      )}
+
+      {message && (
+        <div className="flex items-center gap-2 p-3.5 rounded-xl bg-blue-500/10 border border-blue-500/30 text-xs text-blue-200">
+          <CheckCircle2 className="w-4 h-4 text-blue-400 shrink-0" />
+          <span>{message}</span>
+        </div>
+      )}
+
+      {/* Profile Header Card */}
+      <section className="bg-[#131720] border border-white/10 rounded-2xl p-5 sm:p-8 space-y-6">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-5">
+          <div className="flex items-center gap-4">
+            {activeProfile.photoUrl ? (
+              <img
+                src={activeProfile.photoUrl}
+                alt={activeProfile.username}
+                referrerPolicy="no-referrer"
+                className="w-16 h-16 sm:w-20 sm:h-20 rounded-2xl object-cover border border-white/15 shrink-0"
+              />
+            ) : (
+              <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-2xl bg-[#1E2533] border border-white/15 flex items-center justify-center text-xl font-bold text-white shrink-0">
+                {activeProfile.username.slice(0, 2).toUpperCase()}
+              </div>
+            )}
+
+            <div className="space-y-1 min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <h1 className="text-2xl font-bold text-white truncate">
+                  {activeProfile.username}
+                </h1>
+                {activeProfile.isVerifiedMechanic && (
+                  <span className="inline-flex items-center gap-1 text-xs font-semibold text-blue-400">
+                    <ShieldCheck className="w-4 h-4" />
+                    Verified Mechanic
+                  </span>
+                )}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 text-xs text-slate-400 tabular-nums">
+                <span>
+                  Joined{' '}
+                  {new Date(activeProfile.joinedAt).toLocaleDateString('en-US', {
+                    month: 'short',
+                    year: 'numeric',
+                  })}
+                </span>
+                {isViewingOwn && privateInfo?.email && (
+                  <>
+                    <span aria-hidden="true">·</span>
+                    <span>{privateInfo.email}</span>
+                  </>
+                )}
+              </div>
+
+              {activeProfile.bio && (
+                <p className="text-sm text-slate-300 max-w-xl pt-1">{activeProfile.bio}</p>
+              )}
+            </div>
+          </div>
+
+          {isViewingOwn && (
+            <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+              {isAdmin && onOpenAdmin && (
+                <button
+                  type="button"
+                  onClick={onOpenAdmin}
+                  className="min-h-[42px] px-4 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold transition-colors"
+                >
+                  Admin Console
+                </button>
+              )}
+              {!isAdmin && isModerator && onOpenModerator && (
+                <button
+                  type="button"
+                  onClick={onOpenModerator}
+                  className="min-h-[42px] px-4 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold transition-colors"
+                >
+                  Moderator Tools
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={startEditing}
+                className="inline-flex items-center gap-1.5 min-h-[42px] px-4 rounded-xl bg-[#1D2432] hover:bg-[#273145] text-white text-xs font-medium transition-colors"
+              >
+                <Edit3 className="w-3.5 h-3.5" />
+                Edit Profile
+              </button>
+              <button
+                type="button"
+                onClick={signOutUser}
+                className="inline-flex items-center gap-1.5 min-h-[42px] px-4 rounded-xl bg-[#0B0D10] hover:bg-white/5 border border-white/10 text-slate-300 text-xs font-medium transition-colors"
+              >
+                <LogOut className="w-3.5 h-3.5" />
+                Sign Out
+              </button>
+            </div>
+          )}
+        </div>
+
+        {/* Reputation & Post Metrics Row */}
+        <div className="grid grid-cols-3 gap-4 pt-5 border-t border-white/10">
+          <div>
+            <div className="text-xs text-slate-400">Reputation Score</div>
+            <div className="text-2xl font-bold text-[#F97316] tabular-nums mt-0.5">
+              {activeProfile.reputationScore}
+            </div>
+          </div>
+          <div>
+            <div className="text-xs text-slate-400">Published Guides</div>
+            <div className="text-2xl font-bold text-white tabular-nums mt-0.5">
+              {authoredGuides.length}
+            </div>
+          </div>
+          <div>
+            <div className="text-xs text-slate-400">Helpful Votes</div>
+            <div className="text-2xl font-bold text-blue-400 tabular-nums mt-0.5">
+              {totalHelpful}
+            </div>
+          </div>
+        </div>
+
+        {/* Inline Profile Editor */}
+        {editing && isViewingOwn && (
+          <form
+            onSubmit={handleSaveProfile}
+            className="pt-5 border-t border-white/10 space-y-4"
+          >
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <label className="block space-y-1">
+                <span className="text-xs font-medium text-slate-300">Username</span>
+                <input
+                  type="text"
+                  required
+                  minLength={2}
+                  maxLength={40}
+                  value={username}
+                  onChange={(e) => setUsername(e.target.value)}
+                  className="w-full min-h-[44px] px-3.5 rounded-xl bg-[#0B0D10] border border-white/10 text-sm text-white"
+                />
+              </label>
+
+              <div className="space-y-1">
+                <span className="text-xs font-medium text-slate-300 block">Profile Picture</span>
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    maxLength={500}
+                    value={photoUrl}
+                    onChange={(e) => setPhotoUrl(e.target.value)}
+                    placeholder="Image URL or upload..."
+                    className="flex-1 min-h-[44px] px-3 rounded-xl bg-[#0B0D10] border border-white/10 text-xs text-white"
+                  />
+                  <label className="inline-flex items-center gap-1.5 min-h-[44px] px-3.5 rounded-xl bg-[#1D2432] hover:bg-[#273145] text-xs font-medium text-white cursor-pointer shrink-0">
+                    <Camera className="w-4 h-4" />
+                    {avatarUploading ? '...' : 'Upload'}
+                    <input
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp"
+                      onChange={handleAvatarUpload}
+                      className="hidden"
+                    />
+                  </label>
+                </div>
+              </div>
+            </div>
+
+            <label className="block space-y-1">
+              <span className="text-xs font-medium text-slate-300">Shop Bio &amp; Specialties</span>
+              <textarea
+                rows={2}
+                maxLength={300}
+                value={bio}
+                onChange={(e) => setBio(e.target.value)}
+                className="w-full p-3.5 rounded-xl bg-[#0B0D10] border border-white/10 text-sm text-white"
+              />
+            </label>
+
+            <div className="flex justify-end gap-2.5">
+              <button
+                type="button"
+                onClick={() => setEditing(false)}
+                className="min-h-[42px] px-4 rounded-xl bg-[#1D2432] text-slate-200 text-xs font-medium"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={saveBusy || avatarUploading}
+                className="min-h-[42px] px-5 rounded-xl bg-[#F97316] hover:bg-[#EA580C] text-slate-950 text-xs font-semibold disabled:opacity-50"
+              >
+                {saveBusy ? 'Saving...' : 'Save Profile'}
+              </button>
+            </div>
+          </form>
+        )}
+      </section>
+
+      {/* Post History */}
+      <section className="space-y-3">
+        <h2 className="text-lg font-semibold text-white px-1">
+          Published Repair Guides ({authoredGuides.length})
+        </h2>
+
+        <div className="bg-[#131720] border border-white/10 rounded-2xl divide-y divide-white/10 overflow-hidden">
+          {authoredGuides.length === 0 ? (
+            <div className="p-8 text-center text-sm text-slate-400">
+              No repair guides published yet.
+            </div>
+          ) : (
+            authoredGuides.map((g) => (
+              <div
+                key={g.id}
+                className="p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 hover:bg-white/[0.02]"
+              >
+                <div className="space-y-1 min-w-0">
+                  <div className="text-xs text-blue-400 font-medium">
+                    {g.vehicleLabel} · {g.category}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => onOpenGuide(g)}
+                    className="text-base font-semibold text-white hover:text-[#F97316] text-left transition-colors"
+                  >
+                    {g.title}
+                  </button>
+                  <div className="flex items-center gap-3 text-xs text-slate-400 tabular-nums">
+                    <span className="inline-flex items-center gap-1 text-amber-400">
+                      <Star className="w-3.5 h-3.5 fill-amber-400" />
+                      {g.ratingCount > 0 ? g.averageRating.toFixed(1) : 'New'}
+                    </span>
+                    <span className="inline-flex items-center gap-1">
+                      <ThumbsUp className="w-3.5 h-3.5 text-blue-400" />
+                      {g.helpfulCount}
+                    </span>
+                    <span>
+                      {new Date(g.createdAt).toLocaleDateString('en-US', {
+                        month: 'short',
+                        day: 'numeric',
+                        year: 'numeric',
+                      })}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => onOpenGuide(g)}
+                    className="min-h-[40px] px-3.5 rounded-xl bg-[#1D2432] hover:bg-[#273145] text-xs font-medium text-white"
+                  >
+                    View
+                  </button>
+                  {isViewingOwn && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => onEditGuide(g)}
+                        className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl bg-[#1D2432] hover:bg-[#273145] text-blue-400"
+                        aria-label={`Edit ${g.title}`}
+                      >
+                        <Edit3 className="w-4 h-4" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onDeleteGuide(g)}
+                        className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl bg-red-500/10 hover:bg-red-500/20 text-red-400"
+                        aria-label={`Delete ${g.title}`}
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </>
+                  )}
+                </div>
+              </div>
+            ))
+          )}
+        </div>
+      </section>
+    </div>
+  );
+}

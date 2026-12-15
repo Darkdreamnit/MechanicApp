@@ -1,0 +1,364 @@
+import React, { useMemo, useState } from 'react';
+import {
+  ArrowLeft,
+  ArrowUpRight,
+  Clock,
+  MessageSquare,
+  ShieldCheck,
+  Star,
+  ThumbsUp,
+  Wrench,
+} from 'lucide-react';
+import {
+  type GuideDifficulty,
+  type Problem,
+  type ProblemCategory,
+  PROBLEM_CATEGORIES,
+  type RepairGuide,
+  type Vehicle,
+} from '../types/repair';
+
+type SortOption = 'highest_rated' | 'newest' | 'most_helpful';
+
+interface GuideListViewProps {
+  guides: RepairGuide[];
+  selectedVehicle: Vehicle | null;
+  selectedProblem: Problem | null;
+  onClearProblemFilter: () => void;
+  onOpenGuide: (guide: RepairGuide) => void;
+  onOpenAuthorProfile: (uid: string) => void;
+  onOpenPostFix: (vehicle?: Vehicle, problem?: Problem) => void;
+}
+
+export function GuideListView({
+  guides,
+  selectedVehicle,
+  selectedProblem,
+  onClearProblemFilter,
+  onOpenGuide,
+  onOpenAuthorProfile,
+  onOpenPostFix,
+}: GuideListViewProps) {
+  const [sortBy, setSortBy] = useState<SortOption>('highest_rated');
+  const [difficultyFilter, setDifficultyFilter] = useState<'All' | GuideDifficulty>('All');
+  const [categoryFilter, setCategoryFilter] = useState<'All' | ProblemCategory>('All');
+  const [searchText, setSearchText] = useState('');
+
+  const filteredAndSorted = useMemo(() => {
+    const q = searchText.trim().toLowerCase();
+    const list = guides.filter((g) => {
+      if (selectedProblem && g.problemId !== selectedProblem.id) return false;
+      if (difficultyFilter !== 'All' && g.difficulty !== difficultyFilter) return false;
+      if (!selectedProblem && categoryFilter !== 'All' && g.category !== categoryFilter) {
+        return false;
+      }
+      if (!q) return true;
+      return (
+        g.title.toLowerCase().includes(q) ||
+        g.vehicleLabel.toLowerCase().includes(q) ||
+        g.problemTitle.toLowerCase().includes(q) ||
+        g.parts.some((p) => p.toLowerCase().includes(q)) ||
+        g.authorName.toLowerCase().includes(q)
+      );
+    });
+
+    return [...list].sort((a, b) => {
+      if (sortBy === 'newest') {
+        return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
+      }
+      if (sortBy === 'most_helpful') {
+        if (b.helpfulCount !== a.helpfulCount) return b.helpfulCount - a.helpfulCount;
+        return b.averageRating - a.averageRating;
+      }
+      // Highest Rated first (tie-break by helpfulCount & ratingCount)
+      if (b.averageRating !== a.averageRating) return b.averageRating - a.averageRating;
+      if (b.helpfulCount !== a.helpfulCount) return b.helpfulCount - a.helpfulCount;
+      return b.ratingCount - a.ratingCount;
+    });
+  }, [guides, selectedProblem, difficultyFilter, categoryFilter, searchText, sortBy]);
+
+  return (
+    <div className="space-y-6 pb-12">
+      {/* Header Context */}
+      <div className="bg-[#131720] border border-white/10 rounded-2xl p-5 sm:p-6 space-y-4">
+        {selectedProblem && (
+          <button
+            type="button"
+            onClick={onClearProblemFilter}
+            className="inline-flex items-center gap-1.5 min-h-[36px] text-xs font-medium text-blue-400 hover:text-blue-300 transition-colors"
+          >
+            <ArrowLeft className="w-4 h-4" />
+            All Repair Guides
+          </button>
+        )}
+
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="space-y-1">
+            <h1 className="text-2xl sm:text-3xl font-bold text-white">
+              {selectedProblem ? selectedProblem.title : 'Community Repair Guides'}
+            </h1>
+            <p className="text-sm text-slate-400">
+              {selectedProblem && selectedVehicle
+                ? `${selectedVehicle.year} ${selectedVehicle.make} ${selectedVehicle.model} · ${selectedProblem.category} · ${filteredAndSorted.length} submitted fixes`
+                : `Browse ${filteredAndSorted.length} step-by-step repair guides sorted by community rating`}
+            </p>
+          </div>
+
+          <button
+            type="button"
+            onClick={() =>
+              onOpenPostFix(selectedVehicle || undefined, selectedProblem || undefined)
+            }
+            className="inline-flex items-center justify-center gap-2 min-h-[44px] px-4 rounded-xl bg-[#F97316] hover:bg-[#EA580C] text-slate-950 font-semibold text-sm whitespace-nowrap shrink-0 transition-colors"
+          >
+            <Wrench className="w-4 h-4" />
+            Post Your Fix
+          </button>
+        </div>
+
+        {/* Sort & Filter Toolbar */}
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 pt-2 border-t border-white/10">
+          <div className="flex flex-wrap items-center gap-1.5">
+            {(
+              [
+                { id: 'highest_rated', label: 'Highest Rated' },
+                { id: 'newest', label: 'Newest' },
+                { id: 'most_helpful', label: 'Most Helpful' },
+              ] as const
+            ).map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => setSortBy(opt.id)}
+                className={`min-h-[40px] px-3.5 rounded-xl text-xs font-medium whitespace-nowrap transition-colors ${
+                  sortBy === opt.id
+                    ? 'bg-blue-600 text-white'
+                    : 'bg-[#0B0D10] text-slate-300 hover:text-white border border-white/10'
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+
+          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
+            {!selectedProblem && (
+              <select
+                aria-label="Filter by category"
+                value={categoryFilter}
+                onChange={(e) => setCategoryFilter(e.target.value as 'All' | ProblemCategory)}
+                className="min-h-[40px] px-3 rounded-xl bg-[#0B0D10] border border-white/10 text-xs text-slate-200"
+              >
+                <option value="All">All Categories</option>
+                {PROBLEM_CATEGORIES.map((c) => (
+                  <option key={c} value={c}>
+                    {c}
+                  </option>
+                ))}
+              </select>
+            )}
+
+            <select
+              aria-label="Filter by difficulty"
+              value={difficultyFilter}
+              onChange={(e) => setDifficultyFilter(e.target.value as 'All' | GuideDifficulty)}
+              className="min-h-[40px] px-3 rounded-xl bg-[#0B0D10] border border-white/10 text-xs text-slate-200"
+            >
+              <option value="All">All Skill Levels</option>
+              <option value="Beginner">Beginner</option>
+              <option value="Intermediate">Intermediate</option>
+              <option value="Advanced">Advanced</option>
+            </select>
+
+            <input
+              type="search"
+              value={searchText}
+              onChange={(e) => setSearchText(e.target.value)}
+              placeholder="Search fixes or part numbers..."
+              className="min-h-[40px] px-3.5 rounded-xl bg-[#0B0D10] border border-white/10 text-xs text-white placeholder:text-slate-500 min-w-[200px]"
+            />
+          </div>
+        </div>
+      </div>
+
+      {/* Guide Cards */}
+      {filteredAndSorted.length === 0 ? (
+        <div className="bg-[#131720] border border-white/10 rounded-2xl p-8 text-center space-y-3">
+          <p className="text-base font-medium text-white">No repair guides posted for this filter yet.</p>
+          <p className="text-sm text-slate-400">
+            Have you solved this issue? Share your steps, tools, and photos to help other owners.
+          </p>
+          <button
+            type="button"
+            onClick={() =>
+              onOpenPostFix(selectedVehicle || undefined, selectedProblem || undefined)
+            }
+            className="inline-flex items-center gap-2 min-h-[44px] px-5 rounded-xl bg-[#F97316] hover:bg-[#EA580C] text-slate-950 font-semibold text-sm transition-colors"
+          >
+            <Wrench className="w-4 h-4" />
+            Post the First Fix
+          </button>
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+          {filteredAndSorted.map((guide) => {
+            const totalVotes = guide.ratingCount + guide.helpfulCount;
+            const dateLabel = new Date(guide.createdAt).toLocaleDateString('en-US', {
+              month: 'short',
+              day: 'numeric',
+              year: 'numeric',
+            });
+
+            return (
+              <article
+                key={guide.id}
+                className="bg-[#131720] border border-white/10 hover:border-white/20 rounded-2xl p-5 flex flex-col justify-between gap-4 transition-colors"
+              >
+                <div className="space-y-3">
+                  {/* Quiet 1-line kicker metadata (Zero-Pill Discipline) */}
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="font-medium text-blue-400">{guide.vehicleLabel}</span>
+                      <span aria-hidden="true">·</span>
+                      <span>{guide.category}</span>
+                      {guide.isVerifiedGuide && (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <span className="inline-flex items-center gap-1 text-emerald-400 font-medium">
+                            <ShieldCheck className="w-3.5 h-3.5" />
+                            Verified Fix
+                          </span>
+                        </>
+                      )}
+                    </div>
+                    <span className="tabular-nums">{dateLabel}</span>
+                  </div>
+
+                  {/* Guide Title */}
+                  <h2 className="text-lg sm:text-xl font-semibold text-white leading-snug">
+                    <button
+                      type="button"
+                      onClick={() => onOpenGuide(guide)}
+                      className="text-left hover:text-[#F97316] transition-colors cursor-pointer"
+                    >
+                      {guide.title}
+                    </button>
+                  </h2>
+
+                  {guide.summary && (
+                    <p className="text-sm text-slate-300 leading-relaxed line-clamp-2">
+                      {guide.summary}
+                    </p>
+                  )}
+
+                  {/* Photo Previews */}
+                  {guide.photos.length > 0 && (
+                    <div className="grid grid-cols-3 gap-2 pt-1">
+                      {guide.photos.slice(0, 3).map((photo, idx) => (
+                        <button
+                          key={`${guide.id}-thumb-${idx}`}
+                          type="button"
+                          onClick={() => onOpenGuide(guide)}
+                          className="relative aspect-[4/3] rounded-xl overflow-hidden bg-[#0B0D10] border border-white/10 group cursor-pointer"
+                        >
+                          <img
+                            src={photo.url}
+                            alt={photo.caption || `${guide.title} photo ${idx + 1}`}
+                            referrerPolicy="no-referrer"
+                            className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-200"
+                          />
+                        </button>
+                      ))}
+                    </div>
+                  )}
+
+                  {/* Difficulty & Time Unboxed Metadata */}
+                  <div className="flex flex-wrap items-center gap-3 text-xs text-slate-400 pt-1">
+                    <span className="inline-flex items-center gap-1 text-slate-200 font-medium">
+                      <Wrench className="w-3.5 h-3.5 text-[#F97316]" />
+                      {guide.difficulty}
+                    </span>
+                    <span aria-hidden="true">·</span>
+                    <span className="inline-flex items-center gap-1">
+                      <Clock className="w-3.5 h-3.5 text-slate-400" />
+                      {guide.estimatedTime}
+                    </span>
+                    <span aria-hidden="true">·</span>
+                    <span className="tabular-nums">{guide.steps.length} steps</span>
+                    {guide.parts.length > 0 && (
+                      <>
+                        <span aria-hidden="true">·</span>
+                        <span className="font-mono text-slate-300 truncate max-w-[200px]">
+                          {guide.parts[0]}
+                        </span>
+                      </>
+                    )}
+                  </div>
+                </div>
+
+                {/* Card Footer: Author + Reputation + Ratings + Votes */}
+                <div className="pt-3 border-t border-white/10 flex flex-wrap items-center justify-between gap-3">
+                  <button
+                    type="button"
+                    onClick={() => onOpenAuthorProfile(guide.authorId)}
+                    className="flex items-center gap-2.5 text-left group cursor-pointer min-h-[40px]"
+                  >
+                    {guide.authorPhotoUrl ? (
+                      <img
+                        src={guide.authorPhotoUrl}
+                        alt={guide.authorName}
+                        referrerPolicy="no-referrer"
+                        className="w-8 h-8 rounded-full object-cover border border-white/15 shrink-0"
+                      />
+                    ) : (
+                      <div className="w-8 h-8 rounded-full bg-[#1F2735] border border-white/15 flex items-center justify-center text-xs font-semibold text-white shrink-0">
+                        {guide.authorName.slice(0, 2).toUpperCase()}
+                      </div>
+                    )}
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1 text-xs font-semibold text-white group-hover:text-blue-400 transition-colors">
+                        <span className="truncate">{guide.authorName}</span>
+                        {guide.authorVerified && (
+                          <ShieldCheck
+                            className="w-3.5 h-3.5 text-blue-400 shrink-0"
+                            aria-label="Verified Mechanic"
+                          />
+                        )}
+                      </div>
+                      <div className="text-[11px] text-slate-400 tabular-nums">
+                        Rep {guide.authorReputation}
+                      </div>
+                    </div>
+                  </button>
+
+                  <div className="flex items-center gap-4 text-xs tabular-nums">
+                    <span className="inline-flex items-center gap-1 text-amber-400 font-semibold">
+                      <Star className="w-3.5 h-3.5 fill-amber-400" />
+                      {guide.ratingCount > 0 ? guide.averageRating.toFixed(1) : 'New'}
+                    </span>
+                    <span className="inline-flex items-center gap-1 text-slate-300">
+                      <ThumbsUp className="w-3.5 h-3.5 text-blue-400" />
+                      {totalVotes} votes
+                    </span>
+                    <span className="inline-flex items-center gap-1 text-slate-400">
+                      <MessageSquare className="w-3.5 h-3.5" />
+                      {guide.commentCount}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => onOpenGuide(guide)}
+                      className="inline-flex items-center gap-1 min-h-[36px] px-3 rounded-lg bg-[#1D2432] hover:bg-[#273145] text-white font-medium transition-colors cursor-pointer"
+                    >
+                      Open
+                      <ArrowUpRight className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+              </article>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
