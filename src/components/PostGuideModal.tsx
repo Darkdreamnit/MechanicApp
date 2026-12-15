@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
-import { ArrowDown, ArrowUp, Camera, Plus, Trash2, Upload, X } from 'lucide-react';
-import { uploadRepairPhoto } from '../services/uploadService';
+import { ArrowDown, ArrowUp, Camera, Film, Plus, Trash2, Upload, X } from 'lucide-react';
+import { uploadRepairPhoto, uploadRepairVideo } from '../services/uploadService';
 import {
   ESTIMATED_TIMES,
   type EstimatedTime,
@@ -8,7 +8,10 @@ import {
   type GuideDifficulty,
   type GuidePhoto,
   type GuideStep,
+  type GuideVideo,
   type Problem,
+  PROBLEM_CATEGORIES,
+  type ProblemCategory,
   type RepairGuide,
   type Vehicle,
 } from '../types/repair';
@@ -21,6 +24,7 @@ interface PostGuideModalProps {
   initialVehicle?: Vehicle | null;
   initialProblem?: Problem | null;
   editingGuide?: RepairGuide | null;
+  isAdmin?: boolean;
   onSubmitNew: (
     vehicle: Vehicle,
     problem: Problem,
@@ -33,6 +37,7 @@ interface PostGuideModalProps {
       parts: string[];
       steps: GuideStep[];
       photos: GuidePhoto[];
+      videos: GuideVideo[];
     },
   ) => Promise<void>;
   onSubmitEdit: (
@@ -46,6 +51,9 @@ interface PostGuideModalProps {
       parts: string[];
       steps: GuideStep[];
       photos: GuidePhoto[];
+      videos: GuideVideo[];
+      category?: ProblemCategory;
+      isVerifiedGuide?: boolean;
     },
   ) => Promise<void>;
 }
@@ -58,6 +66,7 @@ export function PostGuideModal({
   initialVehicle,
   initialProblem,
   editingGuide,
+  isAdmin = false,
   onSubmitNew,
   onSubmitEdit,
 }: PostGuideModalProps) {
@@ -85,6 +94,12 @@ export function PostGuideModal({
   const [estimatedTime, setEstimatedTime] = useState<EstimatedTime>(
     editingGuide?.estimatedTime || '30-60 mins',
   );
+  const [category, setCategory] = useState<ProblemCategory>(
+    editingGuide?.category || initialProblem?.category || 'Engine',
+  );
+  const [isVerifiedGuide, setIsVerifiedGuide] = useState<boolean>(
+    editingGuide?.isVerifiedGuide ?? false,
+  );
 
   const [tools, setTools] = useState<string[]>(editingGuide?.tools || []);
   const [toolInput, setToolInput] = useState('');
@@ -102,7 +117,9 @@ export function PostGuideModal({
   );
 
   const [photos, setPhotos] = useState<GuidePhoto[]>(editingGuide?.photos || []);
+  const [videos, setVideos] = useState<GuideVideo[]>(editingGuide?.videos || []);
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
+  const [uploadingVideo, setUploadingVideo] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -128,7 +145,7 @@ export function PostGuideModal({
     if (steps.length >= 30) return;
     setSteps((prev) => [
       ...prev,
-      { stepNumber: prev.length + 1, title: '', instruction: '' },
+      { stepNumber: prev.length + 1, title: '', instruction: '', torqueSpec: '' },
     ]);
   }
 
@@ -161,6 +178,23 @@ export function PostGuideModal({
     }
   }
 
+  async function handleVideoUpload(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (videos.length >= 4) return;
+    setError(null);
+    setUploadingVideo(true);
+    try {
+      const { url, durationSec } = await uploadRepairVideo(file);
+      setVideos((prev) => [...prev, { url, caption: '', durationSec }]);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Video clip upload failed.');
+    } finally {
+      setUploadingVideo(false);
+      e.target.value = '';
+    }
+  }
+
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
@@ -176,8 +210,10 @@ export function PostGuideModal({
         stepNumber: idx + 1,
         title: s.title.trim() || `Step ${idx + 1}`,
         instruction: s.instruction.trim(),
+        torqueSpec: (s.torqueSpec || '').trim(),
       })),
       photos,
+      videos,
     };
 
     if (payload.title.trim().length < 5) {
@@ -192,7 +228,10 @@ export function PostGuideModal({
     setSubmitting(true);
     try {
       if (editingGuide) {
-        await onSubmitEdit(editingGuide.id, payload);
+        await onSubmitEdit(editingGuide.id, {
+          ...payload,
+          ...(isAdmin ? { category, isVerifiedGuide } : {}),
+        });
       } else {
         const veh = vehicles.find((v) => v.id === vehicleId);
         const prob = problems.find((p) => p.id === problemId && p.vehicleId === vehicleId);
@@ -246,7 +285,50 @@ export function PostGuideModal({
           )}
 
           {/* Vehicle & Problem Selection (locked when editing) */}
-          {!editingGuide && (
+          {editingGuide ? (
+            <div className="p-3.5 rounded-xl bg-[#0B0D10] border border-white/10 space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs font-medium text-blue-400">
+                  {editingGuide.vehicleLabel}
+                </span>
+                <span className="text-xs text-slate-400">
+                  Original Author:{' '}
+                  <strong className="text-slate-200">{editingGuide.authorName}</strong>
+                </span>
+              </div>
+              <div className="text-xs text-slate-300">
+                Problem: <span className="text-white font-medium">{editingGuide.problemTitle}</span>
+              </div>
+              {isAdmin && (
+                <div className="pt-2 border-t border-white/10 grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
+                  <label className="block space-y-1">
+                    <span className="text-xs font-medium text-slate-300">Category (Admin)</span>
+                    <select
+                      value={category}
+                      onChange={(e) => setCategory(e.target.value as ProblemCategory)}
+                      className="w-full min-h-[40px] px-3 rounded-xl bg-[#131720] border border-white/10 text-xs text-white"
+                    >
+                      {PROBLEM_CATEGORIES.map((c) => (
+                        <option key={c} value={c}>
+                          {c}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+
+                  <label className="flex items-center gap-2.5 min-h-[40px] px-3 rounded-xl bg-[#131720] border border-white/10 text-xs text-slate-200 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={isVerifiedGuide}
+                      onChange={(e) => setIsVerifiedGuide(e.target.checked)}
+                      className="rounded border-white/20 bg-[#0B0D10]"
+                    />
+                    <span>Mark as Verified Fix</span>
+                  </label>
+                </div>
+              )}
+            </div>
+          ) : (
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <label className="block space-y-1">
                 <span className="text-xs font-medium text-slate-300">Vehicle</span>
@@ -533,8 +615,21 @@ export function PostGuideModal({
                         prev.map((s, i) => (i === idx ? { ...s, instruction: val } : s)),
                       );
                     }}
-                    placeholder="Detailed instructions, fastener sizes, or torque specs..."
+                    placeholder="Detailed instructions, fastener sizes, or clearance tips..."
                     className="w-full p-3 rounded-lg bg-[#131720] border border-white/10 text-xs sm:text-sm text-white placeholder:text-slate-500"
+                  />
+                  <input
+                    type="text"
+                    maxLength={80}
+                    value={step.torqueSpec || ''}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setSteps((prev) =>
+                        prev.map((s, i) => (i === idx ? { ...s, torqueSpec: val } : s)),
+                      );
+                    }}
+                    placeholder="Torque spec callout (optional, e.g. Caliper bolts: 25 ft-lbs)"
+                    className="w-full min-h-[38px] px-3 rounded-lg bg-[#131720] border border-white/10 font-mono text-xs text-amber-200 placeholder:text-slate-500"
                   />
                 </div>
               ))}
@@ -622,6 +717,92 @@ export function PostGuideModal({
             )}
           </div>
 
+          {/* Quick Video Clips Uploader (15–30s MP4/WebM/MOV) */}
+          <div className="space-y-3 pt-2 border-t border-white/10">
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <span className="text-xs font-medium text-slate-300 block">
+                  Quick Video Clips ({videos.length}/4)
+                </span>
+                <span className="text-[11px] text-slate-400">
+                  Short 15–30s clips for engine noises, misfires, or tricky harness latches (MP4/WebM/MOV, max 35s).
+                </span>
+              </div>
+
+              <label className="inline-flex items-center gap-2 min-h-[42px] px-3.5 rounded-xl bg-[#1D2432] hover:bg-[#273145] border border-white/10 text-white text-xs font-semibold cursor-pointer shrink-0 transition-colors">
+                {uploadingVideo ? (
+                  <>
+                    <Upload className="w-4 h-4 text-[#F97316]" />
+                    Uploading clip...
+                  </>
+                ) : (
+                  <>
+                    <Film className="w-4 h-4 text-[#F97316]" />
+                    Add Clip
+                  </>
+                )}
+                <input
+                  type="file"
+                  accept="video/mp4,video/webm,video/quicktime"
+                  disabled={uploadingVideo || videos.length >= 4}
+                  onChange={handleVideoUpload}
+                  className="hidden"
+                />
+              </label>
+            </div>
+
+            {videos.length > 0 && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {videos.map((clip, idx) => (
+                  <div
+                    key={`${clip.url}-${idx}`}
+                    className="bg-[#0B0D10] border border-white/10 rounded-xl overflow-hidden"
+                  >
+                    <div className="relative aspect-video bg-black">
+                      <video
+                        src={clip.url}
+                        controls
+                        playsInline
+                        preload="metadata"
+                        className="w-full h-full object-contain"
+                      />
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setVideos((prev) => prev.filter((_, i) => i !== idx))
+                        }
+                        aria-label="Remove video clip"
+                        className="absolute top-2 right-2 w-8 h-8 rounded-lg bg-black/80 text-white flex items-center justify-center hover:bg-red-600 transition-colors"
+                      >
+                        <X className="w-4 h-4" />
+                      </button>
+                    </div>
+                    <div className="p-2.5 border-t border-white/10 space-y-1.5">
+                      {clip.durationSec ? (
+                        <div className="text-[11px] font-mono text-[#F97316]">
+                          Duration: {clip.durationSec}s
+                        </div>
+                      ) : null}
+                      <input
+                        type="text"
+                        maxLength={200}
+                        value={clip.caption}
+                        onChange={(e) => {
+                          const cap = e.target.value;
+                          setVideos((prev) =>
+                            prev.map((v, i) => (i === idx ? { ...v, caption: cap } : v)),
+                          );
+                        }}
+                        placeholder="Describe what to listen or look for..."
+                        className="w-full min-h-[38px] px-2.5 rounded-lg bg-[#131720] border border-white/10 text-xs text-white placeholder:text-slate-500"
+                      />
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
           <div className="pt-2 flex justify-end gap-3 border-t border-white/10">
             <button
               type="button"
@@ -632,7 +813,7 @@ export function PostGuideModal({
             </button>
             <button
               type="submit"
-              disabled={submitting || uploadingPhoto || (!editingGuide && !problemId)}
+              disabled={submitting || uploadingPhoto || uploadingVideo || (!editingGuide && !problemId)}
               className="min-h-[46px] px-6 rounded-xl bg-[#F97316] hover:bg-[#EA580C] text-slate-950 text-sm font-semibold disabled:opacity-50"
             >
               {submitting

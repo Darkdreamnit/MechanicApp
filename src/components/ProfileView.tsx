@@ -2,8 +2,10 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertCircle,
   ArrowLeft,
+  Award,
   Camera,
   CheckCircle2,
+  Compass,
   Edit3,
   LogOut,
   ShieldCheck,
@@ -14,11 +16,18 @@ import {
 import { useAuth } from '../context/AuthContext';
 import { getUserPublicProfile } from '../services/firestoreService';
 import { uploadRepairPhoto } from '../services/uploadService';
-import type { RepairGuide, UserPublicProfile } from '../types/repair';
+import {
+  type AccountType,
+  type RepairGuide,
+  type UserPublicProfile,
+  VALIDATION_LIMITS,
+  type WalletSavingsSummary,
+} from '../types/repair';
 
 interface ProfileViewProps {
   viewingUid: string | null;
   guides: RepairGuide[];
+  walletSavingsSummary?: WalletSavingsSummary;
   onBackToOwnProfile: () => void;
   onOpenGuide: (guide: RepairGuide) => void;
   onEditGuide: (guide: RepairGuide) => void;
@@ -26,11 +35,13 @@ interface ProfileViewProps {
   onRequireAuth: () => void;
   onOpenAdmin?: () => void;
   onOpenModerator?: () => void;
+  onOpenQuickTour?: () => void;
 }
 
 export function ProfileView({
   viewingUid,
   guides,
+  walletSavingsSummary,
   onBackToOwnProfile,
   onOpenGuide,
   onEditGuide,
@@ -38,6 +49,7 @@ export function ProfileView({
   onRequireAuth,
   onOpenAdmin,
   onOpenModerator,
+  onOpenQuickTour,
 }: ProfileViewProps) {
   const {
     firebaseUser,
@@ -58,6 +70,8 @@ export function ProfileView({
   const [username, setUsername] = useState('');
   const [photoUrl, setPhotoUrl] = useState('');
   const [bio, setBio] = useState('');
+  const [accountType, setAccountType] = useState<AccountType>('DIYer');
+  const [certification, setCertification] = useState('');
   const [saveBusy, setSaveBusy] = useState(false);
   const [avatarUploading, setAvatarUploading] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
@@ -126,6 +140,8 @@ export function ProfileView({
     setUsername(activeProfile.username);
     setPhotoUrl(activeProfile.photoUrl);
     setBio(activeProfile.bio);
+    setAccountType(activeProfile.accountType);
+    setCertification(activeProfile.certification);
     setMessage(null);
     setEditing(true);
   }
@@ -150,7 +166,7 @@ export function ProfileView({
     setSaveBusy(true);
     setMessage(null);
     try {
-      await updateProfileDetails({ username, photoUrl, bio });
+      await updateProfileDetails({ username, photoUrl, bio, accountType, certification });
       setEditing(false);
       setMessage('Profile updated.');
     } catch (err) {
@@ -161,6 +177,10 @@ export function ProfileView({
   }
 
   const totalHelpful = authoredGuides.reduce((acc, g) => acc + g.helpfulCount, 0);
+  const totalOwnerSavings = authoredGuides.reduce(
+    (acc, g) => acc + (walletSavingsSummary?.byGuideDollars[g.id] || 0),
+    0,
+  );
 
   return (
     <div className="max-w-5xl mx-auto space-y-6 pb-12">
@@ -249,6 +269,16 @@ export function ProfileView({
               </div>
 
               <div className="flex flex-wrap items-center gap-2 text-xs text-slate-400 tabular-nums">
+                <span
+                  className={
+                    activeProfile.accountType === 'Mechanic'
+                      ? 'text-[#F97316] font-medium'
+                      : 'text-slate-300 font-medium'
+                  }
+                >
+                  {activeProfile.accountType === 'Mechanic' ? 'Actual Mechanic' : 'DIYer'}
+                </span>
+                <span aria-hidden="true">·</span>
                 <span>
                   Joined{' '}
                   {new Date(activeProfile.joinedAt).toLocaleDateString('en-US', {
@@ -263,6 +293,13 @@ export function ProfileView({
                   </>
                 )}
               </div>
+
+              {activeProfile.certification && (
+                <div className="flex items-center gap-1.5 text-xs text-blue-300 pt-0.5">
+                  <Award className="w-3.5 h-3.5 shrink-0 text-blue-400" />
+                  <span>{activeProfile.certification}</span>
+                </div>
+              )}
 
               {activeProfile.bio && (
                 <p className="text-sm text-slate-300 max-w-xl pt-1">{activeProfile.bio}</p>
@@ -298,6 +335,16 @@ export function ProfileView({
                 <Edit3 className="w-3.5 h-3.5" />
                 Edit Profile
               </button>
+              {onOpenQuickTour && (
+                <button
+                  type="button"
+                  onClick={onOpenQuickTour}
+                  className="inline-flex items-center gap-1.5 min-h-[42px] px-4 rounded-xl bg-[#0B0D10] hover:bg-white/5 border border-white/10 text-slate-200 text-xs font-medium transition-colors"
+                >
+                  <Compass className="w-3.5 h-3.5 text-[#F97316]" />
+                  Quick Tour
+                </button>
+              )}
               <button
                 type="button"
                 onClick={signOutUser}
@@ -311,7 +358,7 @@ export function ProfileView({
         </div>
 
         {/* Reputation & Post Metrics Row */}
-        <div className="grid grid-cols-3 gap-4 pt-5 border-t border-white/10">
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 pt-5 border-t border-white/10">
           <div>
             <div className="text-xs text-slate-400">Reputation Score</div>
             <div className="text-2xl font-bold text-[#F97316] tabular-nums mt-0.5">
@@ -328,6 +375,12 @@ export function ProfileView({
             <div className="text-xs text-slate-400">Helpful Votes</div>
             <div className="text-2xl font-bold text-blue-400 tabular-nums mt-0.5">
               {totalHelpful}
+            </div>
+          </div>
+          <div>
+            <div className="text-xs text-slate-400">Owner DIY Savings</div>
+            <div className="text-2xl font-bold text-emerald-400 tabular-nums mt-0.5">
+              ${totalOwnerSavings.toLocaleString()}
             </div>
           </div>
         </div>
@@ -375,6 +428,34 @@ export function ProfileView({
                   </label>
                 </div>
               </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <label className="block space-y-1">
+                <span className="text-xs font-medium text-slate-300">Experience Role</span>
+                <select
+                  value={accountType}
+                  onChange={(e) => setAccountType(e.target.value as AccountType)}
+                  className="w-full min-h-[44px] px-3.5 rounded-xl bg-[#0B0D10] border border-white/10 text-sm text-white"
+                >
+                  <option value="DIYer">DIYer / Car Owner</option>
+                  <option value="Mechanic">Actual Mechanic / Pro Technician</option>
+                </select>
+              </label>
+
+              <label className="block space-y-1">
+                <span className="text-xs font-medium text-slate-300">
+                  Certifications (leave blank if none)
+                </span>
+                <input
+                  type="text"
+                  maxLength={VALIDATION_LIMITS.certificationMax}
+                  value={certification}
+                  onChange={(e) => setCertification(e.target.value)}
+                  placeholder="e.g. ASE Master Technician, OEM Certified"
+                  className="w-full min-h-[44px] px-3.5 rounded-xl bg-[#0B0D10] border border-white/10 text-sm text-white placeholder:text-slate-500"
+                />
+              </label>
             </div>
 
             <label className="block space-y-1">
@@ -463,7 +544,7 @@ export function ProfileView({
                   >
                     View
                   </button>
-                  {isViewingOwn && (
+                  {(isViewingOwn || isAdmin) && (
                     <>
                       <button
                         type="button"

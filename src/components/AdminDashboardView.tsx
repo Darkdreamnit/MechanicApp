@@ -5,6 +5,9 @@ import {
   Car,
   CheckCircle2,
   Database,
+  Edit3,
+  ExternalLink,
+  Flag,
   MessageSquare,
   RefreshCw,
   Shield,
@@ -32,9 +35,11 @@ import {
   deleteGuideComment,
   deleteRepairGuide,
   seedStarterCatalogIfNeeded,
+  updateReportStatus,
 } from '../services/firestoreService';
 import {
   type AdminRole,
+  type ContentReport,
   type GuideComment,
   type ModeratorRole,
   type Problem,
@@ -49,7 +54,14 @@ import {
   type Vehicle,
 } from '../types/repair';
 
-type AdminSection = 'overview' | 'users' | 'vehicles' | 'problems' | 'guides' | 'comments';
+type AdminSection =
+  | 'overview'
+  | 'reports'
+  | 'users'
+  | 'vehicles'
+  | 'problems'
+  | 'guides'
+  | 'comments';
 
 interface AdminDashboardViewProps {
   vehicles: Vehicle[];
@@ -59,6 +71,7 @@ interface AdminDashboardViewProps {
   onRefreshCatalog: () => Promise<void>;
   onRefreshSettings: () => Promise<void>;
   onOpenGuide: (guide: RepairGuide) => void;
+  onEditGuide: (guide: RepairGuide) => void;
   onOpenModeratorTools?: () => void;
 }
 
@@ -70,9 +83,10 @@ export function AdminDashboardView({
   onRefreshCatalog,
   onRefreshSettings,
   onOpenGuide,
+  onEditGuide,
   onOpenModeratorTools,
 }: AdminDashboardViewProps) {
-  const { firebaseUser, isAdmin } = useAuth();
+  const { firebaseUser, profile, isAdmin } = useAuth();
   const [section, setSection] = useState<AdminSection>('overview');
   const [loading, setLoading] = useState(false);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
@@ -83,6 +97,8 @@ export function AdminDashboardView({
   const [admins, setAdmins] = useState<Record<string, AdminRole>>({});
   const [moderators, setModerators] = useState<Record<string, ModeratorRole>>({});
   const [comments, setComments] = useState<GuideComment[]>([]);
+  const [reports, setReports] = useState<ContentReport[]>([]);
+  const [reportFilter, setReportFilter] = useState<'open' | 'closed' | 'all'>('open');
   const [counts, setCounts] = useState({ vehicles: 0, problems: 0, guides: 0, comments: 0 });
 
   // Search filters
@@ -122,6 +138,7 @@ export function AdminDashboardView({
       setAdmins(data.admins);
       setModerators(data.moderators);
       setComments(data.comments);
+      setReports(data.reports);
       setCounts(data.counts);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Failed to load admin records.');
@@ -166,6 +183,12 @@ export function AdminDashboardView({
         g.authorName.toLowerCase().includes(q),
     );
   }, [guides, guideSearch]);
+
+  const filteredReports = useMemo(() => {
+    if (reportFilter === 'open') return reports.filter((r) => r.status === 'open');
+    if (reportFilter === 'closed') return reports.filter((r) => r.status !== 'open');
+    return reports;
+  }, [reports, reportFilter]);
 
   if (!isAdmin || !firebaseUser) {
     return (
@@ -240,6 +263,7 @@ export function AdminDashboardView({
   }
 
   const verifiedMechCount = users.filter((u) => u.isVerifiedMechanic).length;
+  const openReportsCount = reports.filter((r) => r.status === 'open').length;
 
   const navTabs: Array<{
     id: AdminSection;
@@ -247,6 +271,11 @@ export function AdminDashboardView({
     icon: React.ComponentType<{ className?: string }>;
   }> = [
     { id: 'overview', label: 'Overview', icon: Database },
+    {
+      id: 'reports',
+      label: openReportsCount > 0 ? `Reports Queue (${openReportsCount})` : 'Reports Queue',
+      icon: Flag,
+    },
     { id: 'users', label: 'Users & Roles', icon: Users },
     { id: 'vehicles', label: 'Vehicles', icon: Car },
     { id: 'problems', label: 'Problems', icon: Wrench },
@@ -331,12 +360,12 @@ export function AdminDashboardView({
             <div className="space-y-6">
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-4">
                 {[
+                  { label: 'Open Reports', value: openReportsCount },
                   { label: 'Total Users', value: users.length },
                   { label: 'Verified Mechanics', value: verifiedMechCount },
                   { label: 'Catalog Vehicles', value: Math.max(counts.vehicles, vehicles.length) },
                   { label: 'Common Problems', value: Math.max(counts.problems, problems.length) },
                   { label: 'Repair Guides', value: Math.max(counts.guides, guides.length) },
-                  { label: 'Q&A Comments', value: Math.max(counts.comments, comments.length) },
                 ].map((kpi) => (
                   <div
                     key={kpi.label}
@@ -435,6 +464,222 @@ export function AdminDashboardView({
             </div>
           )}
 
+          {/* 1B. REPORTS QUEUE */}
+          {section === 'reports' && (
+            <div className="bg-[#131720] border border-white/10 rounded-2xl overflow-hidden">
+              <div className="p-4 sm:p-5 border-b border-white/10 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div>
+                  <h2 className="text-base font-semibold text-white">
+                    Flagged Content Queue ({filteredReports.length})
+                  </h2>
+                  <p className="text-[11px] text-slate-400">
+                    Review community reports, inspect flagged guides/comments, or delete unsafe content.
+                  </p>
+                </div>
+
+                <div className="flex items-center gap-1.5">
+                  {(['open', 'closed', 'all'] as const).map((mode) => (
+                    <button
+                      key={mode}
+                      type="button"
+                      onClick={() => setReportFilter(mode)}
+                      className={`min-h-[36px] px-3 rounded-lg text-xs font-medium capitalize transition-colors ${
+                        reportFilter === mode
+                          ? 'bg-blue-600 text-white'
+                          : 'bg-[#0B0D10] border border-white/10 text-slate-300 hover:text-white'
+                      }`}
+                    >
+                      {mode}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="divide-y divide-white/10">
+                {filteredReports.length === 0 ? (
+                  <div className="p-8 text-center text-xs text-slate-400">
+                    {reportFilter === 'open'
+                      ? 'No open user reports in the queue.'
+                      : 'No matching reports found.'}
+                  </div>
+                ) : (
+                  filteredReports.map((r) => {
+                    const targetGuide = guides.find((g) => g.id === r.guideId);
+                    const targetComment =
+                      r.targetType === 'comment'
+                        ? comments.find((c) => c.id === r.targetId)
+                        : undefined;
+                    const reviewerLabel = profile?.username || 'Admin';
+
+                    return (
+                      <div key={r.id} className="p-4 sm:p-5 space-y-3">
+                        <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                          <div className="flex flex-wrap items-center gap-2 text-slate-400">
+                            <span
+                              className={`font-semibold ${
+                                r.status === 'open'
+                                  ? 'text-[#F97316]'
+                                  : r.status === 'resolved'
+                                    ? 'text-emerald-400'
+                                    : 'text-slate-400'
+                              }`}
+                            >
+                              {r.status === 'open'
+                                ? 'Open'
+                                : r.status === 'resolved'
+                                  ? 'Resolved'
+                                  : 'Dismissed'}
+                            </span>
+                            <span aria-hidden="true">·</span>
+                            <span className="text-blue-400 font-medium">
+                              {r.targetType === 'guide' ? 'Repair Guide' : 'Q&A Comment'}
+                            </span>
+                            <span aria-hidden="true">·</span>
+                            <span className="text-slate-200 font-medium">{r.reason}</span>
+                            <span aria-hidden="true">·</span>
+                            <span>Reported by {r.reporterName}</span>
+                            <span aria-hidden="true">·</span>
+                            <span className="tabular-nums">
+                              {new Date(r.createdAt).toLocaleDateString()}
+                            </span>
+                          </div>
+
+                          {r.reviewedByName && r.status !== 'open' && (
+                            <span className="text-[11px] text-slate-500">
+                              Reviewed by {r.reviewedByName}
+                            </span>
+                          )}
+                        </div>
+
+                        <div className="p-3 rounded-xl bg-[#0B0D10] border border-white/10 space-y-1">
+                          <div className="text-sm font-semibold text-white">{r.targetTitle}</div>
+                          {r.details && (
+                            <p className="text-xs text-slate-300 leading-relaxed">{r.details}</p>
+                          )}
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2">
+                          {targetGuide && (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => onOpenGuide(targetGuide)}
+                                className="inline-flex items-center gap-1.5 min-h-[36px] px-3 rounded-lg bg-[#1D2432] hover:bg-[#273145] text-xs font-medium text-white"
+                              >
+                                <ExternalLink className="w-3.5 h-3.5" />
+                                Open Guide
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => onEditGuide(targetGuide)}
+                                className="inline-flex items-center gap-1.5 min-h-[36px] px-3 rounded-lg bg-blue-600/15 hover:bg-blue-600/25 border border-blue-500/30 text-xs font-medium text-blue-300"
+                              >
+                                <Edit3 className="w-3.5 h-3.5" />
+                                Edit Guide
+                              </button>
+                            </>
+                          )}
+
+                          {r.status === 'open' && (
+                            <>
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  setErrorMsg(null);
+                                  setStatusMsg(null);
+                                  try {
+                                    await updateReportStatus(
+                                      r.id,
+                                      'resolved',
+                                      firebaseUser.uid,
+                                      reviewerLabel,
+                                    );
+                                    setStatusMsg('Report marked resolved.');
+                                    await loadAdminData();
+                                  } catch (err) {
+                                    setErrorMsg(
+                                      err instanceof Error
+                                        ? err.message
+                                        : 'Unable to resolve report.',
+                                    );
+                                  }
+                                }}
+                                className="min-h-[36px] px-3 rounded-lg bg-emerald-500/15 border border-emerald-500/35 text-xs font-medium text-emerald-300"
+                              >
+                                Mark Resolved
+                              </button>
+
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  setErrorMsg(null);
+                                  setStatusMsg(null);
+                                  try {
+                                    await updateReportStatus(
+                                      r.id,
+                                      'dismissed',
+                                      firebaseUser.uid,
+                                      reviewerLabel,
+                                    );
+                                    setStatusMsg('Report dismissed.');
+                                    await loadAdminData();
+                                  } catch (err) {
+                                    setErrorMsg(
+                                      err instanceof Error
+                                        ? err.message
+                                        : 'Unable to dismiss report.',
+                                    );
+                                  }
+                                }}
+                                className="min-h-[36px] px-3 rounded-lg bg-[#0B0D10] border border-white/10 text-xs text-slate-300 hover:text-white"
+                              >
+                                Dismiss
+                              </button>
+
+                              {(r.targetType === 'guide' ? Boolean(targetGuide) : Boolean(targetComment)) && (
+                                <button
+                                  type="button"
+                                  onClick={async () => {
+                                    setErrorMsg(null);
+                                    setStatusMsg(null);
+                                    try {
+                                      if (r.targetType === 'guide' && targetGuide) {
+                                        await deleteRepairGuide(targetGuide);
+                                      } else if (r.targetType === 'comment' && targetComment) {
+                                        await deleteGuideComment(targetComment);
+                                      }
+                                      await updateReportStatus(
+                                        r.id,
+                                        'resolved',
+                                        firebaseUser.uid,
+                                        reviewerLabel,
+                                      );
+                                      setStatusMsg('Flagged content deleted and report resolved.');
+                                      await Promise.all([onRefreshCatalog(), loadAdminData()]);
+                                    } catch (err) {
+                                      setErrorMsg(
+                                        err instanceof Error
+                                          ? err.message
+                                          : 'Unable to remove flagged content.',
+                                      );
+                                    }
+                                  }}
+                                  className="min-h-[36px] px-3 rounded-lg bg-red-500/15 border border-red-500/30 text-xs font-medium text-red-300"
+                                >
+                                  Delete Content &amp; Resolve
+                                </button>
+                              )}
+                            </>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+            </div>
+          )}
+
           {/* 2. USERS & ROLES */}
           {section === 'users' && (
             <div className="bg-[#131720] border border-white/10 rounded-2xl overflow-hidden">
@@ -493,8 +738,14 @@ export function AdminDashboardView({
                                 {roleLabel}
                               </span>
                               {' · '}
-                              {u.isVerifiedMechanic ? 'Verified Mechanic' : 'Community User'}
+                              <span>{u.accountType}</span>
+                              {u.isVerifiedMechanic ? ' · Verified Mechanic' : ''}
                             </div>
+                            {u.certification && (
+                              <div className="text-[11px] text-blue-300 mt-0.5 truncate max-w-[220px]">
+                                Certs: {u.certification}
+                              </div>
+                            )}
                           </td>
                           <td className="py-3 px-4 text-slate-300 font-mono text-[11px]">
                             {email}
@@ -967,7 +1218,16 @@ export function AdminDashboardView({
                       </button>
                     </div>
 
-                    <div className="flex items-center gap-2 shrink-0">
+                    <div className="flex flex-wrap items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => onEditGuide(g)}
+                        className="inline-flex items-center gap-1.5 min-h-[36px] px-3 rounded-lg bg-[#1D2432] hover:bg-[#273145] text-xs font-medium text-blue-300"
+                      >
+                        <Edit3 className="w-3.5 h-3.5" />
+                        Edit
+                      </button>
+
                       <button
                         type="button"
                         onClick={async () => {

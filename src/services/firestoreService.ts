@@ -17,31 +17,45 @@ import {
   writeBatch,
 } from 'firebase/firestore';
 import {
+  MAIN_VEHICLE_ID,
   SAMPLE_MECHANIC_PROFILE,
   STARTER_GUIDES,
+  STARTER_HELP_QUESTIONS,
   STARTER_PROBLEMS,
   STARTER_VEHICLES,
+  STARTER_WALLET_SAVINGS,
 } from '../data/seedCatalog';
 import { BOOTSTRAP_ADMIN_EMAIL, db, handleFirestoreError, OperationType } from '../lib/firebase';
 import {
+  type AccountType,
   type AdminRole,
+  type ContentReport,
   type EstimatedTime,
   type GarageCar,
   type GuideComment,
   type GuideDifficulty,
   type GuidePhoto,
   type GuideStep,
+  type GuideVideo,
   type GuideVote,
+  type HelpAnswer,
+  type HelpQuestion,
   type ModeratorRole,
   type Problem,
   type ProblemCategory,
   type ProblemSeverity,
   type RepairGuide,
+  type ReportReason,
+  type ReportStatus,
+  type ReportTargetType,
   type SiteSettings,
+  type SymptomTag,
   type UserPrivateInfo,
   type UserPublicProfile,
   VALIDATION_LIMITS,
   type Vehicle,
+  type WalletSaving,
+  type WalletSavingsSummary,
 } from '../types/repair';
 
 function toIsoString(value: unknown): string {
@@ -86,6 +100,9 @@ function mapProblem(id: string, data: Record<string, unknown>): Problem {
     category: (data.category as ProblemCategory) || 'Engine',
     title: String(data.title || ''),
     symptoms: String(data.symptoms || ''),
+    ...(Array.isArray(data.symptomTags)
+      ? { symptomTags: data.symptomTags.map(String) as SymptomTag[] }
+      : {}),
     dtcCodes: Array.isArray(data.dtcCodes) ? data.dtcCodes.map(String) : [],
     severity: (data.severity as ProblemSeverity) || 'Medium',
     fixCount: Number(data.fixCount || 0),
@@ -120,12 +137,20 @@ function mapGuide(id: string, data: Record<string, unknown>): RepairGuide {
           stepNumber: Number(s.stepNumber || idx + 1),
           title: String(s.title || `Step ${idx + 1}`),
           instruction: String(s.instruction || ''),
+          torqueSpec: s.torqueSpec ? String(s.torqueSpec) : '',
         }))
       : [],
     photos: Array.isArray(data.photos)
       ? data.photos.map((p: Record<string, unknown>) => ({
           url: String(p.url || ''),
           caption: String(p.caption || ''),
+        }))
+      : [],
+    videos: Array.isArray(data.videos)
+      ? data.videos.map((v: Record<string, unknown>) => ({
+          url: String(v.url || ''),
+          caption: String(v.caption || ''),
+          durationSec: Number(v.durationSec || 0),
         }))
       : [],
     ratingSum: Number(data.ratingSum || 0),
@@ -145,6 +170,8 @@ function mapUserPublic(id: string, data: Record<string, unknown>): UserPublicPro
     username: String(data.username || 'Mechanic'),
     photoUrl: String(data.photoUrl || ''),
     bio: String(data.bio || ''),
+    accountType: data.accountType === 'Mechanic' ? 'Mechanic' : 'DIYer',
+    certification: String(data.certification || ''),
     reputationScore: Number(data.reputationScore || 0),
     guidesCount: Number(data.guidesCount || 0),
     isVerifiedMechanic: Boolean(data.isVerifiedMechanic),
@@ -194,6 +221,76 @@ function mapComment(id: string, data: Record<string, unknown>): GuideComment {
   };
 }
 
+function mapReport(id: string, data: Record<string, unknown>): ContentReport {
+  return {
+    id,
+    targetType: data.targetType === 'comment' ? 'comment' : 'guide',
+    targetId: String(data.targetId || ''),
+    guideId: String(data.guideId || ''),
+    targetTitle: String(data.targetTitle || ''),
+    reporterId: String(data.reporterId || ''),
+    reporterName: String(data.reporterName || 'Member'),
+    reason: (data.reason as ReportReason) || 'Spam or self-promotion',
+    details: String(data.details || ''),
+    status: (data.status as ReportStatus) || 'open',
+    reviewedBy: String(data.reviewedBy || ''),
+    reviewedByName: String(data.reviewedByName || ''),
+    createdAt: toIsoString(data.createdAt),
+    updatedAt: toIsoString(data.updatedAt),
+  };
+}
+
+function mapWalletSaving(id: string, data: Record<string, unknown>): WalletSaving {
+  return {
+    id,
+    guideId: String(data.guideId || ''),
+    userId: String(data.userId || ''),
+    vehicleLabel: String(data.vehicleLabel || ''),
+    guideTitle: String(data.guideTitle || ''),
+    amountSaved: Number(data.amountSaved || 0),
+    createdAt: toIsoString(data.createdAt),
+    updatedAt: toIsoString(data.updatedAt),
+  };
+}
+
+function mapHelpQuestion(id: string, data: Record<string, unknown>): HelpQuestion {
+  return {
+    id,
+    vehicleId: String(data.vehicleId || ''),
+    vehicleLabel: String(data.vehicleLabel || ''),
+    category: (data.category as ProblemCategory) || 'Engine',
+    dtcCode: String(data.dtcCode || ''),
+    symptomTag: (data.symptomTag as SymptomTag | '') || '',
+    title: String(data.title || ''),
+    details: String(data.details || ''),
+    authorId: String(data.authorId || ''),
+    authorName: String(data.authorName || 'Member'),
+    authorVerified: Boolean(data.authorVerified),
+    status: data.status === 'solved' ? 'solved' : 'open',
+    answerCount: Number(data.answerCount || 0),
+    acceptedAnswerId: String(data.acceptedAnswerId || ''),
+    acceptedSolverId: String(data.acceptedSolverId || ''),
+    acceptedSolverName: String(data.acceptedSolverName || ''),
+    createdAt: toIsoString(data.createdAt),
+    updatedAt: toIsoString(data.updatedAt),
+  };
+}
+
+function mapHelpAnswer(id: string, data: Record<string, unknown>): HelpAnswer {
+  return {
+    id,
+    questionId: String(data.questionId || ''),
+    authorId: String(data.authorId || ''),
+    authorName: String(data.authorName || 'Member'),
+    authorVerified: Boolean(data.authorVerified),
+    authorCertification: String(data.authorCertification || ''),
+    body: String(data.body || ''),
+    isAccepted: Boolean(data.isAccepted),
+    createdAt: toIsoString(data.createdAt),
+    updatedAt: toIsoString(data.updatedAt),
+  };
+}
+
 // ---------------------------------------------------------------------------
 // Auth, Profile & Admin Role Helpers
 // ---------------------------------------------------------------------------
@@ -224,19 +321,25 @@ export async function checkIsModerator(user: User | null): Promise<boolean> {
 
 export async function ensureUserProfile(
   user: User,
-  preferredUsername?: string,
-): Promise<{ publicProfile: UserPublicProfile; privateInfo: UserPrivateInfo }> {
+  signupPrefs?: {
+    username?: string;
+    accountType?: AccountType;
+    certification?: string;
+  },
+): Promise<{ publicProfile: UserPublicProfile; privateInfo: UserPrivateInfo; isNewUser: boolean }> {
   const pubRef = doc(db, 'users', user.uid);
   const privRef = doc(db, 'users_private', user.uid);
   const pubPath = `users/${user.uid}`;
   const privPath = `users_private/${user.uid}`;
 
   let publicProfile: UserPublicProfile;
+  let isNewUser = false;
   try {
     const pubSnap = await getDoc(pubRef);
     if (!pubSnap.exists()) {
+      isNewUser = true;
       const rawName =
-        preferredUsername ||
+        signupPrefs?.username ||
         user.displayName ||
         (user.email ? user.email.split('@')[0] : 'GarageMember');
       const username = clampStr(rawName, VALIDATION_LIMITS.usernameMax) || 'GarageMember';
@@ -244,6 +347,12 @@ export async function ensureUserProfile(
         username.length < VALIDATION_LIMITS.usernameMin ? `${username}_bay` : username;
       const photoUrl = clampStr(user.photoURL || '', VALIDATION_LIMITS.photoUrlMax);
       const isBootstrapAdmin = user.email === BOOTSTRAP_ADMIN_EMAIL && user.emailVerified;
+      const accountType: AccountType =
+        signupPrefs?.accountType === 'Mechanic' || isBootstrapAdmin ? 'Mechanic' : 'DIYer';
+      const certification = clampStr(
+        signupPrefs?.certification || '',
+        VALIDATION_LIMITS.certificationMax,
+      );
 
       await setDoc(pubRef, {
         uid: user.uid,
@@ -251,7 +360,11 @@ export async function ensureUserProfile(
         photoUrl,
         bio: isBootstrapAdmin
           ? 'Platform Administrator & Lead Shop Steward'
-          : 'DIYer & community garage contributor',
+          : accountType === 'Mechanic'
+            ? 'Professional automotive technician & community contributor'
+            : 'DIYer & community garage contributor',
+        accountType,
+        certification,
         reputationScore: 0,
         guidesCount: 0,
         isVerifiedMechanic: isBootstrapAdmin,
@@ -303,7 +416,7 @@ export async function ensureUserProfile(
     handleFirestoreError(error, OperationType.WRITE, privPath);
   }
 
-  return { publicProfile, privateInfo };
+  return { publicProfile, privateInfo, isNewUser };
 }
 
 export async function getUserPublicProfile(uid: string): Promise<UserPublicProfile | null> {
@@ -329,7 +442,13 @@ export async function getUserPublicProfile(uid: string): Promise<UserPublicProfi
 
 export async function updateOwnUserProfile(
   uid: string,
-  updates: { username: string; photoUrl: string; bio: string },
+  updates: {
+    username: string;
+    photoUrl: string;
+    bio: string;
+    accountType: AccountType;
+    certification: string;
+  },
 ): Promise<UserPublicProfile> {
   const path = `users/${uid}`;
   const cleanUsername = clampStr(updates.username, VALIDATION_LIMITS.usernameMax);
@@ -341,6 +460,8 @@ export async function updateOwnUserProfile(
       username: cleanUsername,
       photoUrl: clampStr(updates.photoUrl, VALIDATION_LIMITS.photoUrlMax),
       bio: clampStr(updates.bio, VALIDATION_LIMITS.bioMax),
+      accountType: updates.accountType === 'Mechanic' ? 'Mechanic' : 'DIYer',
+      certification: clampStr(updates.certification, VALIDATION_LIMITS.certificationMax),
       updatedAt: serverTimestamp(),
     });
     const snap = await getDoc(doc(db, 'users', uid));
@@ -356,9 +477,140 @@ export async function updateOwnUserProfile(
 export async function seedStarterCatalogIfNeeded(adminUid: string, force = false): Promise<boolean> {
   const metaPath = 'meta/seed';
   try {
-    const metaSnap = await getDoc(doc(db, 'meta', 'seed'));
-    if (metaSnap.exists() && !force) {
+    const [metaSnap, mainVehSnap, p556Snap, hqSnap] = await Promise.all([
+      getDoc(doc(db, 'meta', 'seed')),
+      getDoc(doc(db, 'vehicles', MAIN_VEHICLE_ID)),
+      getDoc(doc(db, 'problems', 'prob_audi_a4_p0556')),
+      getDoc(doc(db, 'help_questions', STARTER_HELP_QUESTIONS[0].id)),
+    ]);
+    if (metaSnap.exists() && mainVehSnap.exists() && p556Snap.exists() && hqSnap.exists() && !force) {
       return false;
+    }
+
+    if (metaSnap.exists() && !force) {
+      let wroteAny = false;
+
+      if (!mainVehSnap.exists()) {
+        const mainVehicles = STARTER_VEHICLES.filter((v) => v.id === MAIN_VEHICLE_ID);
+        const b1 = writeBatch(db);
+        for (const v of mainVehicles) {
+          b1.set(doc(db, 'vehicles', v.id), {
+            id: v.id,
+            year: v.year,
+            make: v.make,
+            model: v.model,
+            engine: v.engine,
+            trim: v.trim,
+            bodyStyle: v.bodyStyle,
+            problemCount: v.problemCount,
+            guideCount: v.guideCount,
+            createdBy: adminUid,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+        }
+        await b1.commit();
+        wroteAny = true;
+      }
+
+      if (!p556Snap.exists()) {
+        const mainProblems = STARTER_PROBLEMS.filter((p) => p.vehicleId === MAIN_VEHICLE_ID);
+        const mainGuides = STARTER_GUIDES.filter((g) => g.vehicleId === MAIN_VEHICLE_ID);
+
+        const b2 = writeBatch(db);
+        for (const p of mainProblems) {
+          b2.set(
+            doc(db, 'problems', p.id),
+            {
+              id: p.id,
+              vehicleId: p.vehicleId,
+              category: p.category,
+              title: p.title,
+              symptoms: p.symptoms,
+              ...(p.symptomTags ? { symptomTags: p.symptomTags } : {}),
+              dtcCodes: p.dtcCodes,
+              severity: p.severity,
+              fixCount: p.fixCount,
+              createdBy: adminUid,
+              createdByName: p.createdByName,
+              createdAt: serverTimestamp(),
+              updatedAt: serverTimestamp(),
+            },
+            { merge: true },
+          );
+        }
+        await b2.commit();
+
+        const b3 = writeBatch(db);
+        for (const g of mainGuides) {
+          b3.set(
+            doc(db, 'guides', g.id),
+            {
+              id: g.id,
+              vehicleId: g.vehicleId,
+              problemId: g.problemId,
+              vehicleLabel: g.vehicleLabel,
+              problemTitle: g.problemTitle,
+              category: g.category,
+              authorId: g.authorId,
+              authorName: g.authorName,
+              authorPhotoUrl: g.authorPhotoUrl,
+              authorReputation: g.authorReputation,
+              authorVerified: g.authorVerified,
+              title: g.title,
+              summary: g.summary,
+              difficulty: g.difficulty,
+              estimatedTime: g.estimatedTime,
+              tools: g.tools,
+              parts: g.parts,
+              steps: g.steps,
+              photos: g.photos,
+              videos: g.videos || [],
+              ratingSum: g.ratingSum,
+              ratingCount: g.ratingCount,
+              averageRating: g.averageRating,
+              helpfulCount: g.helpfulCount,
+              commentCount: g.commentCount,
+              isVerifiedGuide: g.isVerifiedGuide,
+              createdAt: serverTimestamp(),
+              updatedAt: serverTimestamp(),
+            },
+            { merge: true },
+          );
+        }
+        await b3.commit();
+        wroteAny = true;
+      }
+
+      if (!hqSnap.exists()) {
+        const b4 = writeBatch(db);
+        for (const q of STARTER_HELP_QUESTIONS) {
+          b4.set(doc(db, 'help_questions', q.id), {
+            id: q.id,
+            vehicleId: q.vehicleId,
+            vehicleLabel: q.vehicleLabel,
+            category: q.category,
+            dtcCode: q.dtcCode,
+            symptomTag: q.symptomTag,
+            title: q.title,
+            details: q.details,
+            authorId: q.authorId,
+            authorName: q.authorName,
+            authorVerified: q.authorVerified,
+            status: q.status,
+            answerCount: q.answerCount,
+            acceptedAnswerId: q.acceptedAnswerId,
+            acceptedSolverId: q.acceptedSolverId,
+            acceptedSolverName: q.acceptedSolverName,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+        }
+        await b4.commit();
+        wroteAny = true;
+      }
+
+      return wroteAny;
     }
 
     // Batch 1: Sample mechanic profile + starter vehicles (must exist before problems)
@@ -368,6 +620,8 @@ export async function seedStarterCatalogIfNeeded(adminUid: string, force = false
       username: SAMPLE_MECHANIC_PROFILE.username,
       photoUrl: SAMPLE_MECHANIC_PROFILE.photoUrl,
       bio: SAMPLE_MECHANIC_PROFILE.bio,
+      accountType: SAMPLE_MECHANIC_PROFILE.accountType,
+      certification: SAMPLE_MECHANIC_PROFILE.certification,
       reputationScore: SAMPLE_MECHANIC_PROFILE.reputationScore,
       guidesCount: SAMPLE_MECHANIC_PROFILE.guidesCount,
       isVerifiedMechanic: true,
@@ -403,6 +657,7 @@ export async function seedStarterCatalogIfNeeded(adminUid: string, force = false
         category: p.category,
         title: p.title,
         symptoms: p.symptoms,
+        ...(p.symptomTags ? { symptomTags: p.symptomTags } : {}),
         dtcCodes: p.dtcCodes,
         severity: p.severity,
         fixCount: p.fixCount,
@@ -414,7 +669,7 @@ export async function seedStarterCatalogIfNeeded(adminUid: string, force = false
     }
     await batchProblems.commit();
 
-    // Batch 3: Starter repair guides + seed sentinel (vehicles & problems now exist)
+    // Batch 3: Starter repair guides + starter help questions + seed sentinel
     const batchGuides = writeBatch(db);
     for (const g of STARTER_GUIDES) {
       batchGuides.set(doc(db, 'guides', g.id), {
@@ -437,12 +692,36 @@ export async function seedStarterCatalogIfNeeded(adminUid: string, force = false
         parts: g.parts,
         steps: g.steps,
         photos: g.photos,
+        videos: g.videos || [],
         ratingSum: g.ratingSum,
         ratingCount: g.ratingCount,
         averageRating: g.averageRating,
         helpfulCount: g.helpfulCount,
         commentCount: g.commentCount,
         isVerifiedGuide: g.isVerifiedGuide,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+
+    for (const q of STARTER_HELP_QUESTIONS) {
+      batchGuides.set(doc(db, 'help_questions', q.id), {
+        id: q.id,
+        vehicleId: q.vehicleId,
+        vehicleLabel: q.vehicleLabel,
+        category: q.category,
+        dtcCode: q.dtcCode,
+        symptomTag: q.symptomTag,
+        title: q.title,
+        details: q.details,
+        authorId: q.authorId,
+        authorName: q.authorName,
+        authorVerified: q.authorVerified,
+        status: q.status,
+        answerCount: q.answerCount,
+        acceptedAnswerId: q.acceptedAnswerId,
+        acceptedSolverId: q.acceptedSolverId,
+        acceptedSolverName: q.acceptedSolverName,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
@@ -582,6 +861,12 @@ export async function fetchCatalogData(): Promise<{
     metaSeeded = false;
   }
 
+  const prioritizeMainVehicle = (list: Vehicle[]): Vehicle[] => {
+    const main = list.find((v) => v.id === MAIN_VEHICLE_ID);
+    if (!main) return list;
+    return [main, ...list.filter((v) => v.id !== MAIN_VEHICLE_ID)];
+  };
+
   if (!metaSeeded) {
     const vMap = new Map<string, Vehicle>();
     for (const sv of STARTER_VEHICLES) vMap.set(sv.id, sv);
@@ -596,17 +881,40 @@ export async function fetchCatalogData(): Promise<{
     for (const dg of dbGuides) gMap.set(dg.id, dg);
 
     return {
-      vehicles: Array.from(vMap.values()),
+      vehicles: prioritizeMainVehicle(Array.from(vMap.values())),
       problems: Array.from(pMap.values()),
       guides: Array.from(gMap.values()),
       isUsingStarterPreview: true,
     };
   }
 
+  // Also ensure the main 2011 Audi A4 items remain visible even if Firestore was seeded earlier
+  const pMap = new Map<string, Problem>();
+  for (const sp of STARTER_PROBLEMS.filter((p) => p.vehicleId === MAIN_VEHICLE_ID)) {
+    pMap.set(sp.id, sp);
+  }
+  for (const dp of dbProblems) pMap.set(dp.id, dp);
+
+  const gMap = new Map<string, RepairGuide>();
+  for (const sg of STARTER_GUIDES.filter((g) => g.vehicleId === MAIN_VEHICLE_ID)) {
+    gMap.set(sg.id, sg);
+  }
+  for (const dg of dbGuides) gMap.set(dg.id, dg);
+
+  if (!dbVehicles.some((v) => v.id === MAIN_VEHICLE_ID)) {
+    const mainVehs = STARTER_VEHICLES.filter((v) => v.id === MAIN_VEHICLE_ID);
+    return {
+      vehicles: prioritizeMainVehicle([...mainVehs, ...dbVehicles]),
+      problems: Array.from(pMap.values()),
+      guides: Array.from(gMap.values()),
+      isUsingStarterPreview: false,
+    };
+  }
+
   return {
-    vehicles: dbVehicles,
-    problems: dbProblems,
-    guides: dbGuides,
+    vehicles: prioritizeMainVehicle(dbVehicles),
+    problems: Array.from(pMap.values()),
+    guides: Array.from(gMap.values()),
     isUsingStarterPreview: false,
   };
 }
@@ -657,6 +965,7 @@ export async function createProblem(
     category: ProblemCategory;
     title: string;
     symptoms: string;
+    symptomTags?: SymptomTag[];
     dtcCodes: string[];
     severity: ProblemSeverity;
   },
@@ -675,6 +984,8 @@ export async function createProblem(
     .filter(Boolean)
     .slice(0, VALIDATION_LIMITS.dtcCodesMax);
 
+  const cleanTags = (input.symptomTags || []).slice(0, 7);
+
   const batch = writeBatch(db);
   batch.set(doc(db, 'problems', id), {
     id,
@@ -682,6 +993,7 @@ export async function createProblem(
     category: input.category,
     title: cleanTitle,
     symptoms: clampStr(input.symptoms, VALIDATION_LIMITS.symptomsMax),
+    ...(cleanTags.length > 0 ? { symptomTags: cleanTags } : {}),
     dtcCodes: cleanCodes,
     severity: input.severity,
     fixCount: 0,
@@ -707,6 +1019,7 @@ export async function createProblem(
       category: input.category,
       title: cleanTitle,
       symptoms: clampStr(input.symptoms, VALIDATION_LIMITS.symptomsMax),
+      ...(cleanTags.length > 0 ? { symptomTags: cleanTags } : {}),
       dtcCodes: cleanCodes,
       severity: input.severity,
       fixCount: 0,
@@ -732,6 +1045,7 @@ export async function createRepairGuide(
     parts: string[];
     steps: GuideStep[];
     photos: GuidePhoto[];
+    videos?: GuideVideo[];
   },
   author: UserPublicProfile,
 ): Promise<RepairGuide> {
@@ -761,6 +1075,7 @@ export async function createRepairGuide(
       stepNumber: idx + 1,
       title: clampStr(s.title || `Step ${idx + 1}`, 120),
       instruction: clampStr(s.instruction, 1500),
+      torqueSpec: clampStr(s.torqueSpec || '', VALIDATION_LIMITS.torqueSpecMax),
     }));
 
   if (cleanSteps.length === 0) {
@@ -773,6 +1088,15 @@ export async function createRepairGuide(
     .map((p) => ({
       url: clampStr(p.url, VALIDATION_LIMITS.photoUrlMax),
       caption: clampStr(p.caption, 200),
+    }));
+
+  const cleanVideos = (input.videos || [])
+    .filter((v) => v.url.trim().length > 0 && !v.url.startsWith('data:'))
+    .slice(0, VALIDATION_LIMITS.videosMax)
+    .map((v) => ({
+      url: clampStr(v.url, VALIDATION_LIMITS.photoUrlMax),
+      caption: clampStr(v.caption, 200),
+      durationSec: Math.min(35, Math.max(0, Math.round(v.durationSec || 0))),
     }));
 
   const vehicleLabel = clampStr(
@@ -801,6 +1125,7 @@ export async function createRepairGuide(
     parts: cleanParts,
     steps: cleanSteps,
     photos: cleanPhotos,
+    videos: cleanVideos,
     ratingSum: 0,
     ratingCount: 0,
     averageRating: 0,
@@ -861,6 +1186,7 @@ export async function createRepairGuide(
       parts: cleanParts,
       steps: cleanSteps,
       photos: cleanPhotos,
+      videos: cleanVideos,
       ratingSum: 0,
       ratingCount: 0,
       averageRating: 0,
@@ -886,31 +1212,190 @@ export async function updateOwnRepairGuide(
     parts: string[];
     steps: GuideStep[];
     photos: GuidePhoto[];
+    videos?: GuideVideo[];
+    category?: ProblemCategory;
+    isVerifiedGuide?: boolean;
   },
-): Promise<void> {
+  options?: {
+    fallbackGuide?: RepairGuide;
+    actingUid?: string;
+    actingName?: string;
+  },
+): Promise<{
+  title: string;
+  summary: string;
+  difficulty: GuideDifficulty;
+  estimatedTime: EstimatedTime;
+  tools: string[];
+  parts: string[];
+  steps: GuideStep[];
+  photos: GuidePhoto[];
+  videos: GuideVideo[];
+  category?: ProblemCategory;
+  isVerifiedGuide?: boolean;
+}> {
   const path = `guides/${guideId}`;
+  const cleanTitle = clampStr(input.title, VALIDATION_LIMITS.guideTitleMax);
+  if (cleanTitle.length < VALIDATION_LIMITS.guideTitleMin) {
+    throw new Error('Guide title must be at least 5 characters.');
+  }
+
+  const cleanSummary = clampStr(input.summary, VALIDATION_LIMITS.summaryMax);
+  const cleanTools = input.tools
+    .map((t) => clampStr(t, 120))
+    .filter(Boolean)
+    .slice(0, VALIDATION_LIMITS.toolsMax);
+  const cleanParts = input.parts
+    .map((p) => clampStr(p, 140))
+    .filter(Boolean)
+    .slice(0, VALIDATION_LIMITS.partsMax);
+  const cleanSteps = input.steps
+    .filter((s) => s.instruction.trim().length > 0)
+    .slice(0, VALIDATION_LIMITS.stepsMax)
+    .map((s, idx) => ({
+      stepNumber: idx + 1,
+      title: clampStr(s.title || `Step ${idx + 1}`, 120),
+      instruction: clampStr(s.instruction, 1500),
+      torqueSpec: clampStr(s.torqueSpec || '', VALIDATION_LIMITS.torqueSpecMax),
+    }));
+
+  if (cleanSteps.length === 0) {
+    throw new Error('Please provide at least one repair instruction step.');
+  }
+
+  const cleanPhotos = input.photos
+    .filter((p) => p.url.trim().length > 0 && !p.url.startsWith('data:'))
+    .slice(0, VALIDATION_LIMITS.photosMax)
+    .map((p) => ({
+      url: clampStr(p.url, VALIDATION_LIMITS.photoUrlMax),
+      caption: clampStr(p.caption, 200),
+    }));
+
+  const cleanVideos = (input.videos || [])
+    .filter((v) => v.url.trim().length > 0 && !v.url.startsWith('data:'))
+    .slice(0, VALIDATION_LIMITS.videosMax)
+    .map((v) => ({
+      url: clampStr(v.url, VALIDATION_LIMITS.photoUrlMax),
+      caption: clampStr(v.caption, 200),
+      durationSec: Math.min(35, Math.max(0, Math.round(v.durationSec || 0))),
+    }));
+
   try {
-    await updateDoc(doc(db, 'guides', guideId), {
-      title: clampStr(input.title, VALIDATION_LIMITS.guideTitleMax),
-      summary: clampStr(input.summary, VALIDATION_LIMITS.summaryMax),
+    const guideRef = doc(db, 'guides', guideId);
+    const snap = await getDoc(guideRef);
+
+    if (snap.exists()) {
+      const payload: Record<string, unknown> = {
+        title: cleanTitle,
+        summary: cleanSummary,
+        difficulty: input.difficulty,
+        estimatedTime: input.estimatedTime,
+        tools: cleanTools,
+        parts: cleanParts,
+        steps: cleanSteps,
+        photos: cleanPhotos,
+        videos: cleanVideos,
+        updatedAt: serverTimestamp(),
+      };
+      if (input.category !== undefined) {
+        payload.category = input.category;
+      }
+      if (typeof input.isVerifiedGuide === 'boolean') {
+        payload.isVerifiedGuide = input.isVerifiedGuide;
+      }
+      await updateDoc(guideRef, payload);
+    } else if (options?.fallbackGuide) {
+      const fb = options.fallbackGuide;
+      const starterVeh =
+        STARTER_VEHICLES.find((v) => v.id === fb.vehicleId) || {
+          id: fb.vehicleId,
+          year: 2011,
+          make: 'Audi',
+          model: 'A4',
+          engine: '',
+          trim: '',
+          bodyStyle: 'Sedan',
+          problemCount: 1,
+          guideCount: 1,
+          createdBy: options.actingUid || fb.authorId,
+          createdAt: fb.createdAt,
+          updatedAt: fb.updatedAt,
+        };
+      const starterProb =
+        STARTER_PROBLEMS.find((p) => p.id === fb.problemId) || {
+          id: fb.problemId,
+          vehicleId: fb.vehicleId,
+          category: input.category ?? fb.category,
+          title: fb.problemTitle,
+          symptoms: '',
+          dtcCodes: [],
+          severity: 'Medium' as ProblemSeverity,
+          fixCount: 1,
+          createdBy: options.actingUid || fb.authorId,
+          createdByName: fb.authorName,
+          createdAt: fb.createdAt,
+          updatedAt: fb.updatedAt,
+        };
+
+      await ensureProblemInFirestore(
+        starterProb,
+        starterVeh,
+        options.actingUid || fb.authorId,
+        options.actingName || fb.authorName,
+      );
+
+      await setDoc(guideRef, {
+        id: fb.id,
+        vehicleId: fb.vehicleId,
+        problemId: fb.problemId,
+        vehicleLabel: clampStr(fb.vehicleLabel, 120),
+        problemTitle: clampStr(fb.problemTitle, VALIDATION_LIMITS.problemTitleMax),
+        category: input.category ?? fb.category,
+        authorId: fb.authorId,
+        authorName: clampStr(fb.authorName, 50),
+        authorPhotoUrl: clampStr(fb.authorPhotoUrl, VALIDATION_LIMITS.photoUrlMax),
+        authorReputation: Math.max(0, Math.round(fb.authorReputation)),
+        authorVerified: fb.authorVerified,
+        title: cleanTitle,
+        summary: cleanSummary,
+        difficulty: input.difficulty,
+        estimatedTime: input.estimatedTime,
+        tools: cleanTools,
+        parts: cleanParts,
+        steps: cleanSteps,
+        photos: cleanPhotos,
+        videos: cleanVideos,
+        ratingSum: fb.ratingSum,
+        ratingCount: fb.ratingCount,
+        averageRating: fb.averageRating,
+        helpfulCount: fb.helpfulCount,
+        commentCount: fb.commentCount,
+        isVerifiedGuide:
+          typeof input.isVerifiedGuide === 'boolean'
+            ? input.isVerifiedGuide
+            : fb.isVerifiedGuide,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      throw new Error('Repair guide record not found.');
+    }
+
+    return {
+      title: cleanTitle,
+      summary: cleanSummary,
       difficulty: input.difficulty,
       estimatedTime: input.estimatedTime,
-      tools: input.tools.slice(0, VALIDATION_LIMITS.toolsMax),
-      parts: input.parts.slice(0, VALIDATION_LIMITS.partsMax),
-      steps: input.steps.slice(0, VALIDATION_LIMITS.stepsMax).map((s, idx) => ({
-        stepNumber: idx + 1,
-        title: clampStr(s.title, 120),
-        instruction: clampStr(s.instruction, 1500),
-      })),
-      photos: input.photos
-        .filter((p) => !p.url.startsWith('data:'))
-        .slice(0, VALIDATION_LIMITS.photosMax)
-        .map((p) => ({
-          url: clampStr(p.url, VALIDATION_LIMITS.photoUrlMax),
-          caption: clampStr(p.caption, 200),
-        })),
-      updatedAt: serverTimestamp(),
-    });
+      tools: cleanTools,
+      parts: cleanParts,
+      steps: cleanSteps,
+      photos: cleanPhotos,
+      videos: cleanVideos,
+      ...(input.category !== undefined ? { category: input.category } : {}),
+      ...(typeof input.isVerifiedGuide === 'boolean'
+        ? { isVerifiedGuide: input.isVerifiedGuide }
+        : {}),
+    };
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
@@ -1261,6 +1746,7 @@ export async function adminFetchDashboardData(): Promise<{
   admins: Record<string, AdminRole>;
   moderators: Record<string, ModeratorRole>;
   comments: GuideComment[];
+  reports: ContentReport[];
   counts: {
     vehicles: number;
     problems: number;
@@ -1269,13 +1755,14 @@ export async function adminFetchDashboardData(): Promise<{
   };
 }> {
   try {
-    const [uSnap, privSnap, admSnap, modSnap, cSnap, vCount, pCount, gCount, cCount] =
+    const [uSnap, privSnap, admSnap, modSnap, cSnap, rSnap, vCount, pCount, gCount, cCount] =
       await Promise.all([
         getDocs(query(collection(db, 'users'), limit(200))),
         getDocs(query(collection(db, 'users_private'), limit(200))),
         getDocs(query(collection(db, 'admins'), limit(50))),
         getDocs(query(collection(db, 'moderators'), limit(100))),
         getDocs(query(collection(db, 'guide_comments'), limit(150))),
+        getDocs(query(collection(db, 'reports'), limit(150))),
         getCountFromServer(collection(db, 'vehicles')),
         getCountFromServer(collection(db, 'problems')),
         getCountFromServer(collection(db, 'guides')),
@@ -1318,6 +1805,9 @@ export async function adminFetchDashboardData(): Promise<{
       moderators,
       comments: cSnap.docs
         .map((d) => mapComment(d.id, d.data() as Record<string, unknown>))
+        .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()),
+      reports: rSnap.docs
+        .map((d) => mapReport(d.id, d.data() as Record<string, unknown>))
         .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()),
       counts: {
         vehicles: vCount.data().count,
@@ -1548,6 +2038,7 @@ export async function adminRecalculateReputations(
 export async function moderatorFetchToolsData(): Promise<{
   users: UserPublicProfile[];
   comments: GuideComment[];
+  reports: ContentReport[];
   counts: {
     vehicles: number;
     problems: number;
@@ -1556,9 +2047,10 @@ export async function moderatorFetchToolsData(): Promise<{
   };
 }> {
   try {
-    const [uSnap, cSnap, vCount, pCount, gCount, cCount] = await Promise.all([
+    const [uSnap, cSnap, rSnap, vCount, pCount, gCount, cCount] = await Promise.all([
       getDocs(query(collection(db, 'users'), limit(200))),
       getDocs(query(collection(db, 'guide_comments'), limit(150))),
+      getDocs(query(collection(db, 'reports'), limit(150))),
       getCountFromServer(collection(db, 'vehicles')),
       getCountFromServer(collection(db, 'problems')),
       getCountFromServer(collection(db, 'guides')),
@@ -1571,6 +2063,9 @@ export async function moderatorFetchToolsData(): Promise<{
         .sort((a, b) => b.reputationScore - a.reputationScore),
       comments: cSnap.docs
         .map((d) => mapComment(d.id, d.data() as Record<string, unknown>))
+        .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()),
+      reports: rSnap.docs
+        .map((d) => mapReport(d.id, d.data() as Record<string, unknown>))
         .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()),
       counts: {
         vehicles: vCount.data().count,
@@ -1644,3 +2139,512 @@ export async function moderatorUpdateGuideMeta(
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
 }
+
+// ---------------------------------------------------------------------------
+// User Content Reports & Staff Review Queue
+// ---------------------------------------------------------------------------
+export async function submitContentReport(input: {
+  targetType: ReportTargetType;
+  targetId: string;
+  guideId: string;
+  targetTitle: string;
+  reporter: UserPublicProfile;
+  reason: ReportReason;
+  details: string;
+}): Promise<ContentReport> {
+  const reportId = `${input.targetType}_${input.targetId}_${input.reporter.uid}`;
+  const path = `reports/${reportId}`;
+
+  try {
+    const targetCollection = input.targetType === 'guide' ? 'guides' : 'guide_comments';
+    const [targetSnap, existingSnap] = await Promise.all([
+      getDoc(doc(db, targetCollection, input.targetId)),
+      getDoc(doc(db, 'reports', reportId)),
+    ]);
+
+    if (!targetSnap.exists()) {
+      throw new Error(
+        'This starter preview item must be synced to the live database before it can be reported.',
+      );
+    }
+    if (existingSnap.exists()) {
+      throw new Error('You have already flagged this item. Moderators have it in their queue.');
+    }
+
+    const cleanTitle = clampStr(input.targetTitle, 160) || 'Reported item';
+    const cleanDetails = clampStr(input.details, VALIDATION_LIMITS.reportDetailsMax);
+    const cleanReporterName = clampStr(input.reporter.username, 50) || 'Member';
+
+    await setDoc(doc(db, 'reports', reportId), {
+      id: reportId,
+      targetType: input.targetType,
+      targetId: input.targetId,
+      guideId: input.guideId,
+      targetTitle: cleanTitle,
+      reporterId: input.reporter.uid,
+      reporterName: cleanReporterName,
+      reason: input.reason,
+      details: cleanDetails,
+      status: 'open',
+      reviewedBy: '',
+      reviewedByName: '',
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+
+    const nowIso = new Date().toISOString();
+    return {
+      id: reportId,
+      targetType: input.targetType,
+      targetId: input.targetId,
+      guideId: input.guideId,
+      targetTitle: cleanTitle,
+      reporterId: input.reporter.uid,
+      reporterName: cleanReporterName,
+      reason: input.reason,
+      details: cleanDetails,
+      status: 'open',
+      reviewedBy: '',
+      reviewedByName: '',
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    };
+  } catch (error) {
+    if (
+      error instanceof Error &&
+      (error.message.includes('already flagged') || error.message.includes('live database'))
+    ) {
+      throw error;
+    }
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function updateReportStatus(
+  reportId: string,
+  status: ReportStatus,
+  reviewerUid: string,
+  reviewerName: string,
+): Promise<void> {
+  const path = `reports/${reportId}`;
+  try {
+    await updateDoc(doc(db, 'reports', reportId), {
+      status,
+      reviewedBy: reviewerUid,
+      reviewedByName: clampStr(reviewerName, 50) || 'Staff',
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Saved My Wallet DIY Savings Tracker
+// ---------------------------------------------------------------------------
+export async function fetchWalletSavingsSummary(): Promise<WalletSavingsSummary> {
+  const path = 'wallet_savings';
+  try {
+    const snap = await getDocs(query(collection(db, 'wallet_savings'), limit(500)));
+    const merged = new Map<string, WalletSaving>();
+    for (const s of STARTER_WALLET_SAVINGS) {
+      merged.set(s.id, s);
+    }
+    for (const d of snap.docs) {
+      merged.set(d.id, mapWalletSaving(d.id, d.data() as Record<string, unknown>));
+    }
+
+    let siteTotalDollars = 0;
+    let siteFixCount = 0;
+    const byGuideDollars: Record<string, number> = {};
+    const byGuideCount: Record<string, number> = {};
+
+    for (const entry of merged.values()) {
+      const amt = Math.max(0, Math.round(entry.amountSaved));
+      siteTotalDollars += amt;
+      siteFixCount += 1;
+      byGuideDollars[entry.guideId] = (byGuideDollars[entry.guideId] || 0) + amt;
+      byGuideCount[entry.guideId] = (byGuideCount[entry.guideId] || 0) + 1;
+    }
+
+    return {
+      siteTotalDollars,
+      siteFixCount,
+      byGuideDollars,
+      byGuideCount,
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
+  }
+}
+
+export async function fetchUserWalletSaving(
+  guideId: string,
+  uid: string,
+): Promise<WalletSaving | null> {
+  const savingId = `${guideId}_${uid}`;
+  const path = `wallet_savings/${savingId}`;
+  try {
+    const snap = await getDoc(doc(db, 'wallet_savings', savingId));
+    if (!snap.exists()) return null;
+    return mapWalletSaving(savingId, snap.data() as Record<string, unknown>);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.GET, path);
+  }
+}
+
+export async function submitWalletSaving(
+  guide: RepairGuide,
+  uid: string,
+  amountSaved: number,
+): Promise<WalletSaving> {
+  const cleanAmount = Math.round(amountSaved);
+  if (
+    Number.isNaN(cleanAmount) ||
+    cleanAmount < VALIDATION_LIMITS.walletSavingMin ||
+    cleanAmount > VALIDATION_LIMITS.walletSavingMax
+  ) {
+    throw new Error(
+      `Enter a realistic DIY savings estimate between $${VALIDATION_LIMITS.walletSavingMin} and $${VALIDATION_LIMITS.walletSavingMax}.`,
+    );
+  }
+
+  const savingId = `${guide.id}_${uid}`;
+  const path = `wallet_savings/${savingId}`;
+  try {
+    const [guideSnap, existingSnap] = await Promise.all([
+      getDoc(doc(db, 'guides', guide.id)),
+      getDoc(doc(db, 'wallet_savings', savingId)),
+    ]);
+    if (!guideSnap.exists()) {
+      throw new Error(
+        'This starter sample guide has not been synced to the live database yet. Sign in as admin to sync or log savings on a community guide.',
+      );
+    }
+
+    const nowIso = new Date().toISOString();
+    if (existingSnap.exists()) {
+      await updateDoc(doc(db, 'wallet_savings', savingId), {
+        amountSaved: cleanAmount,
+        updatedAt: serverTimestamp(),
+      });
+      const existingData = existingSnap.data() as Record<string, unknown>;
+      return {
+        id: savingId,
+        guideId: guide.id,
+        userId: uid,
+        vehicleLabel: String(existingData.vehicleLabel || guide.vehicleLabel),
+        guideTitle: String(existingData.guideTitle || guide.title),
+        amountSaved: cleanAmount,
+        createdAt: toIsoString(existingData.createdAt),
+        updatedAt: nowIso,
+      };
+    }
+
+    const vehicleLabel = clampStr(guide.vehicleLabel, 120) || 'Vehicle';
+    const guideTitle = clampStr(guide.title, VALIDATION_LIMITS.guideTitleMax) || 'Repair Guide';
+    await setDoc(doc(db, 'wallet_savings', savingId), {
+      id: savingId,
+      guideId: guide.id,
+      userId: uid,
+      vehicleLabel,
+      guideTitle,
+      amountSaved: cleanAmount,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+
+    return {
+      id: savingId,
+      guideId: guide.id,
+      userId: uid,
+      vehicleLabel,
+      guideTitle,
+      amountSaved: cleanAmount,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    };
+  } catch (error) {
+    if (error instanceof Error && error.message.includes('starter sample guide')) {
+      throw error;
+    }
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Needs Help Unanswered & Solved Q&A Feed
+// ---------------------------------------------------------------------------
+export async function fetchHelpQuestions(): Promise<HelpQuestion[]> {
+  const path = 'help_questions';
+  try {
+    const snap = await getDocs(query(collection(db, 'help_questions'), limit(200)));
+    const map = new Map<string, HelpQuestion>();
+    for (const sq of STARTER_HELP_QUESTIONS) {
+      map.set(sq.id, sq);
+    }
+    for (const d of snap.docs) {
+      map.set(d.id, mapHelpQuestion(d.id, d.data() as Record<string, unknown>));
+    }
+    return Array.from(map.values()).sort(
+      (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
+    );
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
+  }
+}
+
+export async function fetchAnswersForQuestion(questionId: string): Promise<HelpAnswer[]> {
+  const path = 'help_answers';
+  try {
+    const snap = await getDocs(
+      query(
+        collection(db, 'help_answers'),
+        where('questionId', '==', questionId),
+        limit(100),
+      ),
+    );
+    return snap.docs
+      .map((d) => mapHelpAnswer(d.id, d.data() as Record<string, unknown>))
+      .sort((a, b) => {
+        if (a.isAccepted !== b.isAccepted) return a.isAccepted ? -1 : 1;
+        if (a.authorVerified !== b.authorVerified) return a.authorVerified ? -1 : 1;
+        return new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime();
+      });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
+  }
+}
+
+export async function createHelpQuestion(
+  input: {
+    vehicle: Vehicle;
+    category: ProblemCategory;
+    dtcCode: string;
+    symptomTag: SymptomTag | '';
+    title: string;
+    details: string;
+  },
+  author: UserPublicProfile,
+): Promise<HelpQuestion> {
+  const cleanTitle = clampStr(input.title, VALIDATION_LIMITS.questionTitleMax);
+  if (cleanTitle.length < VALIDATION_LIMITS.questionTitleMin) {
+    throw new Error('Question title must be at least 8 characters.');
+  }
+
+  const id = makeSafeId('hq');
+  const path = `help_questions/${id}`;
+  const vehicleLabel = clampStr(
+    `${input.vehicle.year} ${input.vehicle.make} ${input.vehicle.model}${input.vehicle.engine ? ` · ${input.vehicle.engine}` : ''}`,
+    120,
+  );
+  const cleanCode = clampStr(input.dtcCode.toUpperCase().replace(/[^A-Z0-9]/g, ''), 12);
+  const cleanDetails = clampStr(input.details, VALIDATION_LIMITS.questionDetailsMax);
+  const cleanAuthorName = clampStr(author.username, 50) || 'Member';
+
+  try {
+    await setDoc(doc(db, 'help_questions', id), {
+      id,
+      vehicleId: input.vehicle.id,
+      vehicleLabel,
+      category: input.category,
+      dtcCode: cleanCode,
+      symptomTag: input.symptomTag,
+      title: cleanTitle,
+      details: cleanDetails,
+      authorId: author.uid,
+      authorName: cleanAuthorName,
+      authorVerified: author.isVerifiedMechanic,
+      status: 'open',
+      answerCount: 0,
+      acceptedAnswerId: '',
+      acceptedSolverId: '',
+      acceptedSolverName: '',
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+
+    const nowIso = new Date().toISOString();
+    return {
+      id,
+      vehicleId: input.vehicle.id,
+      vehicleLabel,
+      category: input.category,
+      dtcCode: cleanCode,
+      symptomTag: input.symptomTag,
+      title: cleanTitle,
+      details: cleanDetails,
+      authorId: author.uid,
+      authorName: cleanAuthorName,
+      authorVerified: author.isVerifiedMechanic,
+      status: 'open',
+      answerCount: 0,
+      acceptedAnswerId: '',
+      acceptedSolverId: '',
+      acceptedSolverName: '',
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function createHelpAnswer(
+  question: HelpQuestion,
+  body: string,
+  author: UserPublicProfile,
+): Promise<HelpAnswer> {
+  const cleanBody = clampStr(body, VALIDATION_LIMITS.answerMax);
+  if (cleanBody.length < VALIDATION_LIMITS.answerMin) {
+    throw new Error('Answer must be at least 5 characters.');
+  }
+
+  const id = makeSafeId('ha');
+  const path = `help_answers/${id}`;
+  try {
+    const qSnap = await getDoc(doc(db, 'help_questions', question.id));
+    if (!qSnap.exists()) {
+      throw new Error(
+        'This starter preview question must be synced by an admin before replies can be stored. Or post a new question right above!',
+      );
+    }
+
+    const batch = writeBatch(db);
+    const cleanAuthorName = clampStr(author.username, 50) || 'Member';
+    const cleanCert = clampStr(author.certification || '', VALIDATION_LIMITS.certificationMax);
+    batch.set(doc(db, 'help_answers', id), {
+      id,
+      questionId: question.id,
+      authorId: author.uid,
+      authorName: cleanAuthorName,
+      authorVerified: author.isVerifiedMechanic,
+      authorCertification: cleanCert,
+      body: cleanBody,
+      isAccepted: false,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+
+    const currentCount = Number((qSnap.data() as Record<string, unknown>).answerCount || 0);
+    batch.update(doc(db, 'help_questions', question.id), {
+      answerCount: currentCount + 1,
+      updatedAt: serverTimestamp(),
+    });
+    await batch.commit();
+
+    const nowIso = new Date().toISOString();
+    return {
+      id,
+      questionId: question.id,
+      authorId: author.uid,
+      authorName: cleanAuthorName,
+      authorVerified: author.isVerifiedMechanic,
+      authorCertification: cleanCert,
+      body: cleanBody,
+      isAccepted: false,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    };
+  } catch (error) {
+    if (error instanceof Error && error.message.includes('starter preview question')) {
+      throw error;
+    }
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function acceptHelpAnswer(
+  question: HelpQuestion,
+  answer: HelpAnswer,
+  actingUid: string,
+): Promise<{ question: HelpQuestion; answer: HelpAnswer; awardedRep: boolean }> {
+  if (answer.authorId === question.authorId || answer.authorId === actingUid) {
+    throw new Error('You cannot accept your own reply to award reputation points.');
+  }
+  const path = `help_questions/${question.id}`;
+  try {
+    const [qSnap, aSnap, solverSnap] = await Promise.all([
+      getDoc(doc(db, 'help_questions', question.id)),
+      getDoc(doc(db, 'help_answers', answer.id)),
+      getDoc(doc(db, 'users', answer.authorId)),
+    ]);
+
+    if (!qSnap.exists() || !aSnap.exists()) {
+      throw new Error('Question or answer record not found.');
+    }
+
+    const batch = writeBatch(db);
+    batch.update(doc(db, 'help_questions', question.id), {
+      status: 'solved',
+      acceptedAnswerId: answer.id,
+      acceptedSolverId: answer.authorId,
+      acceptedSolverName: clampStr(answer.authorName, 50),
+      updatedAt: serverTimestamp(),
+    });
+    batch.update(doc(db, 'help_answers', answer.id), {
+      isAccepted: true,
+      updatedAt: serverTimestamp(),
+    });
+
+    let awardedRep = false;
+    if (solverSnap.exists()) {
+      const currentRep = Number((solverSnap.data() as Record<string, unknown>).reputationScore || 0);
+      batch.update(doc(db, 'users', answer.authorId), {
+        reputationScore: currentRep + 25,
+        updatedAt: serverTimestamp(),
+      });
+      awardedRep = true;
+    }
+
+    await batch.commit();
+    const nowIso = new Date().toISOString();
+    return {
+      question: {
+        ...question,
+        status: 'solved',
+        acceptedAnswerId: answer.id,
+        acceptedSolverId: answer.authorId,
+        acceptedSolverName: answer.authorName,
+        updatedAt: nowIso,
+      },
+      answer: {
+        ...answer,
+        isAccepted: true,
+        updatedAt: nowIso,
+      },
+      awardedRep,
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteHelpQuestion(questionId: string): Promise<void> {
+  const path = `help_questions/${questionId}`;
+  try {
+    await deleteDoc(doc(db, 'help_questions', questionId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export async function deleteHelpAnswer(answer: HelpAnswer): Promise<void> {
+  const path = `help_answers/${answer.id}`;
+  try {
+    const batch = writeBatch(db);
+    batch.delete(doc(db, 'help_answers', answer.id));
+    const qSnap = await getDoc(doc(db, 'help_questions', answer.questionId));
+    if (qSnap.exists()) {
+      const currentCount = Number((qSnap.data() as Record<string, unknown>).answerCount || 0);
+      batch.update(doc(db, 'help_questions', answer.questionId), {
+        answerCount: Math.max(0, currentCount - 1),
+        updatedAt: serverTimestamp(),
+      });
+    }
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+

@@ -3,6 +3,9 @@ import {
   ArrowLeft,
   ArrowUpRight,
   Clock,
+  DollarSign,
+  Edit3,
+  Film,
   MessageSquare,
   ShieldCheck,
   Star,
@@ -16,6 +19,7 @@ import {
   PROBLEM_CATEGORIES,
   type RepairGuide,
   type Vehicle,
+  type WalletSavingsSummary,
 } from '../types/repair';
 
 type SortOption = 'highest_rated' | 'newest' | 'most_helpful';
@@ -24,8 +28,11 @@ interface GuideListViewProps {
   guides: RepairGuide[];
   selectedVehicle: Vehicle | null;
   selectedProblem: Problem | null;
+  walletSavingsSummary?: WalletSavingsSummary;
   onClearProblemFilter: () => void;
   onOpenGuide: (guide: RepairGuide) => void;
+  onEditGuide?: (guide: RepairGuide) => void;
+  isAdmin?: boolean;
   onOpenAuthorProfile: (uid: string) => void;
   onOpenPostFix: (vehicle?: Vehicle, problem?: Problem) => void;
 }
@@ -34,8 +41,11 @@ export function GuideListView({
   guides,
   selectedVehicle,
   selectedProblem,
+  walletSavingsSummary,
   onClearProblemFilter,
   onOpenGuide,
+  onEditGuide,
+  isAdmin = false,
   onOpenAuthorProfile,
   onOpenPostFix,
 }: GuideListViewProps) {
@@ -272,8 +282,8 @@ export function GuideListView({
                     </div>
                   )}
 
-                  {/* Difficulty & Time Unboxed Metadata */}
-                  <div className="flex flex-wrap items-center gap-3 text-xs text-slate-400 pt-1">
+                  {/* Difficulty, Clips, Wallet Savings & Time Unboxed Metadata */}
+                  <div className="flex flex-wrap items-center gap-3 text-xs text-slate-400 pt-1 tabular-nums">
                     <span className="inline-flex items-center gap-1 text-slate-200 font-medium">
                       <Wrench className="w-3.5 h-3.5 text-[#F97316]" />
                       {guide.difficulty}
@@ -284,7 +294,25 @@ export function GuideListView({
                       {guide.estimatedTime}
                     </span>
                     <span aria-hidden="true">·</span>
-                    <span className="tabular-nums">{guide.steps.length} steps</span>
+                    <span>{guide.steps.length} steps</span>
+                    {(guide.videos?.length || 0) > 0 && (
+                      <>
+                        <span aria-hidden="true">·</span>
+                        <span className="inline-flex items-center gap-1 text-slate-200">
+                          <Film className="w-3.5 h-3.5 text-[#F97316]" />
+                          {guide.videos?.length} {guide.videos?.length === 1 ? 'clip' : 'clips'}
+                        </span>
+                      </>
+                    )}
+                    {(walletSavingsSummary?.byGuideDollars[guide.id] || 0) > 0 && (
+                      <>
+                        <span aria-hidden="true">·</span>
+                        <span className="inline-flex items-center gap-1 text-emerald-400 font-semibold">
+                          <DollarSign className="w-3.5 h-3.5" />
+                          ${(walletSavingsSummary?.byGuideDollars[guide.id] || 0).toLocaleString()} saved
+                        </span>
+                      </>
+                    )}
                     {guide.parts.length > 0 && (
                       <>
                         <span aria-hidden="true">·</span>
@@ -316,13 +344,13 @@ export function GuideListView({
                       </div>
                     )}
                     <div className="min-w-0">
-                      <div className="flex items-center gap-1 text-xs font-semibold text-white group-hover:text-blue-400 transition-colors">
+                      <div className="flex flex-wrap items-center gap-1.5 text-xs font-semibold text-white group-hover:text-blue-400 transition-colors">
                         <span className="truncate">{guide.authorName}</span>
                         {guide.authorVerified && (
-                          <ShieldCheck
-                            className="w-3.5 h-3.5 text-blue-400 shrink-0"
-                            aria-label="Verified Mechanic"
-                          />
+                          <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-blue-400 shrink-0">
+                            <ShieldCheck className="w-3.5 h-3.5" />
+                            Verified Mechanic
+                          </span>
                         )}
                       </div>
                       <div className="text-[11px] text-slate-400 tabular-nums">
@@ -344,6 +372,17 @@ export function GuideListView({
                       <MessageSquare className="w-3.5 h-3.5" />
                       {guide.commentCount}
                     </span>
+                    {isAdmin && onEditGuide && (
+                      <button
+                        type="button"
+                        onClick={() => onEditGuide(guide)}
+                        className="inline-flex items-center gap-1 min-h-[36px] px-2.5 rounded-lg bg-blue-600/15 hover:bg-blue-600/25 border border-blue-500/30 text-blue-300 font-medium transition-colors cursor-pointer"
+                        aria-label={`Edit ${guide.title}`}
+                      >
+                        <Edit3 className="w-3.5 h-3.5" />
+                        Edit
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() => onOpenGuide(guide)}

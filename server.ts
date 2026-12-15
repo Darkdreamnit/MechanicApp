@@ -59,11 +59,17 @@ const ALLOWED_MIME: Record<string, string> = {
   'image/webp': 'webp',
 };
 
+const ALLOWED_VIDEO_MIME: Record<string, string> = {
+  'video/mp4': 'mp4',
+  'video/webm': 'webm',
+  'video/quicktime': 'mov',
+};
+
 async function startServer() {
   const app = express();
   app.use(express.json({ limit: '5mb' }));
 
-  // Serve uploaded repair guide images safely
+  // Serve uploaded repair guide images and short video clips safely
   app.use(
     '/uploads',
     express.static(UPLOADS_DIR, {
@@ -116,6 +122,56 @@ async function startServer() {
       res.status(500).json({ error: 'Failed to store uploaded photo.' });
     }
   });
+
+  // Authenticated short diagnostic video clip upload (15-30s MP4/WebM/MOV up to 25 MB)
+  app.post(
+    '/api/upload-video',
+    express.raw({
+      type: ['video/mp4', 'video/webm', 'video/quicktime'],
+      limit: '25mb',
+    }),
+    async (req, res) => {
+      try {
+        const authHeader = req.headers.authorization || '';
+        const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+        const verified = await verifyFirebaseToken(token);
+        if (!verified) {
+          res.status(401).json({ error: 'Authentication required to upload video clips.' });
+          return;
+        }
+        if (!verified.emailVerified) {
+          res.status(403).json({ error: 'Please verify your email address before uploading video clips.' });
+          return;
+        }
+
+        const rawContentType = String(req.headers['content-type'] || '')
+          .split(';')[0]
+          .trim()
+          .toLowerCase();
+        const ext = ALLOWED_VIDEO_MIME[rawContentType];
+        if (!ext) {
+          res.status(400).json({
+            error: 'Unsupported video format. Please upload MP4, WebM, or MOV clips.',
+          });
+          return;
+        }
+
+        const buffer = req.body as Buffer;
+        if (!Buffer.isBuffer(buffer) || buffer.byteLength === 0 || buffer.byteLength > 25 * 1024 * 1024) {
+          res.status(400).json({ error: 'Video clip must be between 1 KB and 25 MB.' });
+          return;
+        }
+
+        const fileName = `clip-${crypto.randomUUID()}.${ext}`;
+        const targetPath = path.join(UPLOADS_DIR, fileName);
+        fs.writeFileSync(targetPath, buffer);
+
+        res.status(201).json({ url: `/uploads/${fileName}` });
+      } catch {
+        res.status(500).json({ error: 'Failed to store uploaded video clip.' });
+      }
+    },
+  );
 
   if (isProduction) {
     const distDir = path.resolve(ROOT_DIR, 'dist');

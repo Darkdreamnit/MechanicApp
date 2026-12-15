@@ -1,6 +1,20 @@
 import React, { useState } from 'react';
-import { AlertCircle, CheckCircle2, Lock, Mail, User as UserIcon, X } from 'lucide-react';
+import {
+  AlertCircle,
+  Award,
+  CheckCircle2,
+  Lock,
+  Mail,
+  User as UserIcon,
+  Wrench,
+  X,
+} from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import {
+  type AccountType,
+  COMMON_CERTIFICATIONS,
+  VALIDATION_LIMITS,
+} from '../types/repair';
 
 interface AuthModalProps {
   open: boolean;
@@ -15,18 +29,46 @@ export function AuthModal({ open, onClose }: AuthModalProps) {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [username, setUsername] = useState('');
+  const [accountType, setAccountType] = useState<AccountType>('DIYer');
+  const [hasCertification, setHasCertification] = useState(false);
+  const [selectedCerts, setSelectedCerts] = useState<string[]>([]);
+  const [customCert, setCustomCert] = useState('');
+
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
 
   if (!open) return null;
 
+  function buildCertificationString(): string {
+    if (!hasCertification) return '';
+    const items = [...selectedCerts];
+    const trimmedCustom = customCert.trim();
+    if (trimmedCustom && !items.includes(trimmedCustom)) {
+      items.push(trimmedCustom);
+    }
+    return items.join(', ').slice(0, VALIDATION_LIMITS.certificationMax);
+  }
+
+  function toggleCert(cert: string) {
+    setSelectedCerts((prev) =>
+      prev.includes(cert) ? prev.filter((c) => c !== cert) : [...prev, cert],
+    );
+  }
+
   async function handleGoogle() {
     setError(null);
     setInfo(null);
+    const certText = buildCertificationString();
+    if (mode === 'signup' && hasCertification && !certText) {
+      setError('Select or enter at least one certification, or choose "No certification".');
+      return;
+    }
     setBusy(true);
     try {
-      await signInWithGoogle();
+      await signInWithGoogle(
+        mode === 'signup' ? { accountType, certification: certText } : undefined,
+      );
       onClose();
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Google sign-in failed.';
@@ -52,10 +94,17 @@ export function AuthModal({ open, onClose }: AuthModalProps) {
         if (password.length < 6) {
           throw new Error('Password must be at least 6 characters.');
         }
-        await signUpWithEmail(email, password, username);
-        setInfo(
-          'Account created. Check your inbox for the verification link so you can post guides and vote.',
-        );
+        const certText = buildCertificationString();
+        if (hasCertification && !certText) {
+          throw new Error(
+            'Select or enter at least one certification, or choose "No certification".',
+          );
+        }
+        await signUpWithEmail(email, password, username, {
+          accountType,
+          certification: certText,
+        });
+        onClose();
       } else {
         await sendResetEmail(email);
         setInfo('Password reset link sent to your email.');
@@ -85,7 +134,7 @@ export function AuthModal({ open, onClose }: AuthModalProps) {
       aria-modal="true"
       aria-label="Sign in to TorqueBay"
     >
-      <div className="w-full max-w-md bg-[#131720] border border-white/10 rounded-2xl p-6 space-y-5 shadow-2xl">
+      <div className="w-full max-w-md max-h-[90vh] overflow-y-auto bg-[#131720] border border-white/10 rounded-2xl p-6 space-y-5 shadow-2xl">
         <div className="flex items-start justify-between gap-4">
           <div>
             <h2 className="text-xl font-semibold text-white">
@@ -157,6 +206,107 @@ export function AuthModal({ open, onClose }: AuthModalProps) {
           </div>
         )}
 
+        {/* Experience & Certification Prompts (Signup only, applies to both Google & Email) */}
+        {mode === 'signup' && (
+          <div className="space-y-4 p-4 rounded-xl bg-[#0B0D10] border border-white/10">
+            <div className="space-y-2">
+              <span className="text-xs font-medium text-slate-300 flex items-center gap-1.5">
+                <Wrench className="w-3.5 h-3.5 text-[#F97316]" />
+                Are you an actual mechanic or a DIYer?
+              </span>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => setAccountType('DIYer')}
+                  className={`min-h-[48px] px-3 py-2 rounded-xl border text-left transition-colors ${
+                    accountType === 'DIYer'
+                      ? 'bg-[#F97316]/15 border-[#F97316] text-white'
+                      : 'bg-[#131720] border-white/10 text-slate-300 hover:border-white/25'
+                  }`}
+                >
+                  <div className="text-xs font-semibold">DIYer</div>
+                  <div className="text-[11px] text-slate-400">Owner / weekend wrench</div>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setAccountType('Mechanic')}
+                  className={`min-h-[48px] px-3 py-2 rounded-xl border text-left transition-colors ${
+                    accountType === 'Mechanic'
+                      ? 'bg-blue-600/20 border-blue-500 text-white'
+                      : 'bg-[#131720] border-white/10 text-slate-300 hover:border-white/25'
+                  }`}
+                >
+                  <div className="text-xs font-semibold">Actual Mechanic</div>
+                  <div className="text-[11px] text-slate-400">Shop / pro technician</div>
+                </button>
+              </div>
+            </div>
+
+            <div className="space-y-2 pt-2 border-t border-white/10">
+              <span className="text-xs font-medium text-slate-300 flex items-center gap-1.5">
+                <Award className="w-3.5 h-3.5 text-blue-400" />
+                Do you have any certifications?
+              </span>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => setHasCertification(false)}
+                  className={`min-h-[40px] px-3 rounded-xl border text-xs font-medium transition-colors ${
+                    !hasCertification
+                      ? 'bg-[#1D2432] border-white/30 text-white'
+                      : 'bg-[#131720] border-white/10 text-slate-400 hover:text-white'
+                  }`}
+                >
+                  No certification
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setHasCertification(true)}
+                  className={`min-h-[40px] px-3 rounded-xl border text-xs font-medium transition-colors ${
+                    hasCertification
+                      ? 'bg-blue-600/20 border-blue-500 text-white'
+                      : 'bg-[#131720] border-white/10 text-slate-400 hover:text-white'
+                  }`}
+                >
+                  Yes, I&apos;m certified
+                </button>
+              </div>
+
+              {hasCertification && (
+                <div className="space-y-2.5 pt-1">
+                  <div className="flex flex-wrap gap-1.5">
+                    {COMMON_CERTIFICATIONS.map((cert) => {
+                      const active = selectedCerts.includes(cert);
+                      return (
+                        <button
+                          key={cert}
+                          type="button"
+                          onClick={() => toggleCert(cert)}
+                          className={`min-h-[34px] px-2.5 rounded-lg border text-[11px] font-medium transition-colors ${
+                            active
+                              ? 'bg-blue-600 border-blue-500 text-white'
+                              : 'bg-[#131720] border-white/10 text-slate-300 hover:border-white/25'
+                          }`}
+                        >
+                          {cert}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <input
+                    type="text"
+                    maxLength={VALIDATION_LIMITS.certificationMax}
+                    value={customCert}
+                    onChange={(e) => setCustomCert(e.target.value)}
+                    placeholder="Other or specific certs (e.g. ASE L1, Red Seal, EPA 609)"
+                    className="w-full min-h-[40px] px-3 rounded-xl bg-[#131720] border border-white/10 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-blue-500"
+                  />
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
         <button
           type="button"
           onClick={handleGoogle}
@@ -181,7 +331,7 @@ export function AuthModal({ open, onClose }: AuthModalProps) {
               d="M12 23c3.2 0 6-1.1 8-3l-3.7-2.9c-1.1.7-2.5 1.2-4.3 1.2-3.1 0-5.8-2.1-6.7-5l-3.7 2.8C3.5 20.4 7.4 23 12 23z"
             />
           </svg>
-          Continue with Google
+          {mode === 'signup' ? 'Sign up with Google' : 'Continue with Google'}
         </button>
 
         <div className="flex items-center gap-3 text-xs text-slate-500">

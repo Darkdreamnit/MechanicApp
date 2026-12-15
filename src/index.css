@@ -40,3 +40,41 @@
     scroll-behavior: auto !important;
   }
 }
+
+@media print {
+  :root {
+    color-scheme: light;
+  }
+
+  html, body {
+    background: #ffffff !important;
+    color: #0f172a !important;
+  }
+
+  .print-sheet,
+  .print-sheet section,
+  .print-sheet article,
+  .print-sheet li,
+  .print-sheet figure {
+    background: #ffffff !important;
+    color: #0f172a !important;
+    border-color: #cbd5e1 !important;
+    box-shadow: none !important;
+  }
+
+  .print-sheet h1,
+  .print-sheet h2,
+  .print-sheet h3,
+  .print-sheet p,
+  .print-sheet span,
+  .print-sheet li,
+  .print-sheet figcaption {
+    color: #0f172a !important;
+  }
+
+  .print-sheet .print-torque {
+    background: #f1f5f9 !important;
+    border-color: #64748b !important;
+    color: #0f172a !important;
+  }
+}

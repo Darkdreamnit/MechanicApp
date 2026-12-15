@@ -1,7 +1,14 @@
 import React from 'react';
 import { Wrench } from 'lucide-react';
 
-export type ActiveTab = 'lookup' | 'guides' | 'garage' | 'profile' | 'moderate' | 'admin';
+export type ActiveTab =
+  | 'lookup'
+  | 'guides'
+  | 'needs-help'
+  | 'garage'
+  | 'profile'
+  | 'moderate'
+  | 'admin';
 
 interface HeaderProps {
   activeTab: ActiveTab;
@@ -23,6 +30,7 @@ export function Header({
   const navItems: Array<{ id: ActiveTab; label: string }> = [
     { id: 'lookup', label: 'Lookup' },
     { id: 'guides', label: 'Guides' },
+    { id: 'needs-help', label: 'Needs Help' },
     { id: 'garage', label: 'My Garage' },
     { id: 'profile', label: 'Profile' },
   ];
@@ -34,7 +42,7 @@ export function Header({
   }
 
   return (
-    <header className="sticky top-0 z-30 h-[52px] md:h-16 bg-[#0B0D10]/95 backdrop-blur-md border-b border-white/10">
+    <header className="sticky top-0 z-30 h-[52px] md:h-16 bg-[#0B0D10]/95 backdrop-blur-md border-b border-white/10 print:hidden">
       <div className="max-w-7xl mx-auto h-full px-4 md:px-6 flex items-center justify-between gap-8">
         {/* Zone 1: Brand wordmark (single text element) */}
         <button

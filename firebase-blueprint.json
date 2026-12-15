@@ -24,6 +24,14 @@
           "type": "string",
           "maxLength": 300
         },
+        "accountType": {
+          "type": "string",
+          "enum": ["DIYer", "Mechanic"]
+        },
+        "certification": {
+          "type": "string",
+          "maxLength": 160
+        },
         "reputationScore": {
           "type": "number"
         },
@@ -311,6 +319,9 @@
           "type": "string",
           "maxLength": 400
         },
+        "symptomTags": {
+          "type": "array"
+        },
         "dtcCodes": {
           "type": "array"
         },
@@ -437,6 +448,9 @@
           "type": "array"
         },
         "photos": {
+          "type": "array"
+        },
+        "videos": {
           "type": "array"
         },
         "ratingSum": {
@@ -645,6 +659,313 @@
         }
       },
       "required": ["seeded", "seededBy", "seededAt"]
+    },
+    "ContentReport": {
+      "title": "ContentReport",
+      "description": "User-submitted moderation flag on a repair guide or Q&A comment.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 260,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "targetType": {
+          "type": "string",
+          "enum": ["guide", "comment"]
+        },
+        "targetId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "guideId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "targetTitle": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "reporterId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "reporterName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 50
+        },
+        "reason": {
+          "type": "string",
+          "enum": [
+            "Spam or self-promotion",
+            "Wrong part number / info",
+            "Unsafe repair procedure",
+            "Harassment or off-topic"
+          ]
+        },
+        "details": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "status": {
+          "type": "string",
+          "enum": ["open", "resolved", "dismissed"]
+        },
+        "reviewedBy": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "reviewedByName": {
+          "type": "string",
+          "maxLength": 50
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "targetType",
+        "targetId",
+        "guideId",
+        "targetTitle",
+        "reporterId",
+        "reporterName",
+        "reason",
+        "details",
+        "status",
+        "reviewedBy",
+        "reviewedByName",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "WalletSaving": {
+      "title": "WalletSaving",
+      "description": "DIY savings estimate logged once per user per repair guide to compute site-wide community savings.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 260,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "guideId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "vehicleLabel": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "guideTitle": {
+          "type": "string",
+          "maxLength": 140
+        },
+        "amountSaved": {
+          "type": "number"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "guideId", "userId", "vehicleLabel", "guideTitle", "amountSaved", "createdAt", "updatedAt"]
+    },
+    "HelpQuestion": {
+      "title": "HelpQuestion",
+      "description": "Community troubleshooting question in the Needs Help feed.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "vehicleId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "vehicleLabel": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "category": {
+          "type": "string",
+          "enum": ["Engine", "Transmission", "Electrical", "Brakes", "Suspension", "AC/Heating"]
+        },
+        "dtcCode": {
+          "type": "string",
+          "maxLength": 12
+        },
+        "symptomTag": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "title": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 160
+        },
+        "details": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "authorId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "authorName": {
+          "type": "string",
+          "maxLength": 50
+        },
+        "authorVerified": {
+          "type": "boolean"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["open", "solved"]
+        },
+        "answerCount": {
+          "type": "number"
+        },
+        "acceptedAnswerId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "acceptedSolverId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "acceptedSolverName": {
+          "type": "string",
+          "maxLength": 50
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "vehicleId",
+        "vehicleLabel",
+        "category",
+        "dtcCode",
+        "symptomTag",
+        "title",
+        "details",
+        "authorId",
+        "authorName",
+        "authorVerified",
+        "status",
+        "answerCount",
+        "acceptedAnswerId",
+        "acceptedSolverId",
+        "acceptedSolverName",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "HelpAnswer": {
+      "title": "HelpAnswer",
+      "description": "Diagnostic reply to a Needs Help troubleshooting question.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "questionId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "authorId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "authorName": {
+          "type": "string",
+          "maxLength": 50
+        },
+        "authorVerified": {
+          "type": "boolean"
+        },
+        "authorCertification": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "body": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 1000
+        },
+        "isAccepted": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "questionId",
+        "authorId",
+        "authorName",
+        "authorVerified",
+        "authorCertification",
+        "body",
+        "isAccepted",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -678,7 +999,7 @@
     },
     "/guides/{guideId}": {
       "schema": { "$ref": "#/entities/Guide" },
-      "description": "Step-by-step repair guides with tools, parts, steps, and captioned photo URLs."
+      "description": "Step-by-step repair guides with tools, parts, steps, captioned photos, and short video clips."
     },
     "/guide_votes/{voteId}": {
       "schema": { "$ref": "#/entities/GuideVote" },
@@ -695,6 +1016,22 @@
     "/meta/{docId}": {
       "schema": { "$ref": "#/entities/SeedMeta" },
       "description": "One-time starter catalog seed sentinel."
+    },
+    "/reports/{reportId}": {
+      "schema": { "$ref": "#/entities/ContentReport" },
+      "description": "User-submitted content flags routed to Moderator and Admin review queues."
+    },
+    "/wallet_savings/{savingId}": {
+      "schema": { "$ref": "#/entities/WalletSaving" },
+      "description": "DIY savings claims per user per repair guide contributing to the site-wide savings counter."
+    },
+    "/help_questions/{questionId}": {
+      "schema": { "$ref": "#/entities/HelpQuestion" },
+      "description": "Open and solved troubleshooting questions in the Needs Help feed."
+    },
+    "/help_answers/{answerId}": {
+      "schema": { "$ref": "#/entities/HelpAnswer" },
+      "description": "Member and verified mechanic answers to Needs Help questions."
     }
   }
 }

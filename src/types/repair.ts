@@ -47,6 +47,17 @@ export const ESTIMATED_TIMES: EstimatedTime[] = [
   'Half day+',
 ];
 
+export type AccountType = 'DIYer' | 'Mechanic';
+
+export const COMMON_CERTIFICATIONS: string[] = [
+  'ASE Master Technician',
+  'ASE Certified (A1–A8)',
+  'OEM Factory Certified',
+  'State Inspection / Emissions',
+  'EV / Hybrid High-Voltage',
+  'Diesel / Heavy Duty',
+];
+
 /**
  * Synchronized validation limits matching firebase-blueprint.json & firestore.rules.
  */
@@ -56,6 +67,7 @@ export const VALIDATION_LIMITS = {
   usernameMin: 2,
   usernameMax: 40,
   bioMax: 300,
+  certificationMax: 160,
   photoUrlMax: 500,
   makeMax: 50,
   modelMax: 60,
@@ -76,13 +88,74 @@ export const VALIDATION_LIMITS = {
   commentMin: 2,
   commentMax: 600,
   announcementMax: 240,
+  torqueSpecMax: 80,
+  reportDetailsMax: 400,
+  videosMax: 4,
+  videoDurationMaxSec: 35,
+  walletSavingMin: 10,
+  walletSavingMax: 5000,
+  questionTitleMin: 8,
+  questionTitleMax: 160,
+  questionDetailsMax: 1000,
+  answerMin: 5,
+  answerMax: 1000,
 } as const;
+
+export type SymptomTag =
+  | 'Weird Noise'
+  | "Won't Start"
+  | 'Fluid Leak'
+  | 'Warning Light'
+  | 'Rough Idle / Stalling'
+  | 'Vibration / Pull'
+  | 'AC / Heat Issue';
+
+export const SYMPTOM_TAGS: SymptomTag[] = [
+  'Weird Noise',
+  "Won't Start",
+  'Fluid Leak',
+  'Warning Light',
+  'Rough Idle / Stalling',
+  'Vibration / Pull',
+  'AC / Heat Issue',
+];
+
+export const OBD_CODE_DICTIONARY: Record<string, string> = {
+  P0299: 'Turbocharger / Supercharger Underboost Condition',
+  P0300: 'Random / Multiple Cylinder Misfire Detected',
+  P0301: 'Cylinder 1 Misfire Detected',
+  P0302: 'Cylinder 2 Misfire Detected',
+  P0303: 'Cylinder 3 Misfire Detected',
+  P0304: 'Cylinder 4 Misfire Detected',
+  P0556: 'Brake Booster Pressure Sensor Circuit Range / Performance',
+  P0171: 'System Too Lean (Bank 1)',
+  P0172: 'System Too Rich (Bank 1)',
+  P0420: 'Catalyst System Efficiency Below Threshold (Bank 1)',
+  P0128: 'Coolant Thermostat Temperature Below Regulating Temperature',
+  P0456: 'Evaporative Emission System Very Small Leak Detected',
+  P0442: 'Evaporative Emission System Small Leak Detected',
+  P0016: 'Crankshaft / Camshaft Position Correlation (Bank 1 Sensor A)',
+  P0017: 'Crankshaft / Camshaft Position Correlation (Bank 1 Sensor B)',
+  P0507: 'Idle Air Control System RPM Higher Than Expected',
+  P0562: 'System Voltage Low (Charging / Alternator)',
+  P0700: 'Transmission Control System (MIL Request)',
+  P0741: 'Torque Converter Clutch Circuit Performance / Stuck Off',
+  P0756: 'Shift Solenoid B Performance / Stuck Off',
+  P0842: 'Transmission Fluid Pressure Sensor / Switch A Circuit Low',
+  P2187: 'System Too Lean at Idle (Bank 1)',
+  P2764: 'Torque Converter Clutch Pressure Control Solenoid Control Circuit Low',
+  B0001: 'Driver Frontal Stage 1 Deployment Control (Clock Spring / SRS)',
+  B0002: 'Driver Frontal Stage 2 Deployment Control (SRS)',
+  C1234: 'Wheel Speed Sensor / Tone Ring Signal Fault',
+};
 
 export interface UserPublicProfile {
   uid: string;
   username: string;
   photoUrl: string;
   bio: string;
+  accountType: AccountType;
+  certification: string;
   reputationScore: number;
   guidesCount: number;
   isVerifiedMechanic: boolean;
@@ -148,6 +221,7 @@ export interface Problem {
   category: ProblemCategory;
   title: string;
   symptoms: string;
+  symptomTags?: SymptomTag[];
   dtcCodes: string[];
   severity: ProblemSeverity;
   fixCount: number;
@@ -157,15 +231,57 @@ export interface Problem {
   updatedAt: string;
 }
 
+export function inferProblemSymptoms(problem: Problem): SymptomTag[] {
+  if (problem.symptomTags && problem.symptomTags.length > 0) {
+    return problem.symptomTags;
+  }
+  const text = `${problem.title} ${problem.symptoms} ${problem.category}`.toLowerCase();
+  const matched: SymptomTag[] = [];
+  if (
+    /noise|rattle|whistle|squeal|chirp|clunk|grind|growl|hum|drone|whine|sound/.test(text)
+  ) {
+    matched.push('Weird Noise');
+  }
+  if (/start|crank|dead battery|drain|no-start|won't start|shift out of park/.test(text)) {
+    matched.push("Won't Start");
+  }
+  if (/leak|drip|oil|coolant|refrigerant|seepage|crust|fluid/.test(text)) {
+    matched.push('Fluid Leak');
+  }
+  if (
+    problem.dtcCodes.length > 0 ||
+    /light|warning|mil|check engine|airbag|srs|abs|indicator|code/.test(text)
+  ) {
+    matched.push('Warning Light');
+  }
+  if (/idle|stall|misfire|rough|hesitation|underboost|shudder|lean|rich|dilution/.test(text)) {
+    matched.push('Rough Idle / Stalling');
+  }
+  if (/vibration|shimmy|shake|pull|bearing|strut|bushing|wear/.test(text)) {
+    matched.push('Vibration / Pull');
+  }
+  if (/ac|a\/c|warm air|heater|blower|fan|cooling|lukewarm|condenser|thermostat/.test(text)) {
+    matched.push('AC / Heat Issue');
+  }
+  return matched;
+}
+
 export interface GuideStep {
   stepNumber: number;
   title: string;
   instruction: string;
+  torqueSpec?: string;
 }
 
 export interface GuidePhoto {
   url: string;
   caption: string;
+}
+
+export interface GuideVideo {
+  url: string;
+  caption: string;
+  durationSec?: number;
 }
 
 export interface RepairGuide {
@@ -188,12 +304,65 @@ export interface RepairGuide {
   parts: string[];
   steps: GuideStep[];
   photos: GuidePhoto[];
+  videos?: GuideVideo[];
   ratingSum: number;
   ratingCount: number;
   averageRating: number;
   helpfulCount: number;
   commentCount: number;
   isVerifiedGuide: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface WalletSaving {
+  id: string;
+  guideId: string;
+  userId: string;
+  vehicleLabel: string;
+  guideTitle: string;
+  amountSaved: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface WalletSavingsSummary {
+  siteTotalDollars: number;
+  siteFixCount: number;
+  byGuideDollars: Record<string, number>;
+  byGuideCount: Record<string, number>;
+}
+
+export interface HelpQuestion {
+  id: string;
+  vehicleId: string;
+  vehicleLabel: string;
+  category: ProblemCategory;
+  dtcCode: string;
+  symptomTag: SymptomTag | '';
+  title: string;
+  details: string;
+  authorId: string;
+  authorName: string;
+  authorVerified: boolean;
+  status: 'open' | 'solved';
+  answerCount: number;
+  acceptedAnswerId: string;
+  acceptedSolverId: string;
+  acceptedSolverName: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface HelpAnswer {
+  id: string;
+  questionId: string;
+  authorId: string;
+  authorName: string;
+  authorVerified: boolean;
+  authorCertification: string;
+  body: string;
+  isAccepted: boolean;
   createdAt: string;
   updatedAt: string;
 }
@@ -225,5 +394,39 @@ export interface SiteSettings {
   allowCommunityVehicles: boolean;
   maintenanceNotice: boolean;
   updatedBy: string;
+  updatedAt: string;
+}
+
+export type ReportTargetType = 'guide' | 'comment';
+
+export type ReportReason =
+  | 'Spam or self-promotion'
+  | 'Wrong part number / info'
+  | 'Unsafe repair procedure'
+  | 'Harassment or off-topic';
+
+export const REPORT_REASONS: ReportReason[] = [
+  'Spam or self-promotion',
+  'Wrong part number / info',
+  'Unsafe repair procedure',
+  'Harassment or off-topic',
+];
+
+export type ReportStatus = 'open' | 'resolved' | 'dismissed';
+
+export interface ContentReport {
+  id: string;
+  targetType: ReportTargetType;
+  targetId: string;
+  guideId: string;
+  targetTitle: string;
+  reporterId: string;
+  reporterName: string;
+  reason: ReportReason;
+  details: string;
+  status: ReportStatus;
+  reviewedBy: string;
+  reviewedByName: string;
+  createdAt: string;
   updatedAt: string;
 }

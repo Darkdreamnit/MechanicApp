@@ -19,7 +19,12 @@ import {
   seedStarterCatalogIfNeeded,
   updateOwnUserProfile,
 } from '../services/firestoreService';
-import type { UserPrivateInfo, UserPublicProfile } from '../types/repair';
+import type { AccountType, UserPrivateInfo, UserPublicProfile } from '../types/repair';
+
+export interface SignupProfilePrefs {
+  accountType: AccountType;
+  certification: string;
+}
 
 interface AuthContextValue {
   firebaseUser: User | null;
@@ -29,14 +34,27 @@ interface AuthContextValue {
   isModerator: boolean;
   authReady: boolean;
   catalogSyncedTick: number;
-  signInWithGoogle: () => Promise<void>;
+  justSignedUp: boolean;
+  dismissWelcomeTour: () => void;
+  signInWithGoogle: (prefs?: SignupProfilePrefs) => Promise<void>;
   signInWithEmail: (email: string, password: string) => Promise<void>;
-  signUpWithEmail: (email: string, password: string, username: string) => Promise<void>;
+  signUpWithEmail: (
+    email: string,
+    password: string,
+    username: string,
+    prefs?: SignupProfilePrefs,
+  ) => Promise<void>;
   sendResetEmail: (email: string) => Promise<void>;
   resendVerification: () => Promise<void>;
   refreshUserSession: () => Promise<void>;
   signOutUser: () => Promise<void>;
-  updateProfileDetails: (updates: { username: string; photoUrl: string; bio: string }) => Promise<void>;
+  updateProfileDetails: (updates: {
+    username: string;
+    photoUrl: string;
+    bio: string;
+    accountType: AccountType;
+    certification: string;
+  }) => Promise<void>;
   reloadProfile: () => Promise<void>;
 }
 
@@ -50,9 +68,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [isModerator, setIsModerator] = useState(false);
   const [authReady, setAuthReady] = useState(false);
   const [catalogSyncedTick, setCatalogSyncedTick] = useState(0);
+  const [justSignedUp, setJustSignedUp] = useState(false);
 
   const inFlightSyncRef = useRef<{ uid: string; promise: Promise<void> } | null>(null);
-  const preferredUsernameRef = useRef<string | undefined>(undefined);
+  const pendingSignupPrefsRef = useRef<{
+    username?: string;
+    accountType?: AccountType;
+    certification?: string;
+  } | undefined>(undefined);
 
   const syncUserState = useCallback(async (user: User | null) => {
     if (!user) {
@@ -62,6 +85,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setPrivateInfo(null);
       setIsAdmin(false);
       setIsModerator(false);
+      setJustSignedUp(false);
       setAuthReady(true);
       return;
     }
@@ -73,16 +97,27 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const syncPromise = (async () => {
       setFirebaseUser(user);
       try {
-        const [{ publicProfile, privateInfo: priv }, adminStatus, modStatus] = await Promise.all([
-          ensureUserProfile(user, preferredUsernameRef.current),
-          checkIsAdmin(user),
-          checkIsModerator(user),
-        ]);
-        preferredUsernameRef.current = undefined;
+        const [{ publicProfile, privateInfo: priv, isNewUser }, adminStatus, modStatus] =
+          await Promise.all([
+            ensureUserProfile(user, pendingSignupPrefsRef.current),
+            checkIsAdmin(user),
+            checkIsModerator(user),
+          ]);
+        pendingSignupPrefsRef.current = undefined;
         setProfile(publicProfile);
         setPrivateInfo(priv);
         setIsAdmin(adminStatus);
         setIsModerator(modStatus && !publicProfile.isSuspended);
+        if (isNewUser) {
+          try {
+            const seen = window.localStorage.getItem(`torquebay_tour_seen_${user.uid}`);
+            if (!seen) {
+              setJustSignedUp(true);
+            }
+          } catch {
+            setJustSignedUp(true);
+          }
+        }
         if (adminStatus) {
           const seededNow = await seedStarterCatalogIfNeeded(user.uid);
           if (seededNow) {
@@ -108,12 +143,21 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return unsubscribe;
   }, [syncUserState]);
 
-  const signInWithGoogle = useCallback(async () => {
-    const provider = new GoogleAuthProvider();
-    provider.setCustomParameters({ prompt: 'select_account' });
-    const cred = await signInWithPopup(auth, provider);
-    await syncUserState(cred.user);
-  }, [syncUserState]);
+  const signInWithGoogle = useCallback(
+    async (prefs?: SignupProfilePrefs) => {
+      if (prefs) {
+        pendingSignupPrefsRef.current = {
+          accountType: prefs.accountType,
+          certification: prefs.certification,
+        };
+      }
+      const provider = new GoogleAuthProvider();
+      provider.setCustomParameters({ prompt: 'select_account' });
+      const cred = await signInWithPopup(auth, provider);
+      await syncUserState(cred.user);
+    },
+    [syncUserState],
+  );
 
   const signInWithEmail = useCallback(
     async (email: string, password: string) => {
@@ -124,9 +168,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   );
 
   const signUpWithEmail = useCallback(
-    async (email: string, password: string, username: string) => {
+    async (email: string, password: string, username: string, prefs?: SignupProfilePrefs) => {
       const cleanName = username.trim();
-      preferredUsernameRef.current = cleanName;
+      pendingSignupPrefsRef.current = {
+        username: cleanName,
+        accountType: prefs?.accountType ?? 'DIYer',
+        certification: prefs?.certification ?? '',
+      };
       const cred = await createUserWithEmailAndPassword(auth, email.trim(), password);
       if (cleanName) {
         await updateProfile(cred.user, { displayName: cleanName });
@@ -160,7 +208,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const updateProfileDetails = useCallback(
-    async (updates: { username: string; photoUrl: string; bio: string }) => {
+    async (updates: {
+      username: string;
+      photoUrl: string;
+      bio: string;
+      accountType: AccountType;
+      certification: string;
+    }) => {
       if (!firebaseUser) throw new Error('Not signed in.');
       const updated = await updateOwnUserProfile(firebaseUser.uid, updates);
       setProfile(updated);
@@ -174,6 +228,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     await syncUserState(firebaseUser);
   }, [firebaseUser, syncUserState]);
 
+  const dismissWelcomeTour = useCallback(() => {
+    setJustSignedUp(false);
+    if (firebaseUser) {
+      try {
+        window.localStorage.setItem(`torquebay_tour_seen_${firebaseUser.uid}`, '1');
+      } catch {
+        // Ignore storage errors
+      }
+    }
+  }, [firebaseUser]);
+
   return (
     <AuthContext.Provider
       value={{
@@ -184,6 +249,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         isModerator,
         authReady,
         catalogSyncedTick,
+        justSignedUp,
+        dismissWelcomeTour,
         signInWithGoogle,
         signInWithEmail,
         signUpWithEmail,

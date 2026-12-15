@@ -3,12 +3,15 @@ import { AlertCircle } from 'lucide-react';
 import { AdminDashboardView } from './components/AdminDashboardView';
 import { AuthModal } from './components/AuthModal';
 import { ErrorBoundary } from './components/ErrorBoundary';
+import { MAIN_VEHICLE_ID } from './data/seedCatalog';
 import { GuideDetailView } from './components/GuideDetailView';
 import { GuideListView } from './components/GuideListView';
 import { type ActiveTab, Header } from './components/Header';
 import { MobileNav } from './components/MobileNav';
 import { ModeratorDashboardView } from './components/ModeratorDashboardView';
 import { MyGarageView } from './components/MyGarageView';
+import { NeedsHelpView } from './components/NeedsHelpView';
+import { OnboardingTourModal } from './components/OnboardingTourModal';
 import { PostGuideModal } from './components/PostGuideModal';
 import { ProfileView } from './components/ProfileView';
 import { VehicleLookupView } from './components/VehicleLookupView';
@@ -20,8 +23,10 @@ import {
   createVehicle,
   deleteRepairGuide,
   fetchCatalogData,
+  fetchHelpQuestions,
   fetchMyGarageCars,
   fetchSiteSettings,
+  fetchWalletSavingsSummary,
   removeCarFromMyGarage,
   updateOwnRepairGuide,
 } from './services/firestoreService';
@@ -31,23 +36,46 @@ import type {
   GuideDifficulty,
   GuidePhoto,
   GuideStep,
+  GuideVideo,
+  HelpQuestion,
   Problem,
   ProblemCategory,
   ProblemSeverity,
   RepairGuide,
   SiteSettings,
+  SymptomTag,
   Vehicle,
+  WalletSavingsSummary,
 } from './types/repair';
 
+const EMPTY_WALLET_SUMMARY: WalletSavingsSummary = {
+  siteTotalDollars: 0,
+  siteFixCount: 0,
+  byGuideDollars: {},
+  byGuideCount: {},
+};
+
 function TorqueBayShell() {
-  const { firebaseUser, profile, isAdmin, isModerator, authReady, catalogSyncedTick, reloadProfile } =
-    useAuth();
+  const {
+    firebaseUser,
+    profile,
+    isAdmin,
+    isModerator,
+    authReady,
+    catalogSyncedTick,
+    justSignedUp,
+    dismissWelcomeTour,
+    reloadProfile,
+  } = useAuth();
 
   const [activeTab, setActiveTab] = useState<ActiveTab>('lookup');
   const [vehicles, setVehicles] = useState<Vehicle[]>([]);
   const [problems, setProblems] = useState<Problem[]>([]);
   const [guides, setGuides] = useState<RepairGuide[]>([]);
   const [garageCars, setGarageCars] = useState<GarageCar[]>([]);
+  const [walletSavingsSummary, setWalletSavingsSummary] =
+    useState<WalletSavingsSummary>(EMPTY_WALLET_SUMMARY);
+  const [helpQuestions, setHelpQuestions] = useState<HelpQuestion[]>([]);
   const [siteSettings, setSiteSettings] = useState<SiteSettings | null>(null);
   const [loadingCatalog, setLoadingCatalog] = useState(true);
 
@@ -57,6 +85,7 @@ function TorqueBayShell() {
   const [viewingProfileUid, setViewingProfileUid] = useState<string | null>(null);
 
   const [authModalOpen, setAuthModalOpen] = useState(false);
+  const [manualTourOpen, setManualTourOpen] = useState(false);
   const [postModalOpen, setPostModalOpen] = useState(false);
   const [postModalVehicle, setPostModalVehicle] = useState<Vehicle | null>(null);
   const [postModalProblem, setPostModalProblem] = useState<Problem | null>(null);
@@ -70,7 +99,13 @@ function TorqueBayShell() {
       setVehicles(data.vehicles);
       setProblems(data.problems);
       setGuides(data.guides);
-      setSelectedVehicleId((prev) => prev || data.vehicles[0]?.id || null);
+      setSelectedVehicleId(
+        (prev) =>
+          prev ||
+          data.vehicles.find((v) => v.id === MAIN_VEHICLE_ID)?.id ||
+          data.vehicles[0]?.id ||
+          null,
+      );
     } finally {
       setLoadingCatalog(false);
     }
@@ -82,6 +117,19 @@ function TorqueBayShell() {
       setSiteSettings(s);
     } catch {
       // Optional settings doc may not exist yet
+    }
+  }, []);
+
+  const loadCommunityExtras = useCallback(async () => {
+    try {
+      const [savings, questions] = await Promise.all([
+        fetchWalletSavingsSummary(),
+        fetchHelpQuestions(),
+      ]);
+      setWalletSavingsSummary(savings);
+      setHelpQuestions(questions);
+    } catch {
+      // Fallback safely if optional reads fail temporarily
     }
   }, []);
 
@@ -97,13 +145,15 @@ function TorqueBayShell() {
   useEffect(() => {
     loadCatalog();
     loadSettings();
-  }, [loadCatalog, loadSettings]);
+    loadCommunityExtras();
+  }, [loadCatalog, loadSettings, loadCommunityExtras]);
 
   useEffect(() => {
     if (catalogSyncedTick > 0) {
       loadCatalog();
+      loadCommunityExtras();
     }
-  }, [catalogSyncedTick, loadCatalog]);
+  }, [catalogSyncedTick, loadCatalog, loadCommunityExtras]);
 
   useEffect(() => {
     loadGarage();
@@ -185,6 +235,7 @@ function TorqueBayShell() {
       category: ProblemCategory;
       title: string;
       symptoms: string;
+      symptomTags?: SymptomTag[];
       dtcCodes: string[];
       severity: ProblemSeverity;
     },
@@ -239,6 +290,7 @@ function TorqueBayShell() {
       parts: string[];
       steps: GuideStep[];
       photos: GuidePhoto[];
+      videos: GuideVideo[];
     },
   ) {
     if (!profile) return;
@@ -269,14 +321,23 @@ function TorqueBayShell() {
       parts: string[];
       steps: GuideStep[];
       photos: GuidePhoto[];
+      videos: GuideVideo[];
+      category?: ProblemCategory;
+      isVerifiedGuide?: boolean;
     },
   ) {
-    await updateOwnRepairGuide(guideId, payload);
+    const existing = guides.find((g) => g.id === guideId) || editingGuide || undefined;
+    const updatedFields = await updateOwnRepairGuide(guideId, payload, {
+      fallbackGuide: existing,
+      actingUid: firebaseUser?.uid,
+      actingName: profile?.username || firebaseUser?.displayName || 'Admin',
+    });
+    const nowIso = new Date().toISOString();
     setGuides((prev) =>
-      prev.map((g) => (g.id === guideId ? { ...g, ...payload, updatedAt: new Date().toISOString() } : g)),
+      prev.map((g) => (g.id === guideId ? { ...g, ...updatedFields, updatedAt: nowIso } : g)),
     );
     if (activeGuide && activeGuide.id === guideId) {
-      setActiveGuide({ ...activeGuide, ...payload, updatedAt: new Date().toISOString() });
+      setActiveGuide({ ...activeGuide, ...updatedFields, updatedAt: nowIso });
     }
     notify('Repair guide updated.');
   }
@@ -305,7 +366,7 @@ function TorqueBayShell() {
     vehicles.find((v) => v.id === selectedVehicleId) || null;
 
   return (
-    <div className="min-h-screen bg-[#0B0D10] text-slate-100 flex flex-col pb-16 md:pb-0">
+    <div className="min-h-screen bg-[#0B0D10] text-slate-100 flex flex-col pb-16 md:pb-0 print:pb-0 print:bg-white print:text-slate-900">
       <Header
         activeTab={activeTab}
         onNavigate={handleNavigate}
@@ -317,25 +378,25 @@ function TorqueBayShell() {
 
       {/* Optional Admin Announcement Banner */}
       {siteSettings?.announcement && (
-        <div className="bg-blue-600/15 border-b border-blue-500/25 px-4 py-2.5 text-center text-xs sm:text-sm text-blue-200">
+        <div className="bg-blue-600/15 border-b border-blue-500/25 px-4 py-2.5 text-center text-xs sm:text-sm text-blue-200 print:hidden">
           {siteSettings.announcement}
         </div>
       )}
 
       {siteSettings?.maintenanceNotice && (
-        <div className="bg-amber-500/15 border-b border-amber-500/30 px-4 py-2 text-center text-xs text-amber-200 flex items-center justify-center gap-2">
+        <div className="bg-amber-500/15 border-b border-amber-500/30 px-4 py-2 text-center text-xs text-amber-200 flex items-center justify-center gap-2 print:hidden">
           <AlertCircle className="w-4 h-4 shrink-0" />
           <span>Scheduled catalog maintenance notice active.</span>
         </div>
       )}
 
       {toastMessage && (
-        <div className="fixed bottom-20 md:bottom-6 right-4 z-50 max-w-sm bg-[#18202C] border border-blue-500/40 text-white text-xs sm:text-sm font-medium px-4 py-3 rounded-xl shadow-xl">
+        <div className="fixed bottom-20 md:bottom-6 right-4 z-50 max-w-sm bg-[#18202C] border border-blue-500/40 text-white text-xs sm:text-sm font-medium px-4 py-3 rounded-xl shadow-xl print:hidden">
           {toastMessage}
         </div>
       )}
 
-      <main className="flex-1 max-w-7xl w-full mx-auto px-4 md:px-6 pt-5 md:pt-8">
+      <main className="flex-1 max-w-7xl w-full mx-auto px-4 md:px-6 pt-5 md:pt-8 print:px-0 print:pt-0 print:max-w-none">
         {loadingCatalog && vehicles.length === 0 ? (
           <div className="space-y-6 py-4">
             <div className="h-64 rounded-2xl bg-[#131720] border border-white/10 animate-pulse" />
@@ -350,6 +411,8 @@ function TorqueBayShell() {
             problems={problems}
             garageCars={garageCars}
             selectedVehicleId={selectedVehicleId}
+            walletSavingsSummary={walletSavingsSummary}
+            openQuestionsCount={helpQuestions.filter((q) => q.status === 'open').length}
             onSelectVehicle={(id) => {
               setSelectedVehicleId(id);
               setSelectedProblem(null);
@@ -364,6 +427,7 @@ function TorqueBayShell() {
             onAddProblem={handleAddProblem}
             onAddVehicle={handleAddVehicle}
             onOpenPostFix={handleOpenPostFix}
+            onNavigateNeedsHelp={() => handleNavigate('needs-help')}
             onRequireAuth={() => setAuthModalOpen(true)}
             isSignedIn={Boolean(firebaseUser)}
             allowCommunityVehicles={siteSettings?.allowCommunityVehicles ?? true}
@@ -376,6 +440,8 @@ function TorqueBayShell() {
               isEmailVerified={Boolean(firebaseUser?.emailVerified)}
               isAdmin={isAdmin}
               isModerator={isModerator}
+              walletSavingsSummary={walletSavingsSummary}
+              onWalletSavingLogged={loadCommunityExtras}
               onBack={() => setActiveGuide(null)}
               onGuideUpdated={(updated) => {
                 setActiveGuide(updated);
@@ -400,10 +466,16 @@ function TorqueBayShell() {
               guides={guides}
               selectedVehicle={selectedVehicleObj}
               selectedProblem={selectedProblem}
+              walletSavingsSummary={walletSavingsSummary}
               onClearProblemFilter={() => setSelectedProblem(null)}
               onOpenGuide={(g) => {
                 setActiveGuide(g);
                 window.scrollTo({ top: 0, behavior: 'smooth' });
+              }}
+              isAdmin={isAdmin}
+              onEditGuide={(g) => {
+                setEditingGuide(g);
+                setPostModalOpen(true);
               }}
               onOpenAuthorProfile={(uid) => {
                 setViewingProfileUid(uid);
@@ -412,6 +484,27 @@ function TorqueBayShell() {
               onOpenPostFix={handleOpenPostFix}
             />
           )
+        ) : activeTab === 'needs-help' ? (
+          <NeedsHelpView
+            questions={helpQuestions}
+            vehicles={vehicles}
+            selectedVehicle={selectedVehicleObj}
+            currentUser={profile}
+            isEmailVerified={Boolean(firebaseUser?.emailVerified)}
+            isAdmin={isAdmin}
+            isModerator={isModerator}
+            onQuestionsChanged={setHelpQuestions}
+            onSolverRewarded={async () => {
+              await Promise.all([reloadProfile(), loadCommunityExtras()]);
+            }}
+            onOpenProfile={(uid) => {
+              setViewingProfileUid(uid);
+              setActiveTab('profile');
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
+            onRequireAuth={() => setAuthModalOpen(true)}
+            onNotify={notify}
+          />
         ) : activeTab === 'garage' ? (
           <MyGarageView
             garageCars={garageCars}
@@ -442,6 +535,7 @@ function TorqueBayShell() {
           <ProfileView
             viewingUid={viewingProfileUid}
             guides={guides}
+            walletSavingsSummary={walletSavingsSummary}
             onBackToOwnProfile={() => setViewingProfileUid(null)}
             onOpenGuide={(g) => {
               setActiveGuide(g);
@@ -456,6 +550,7 @@ function TorqueBayShell() {
             onRequireAuth={() => setAuthModalOpen(true)}
             onOpenAdmin={isAdmin ? () => handleNavigate('admin') : undefined}
             onOpenModerator={isModerator ? () => handleNavigate('moderate') : undefined}
+            onOpenQuickTour={() => setManualTourOpen(true)}
           />
         ) : activeTab === 'moderate' ? (
           <ModeratorDashboardView
@@ -480,12 +575,16 @@ function TorqueBayShell() {
               setActiveGuide(g);
               setActiveTab('guides');
             }}
+            onEditGuide={(g) => {
+              setEditingGuide(g);
+              setPostModalOpen(true);
+            }}
             onOpenModeratorTools={() => handleNavigate('moderate')}
           />
         )}
       </main>
 
-      <footer className="border-t border-white/10 mt-auto py-6 px-4 md:px-6 text-xs text-slate-500">
+      <footer className="border-t border-white/10 mt-auto py-6 px-4 md:px-6 text-xs text-slate-500 print:hidden">
         <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-3">
           <span>TorqueBay · Community Vehicle Diagnostics &amp; Photo Repair Guides</span>
           <div className="flex items-center gap-4">
@@ -523,6 +622,18 @@ function TorqueBayShell() {
 
       <AuthModal open={authModalOpen} onClose={() => setAuthModalOpen(false)} />
 
+      <OnboardingTourModal
+        open={Boolean(firebaseUser && (justSignedUp || manualTourOpen) && !authModalOpen)}
+        username={profile?.username || firebaseUser?.displayName || 'Mechanic'}
+        isEmailVerified={Boolean(firebaseUser?.emailVerified)}
+        onClose={() => {
+          dismissWelcomeTour();
+          setManualTourOpen(false);
+        }}
+        onNavigateTab={handleNavigate}
+        onOpenPostFix={() => handleOpenPostFix()}
+      />
+
       {postModalOpen && (
         <PostGuideModal
           key={editingGuide?.id || `${postModalVehicle?.id || 'v'}_${postModalProblem?.id || 'p'}`}
@@ -536,6 +647,7 @@ function TorqueBayShell() {
           initialVehicle={postModalVehicle}
           initialProblem={postModalProblem}
           editingGuide={editingGuide}
+          isAdmin={isAdmin}
           onSubmitNew={handleCreateGuide}
           onSubmitEdit={handleEditGuideSubmit}
         />
