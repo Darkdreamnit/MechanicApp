@@ -1,5 +1,5 @@
 import React from 'react';
-import { BookOpen, Car, HelpCircle, Search, Shield, ShieldCheck, User } from 'lucide-react';
+import { BookOpen, Car, Cpu, HelpCircle, Search, Shield, ShieldCheck, User } from 'lucide-react';
 import type { ActiveTab } from './Header';
 
 interface MobileNavProps {
@@ -12,6 +12,7 @@ interface MobileNavProps {
 export function MobileNav({ activeTab, onNavigate, isAdmin, isModerator }: MobileNavProps) {
   const items: Array<{ id: ActiveTab; label: string; icon: React.ComponentType<{ className?: string }> }> = [
     { id: 'lookup', label: 'Lookup', icon: Search },
+    { id: 'obd-codes', label: 'OBD2', icon: Cpu },
     { id: 'guides', label: 'Guides', icon: BookOpen },
     { id: 'needs-help', label: 'Help', icon: HelpCircle },
     { id: 'garage', label: 'Garage', icon: Car },
@@ -29,7 +30,7 @@ export function MobileNav({ activeTab, onNavigate, isAdmin, isModerator }: Mobil
       className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-[#0B0D10]/95 backdrop-blur-md border-t border-white/10 pb-safe print:hidden"
       aria-label="Mobile bottom navigation"
     >
-      <div className={`grid ${isAdmin || isModerator ? 'grid-cols-6' : 'grid-cols-5'} h-[58px] items-center`}>
+      <div className={`grid ${isAdmin || isModerator ? 'grid-cols-7' : 'grid-cols-6'} h-[58px] items-center`}>
         {items.map((item) => {
           const Icon = item.icon;
           const active = activeTab === item.id;
@@ -43,7 +44,7 @@ export function MobileNav({ activeTab, onNavigate, isAdmin, isModerator }: Mobil
               }`}
             >
               <Icon className="w-5 h-5" />
-              <span className="text-[11px] font-medium tracking-tight whitespace-nowrap">
+              <span className="text-[10px] sm:text-[11px] font-medium tracking-tight whitespace-nowrap">
                 {item.label}
               </span>
             </button>

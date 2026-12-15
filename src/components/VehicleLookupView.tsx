@@ -5,7 +5,6 @@ import {
   Bookmark,
   Check,
   ChevronRight,
-  Cpu,
   DollarSign,
   HelpCircle,
   Plus,
@@ -17,7 +16,6 @@ import { HERO_IMAGE_PATH } from '../data/seedCatalog';
 import {
   type GarageCar,
   inferProblemSymptoms,
-  OBD_CODE_DICTIONARY,
   type Problem,
   PROBLEM_CATEGORIES,
   PROBLEM_SEVERITIES,
@@ -84,7 +82,6 @@ export function VehicleLookupView({
   allowCommunityVehicles,
 }: VehicleLookupViewProps) {
   const [searchQuery, setSearchQuery] = useState('');
-  const [obdInput, setObdInput] = useState('');
   const [filterYear, setFilterYear] = useState<string>('');
   const [filterMake, setFilterMake] = useState<string>('');
   const [filterModel, setFilterModel] = useState<string>('');
@@ -185,26 +182,6 @@ export function VehicleLookupView({
       return true;
     });
   }, [problems, selectedVehicle, activeCategory, activeSymptom]);
-
-  const activeDtcCode = useMemo(() => {
-    const raw = obdInput.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
-    if (raw.length >= 4) return raw;
-    const searchToken = searchQuery.trim().toUpperCase();
-    const match = searchToken.match(/\b([PBCU][0-9A-F]{4})\b/);
-    return match ? match[1] : '';
-  }, [obdInput, searchQuery]);
-
-  const obdMatchedProblems = useMemo(() => {
-    if (!activeDtcCode) return [];
-    const matches = problems.filter((p) =>
-      p.dtcCodes.some((c) => c.toUpperCase().includes(activeDtcCode)),
-    );
-    return matches.sort((a, b) => {
-      const aSelected = selectedVehicle && a.vehicleId === selectedVehicle.id ? 0 : 1;
-      const bSelected = selectedVehicle && b.vehicleId === selectedVehicle.id ? 0 : 1;
-      return aSelected - bSelected;
-    });
-  }, [activeDtcCode, problems, selectedVehicle]);
 
   const symptomCounts = useMemo(() => {
     const map: Record<string, number> = { All: 0 };
@@ -320,7 +297,7 @@ export function VehicleLookupView({
               Diagnose faster. Fix it right the first time.
             </h1>
             <p className="text-sm sm:text-base text-slate-300 leading-relaxed max-w-2xl">
-              Look up your exact vehicle, decode check-engine lights or symptoms, and follow verified mechanic photo &amp; clip guides built for the garage.
+              Look up your exact vehicle, filter by symptom, and follow verified mechanic photo &amp; clip guides built for the garage.
             </p>
 
             {/* Site-Wide DIY Wallet Savings & Needs Help Strip */}
@@ -350,10 +327,10 @@ export function VehicleLookupView({
             </div>
           </div>
 
-          {/* Search Bar + Check Engine Code Quick Lookup */}
+          {/* Search Bar & Vehicle Filters */}
           <div className="space-y-3 max-w-4xl">
-            <div className="grid grid-cols-1 md:grid-cols-12 gap-3">
-              <div className="relative md:col-span-7">
+            <div className="flex gap-2">
+              <div className="relative flex-1">
                 <Search className="w-5 h-5 text-slate-400 absolute left-4 top-1/2 -translate-y-1/2 pointer-events-none" />
                 <input
                   type="search"
@@ -363,128 +340,16 @@ export function VehicleLookupView({
                   className="w-full min-h-[50px] pl-12 pr-4 rounded-xl bg-[#0B0D10]/90 border border-white/15 text-sm sm:text-base text-white placeholder:text-slate-400 focus:outline-none focus:border-blue-500"
                 />
               </div>
-
-              <div className="relative md:col-span-5 flex gap-2">
-                <div className="relative flex-1">
-                  <Cpu className="w-4 h-4 text-[#F97316] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                  <input
-                    type="text"
-                    maxLength={8}
-                    aria-label="Check Engine Code Lookup"
-                    value={obdInput}
-                    onChange={(e) => setObdInput(e.target.value.toUpperCase())}
-                    placeholder="OBD-II Code (e.g. P0556)"
-                    className="w-full min-h-[50px] pl-10 pr-3 rounded-xl bg-[#0B0D10]/90 border border-[#F97316]/35 font-mono text-sm text-white placeholder:text-slate-400 focus:outline-none focus:border-[#F97316]"
-                  />
-                </div>
-                {(searchQuery || obdInput) && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSearchQuery('');
-                      setObdInput('');
-                    }}
-                    className="min-h-[50px] px-3.5 rounded-xl bg-[#1C222E] hover:bg-[#252D3D] text-slate-200 text-xs font-medium whitespace-nowrap shrink-0 transition-colors"
-                  >
-                    Clear
-                  </button>
-                )}
-              </div>
-            </div>
-
-            {/* Quick Sample OBD-II Chips */}
-            <div className="flex flex-wrap items-center gap-2 text-xs">
-              <span className="text-slate-400">Common Check Engine Codes:</span>
-              {(['P0556', 'P0300', 'P0299', 'P0171', 'P0128'] as const).map((code) => (
+              {searchQuery && (
                 <button
-                  key={code}
                   type="button"
-                  onClick={() => setObdInput((cur) => (cur === code ? '' : code))}
-                  className={`min-h-[32px] px-2.5 rounded-lg font-mono font-medium transition-colors cursor-pointer ${
-                    activeDtcCode === code
-                      ? 'bg-[#F97316] text-slate-950 font-semibold'
-                      : 'bg-[#0B0D10]/90 border border-white/10 text-slate-300 hover:border-white/25 hover:text-white'
-                  }`}
+                  onClick={() => setSearchQuery('')}
+                  className="min-h-[50px] px-3.5 rounded-xl bg-[#1C222E] hover:bg-[#252D3D] text-slate-200 text-xs font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer"
                 >
-                  {code}
+                  Clear
                 </button>
-              ))}
+              )}
             </div>
-
-            {/* Direct OBD-II Trouble Code Jump Card */}
-            {activeDtcCode && (
-              <div className="p-4 rounded-xl bg-[#0B0D10]/95 border border-[#F97316]/40 space-y-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="space-y-0.5">
-                    <div className="flex items-center gap-2">
-                      <span className="font-mono text-sm font-bold text-[#F97316]">
-                        {activeDtcCode}
-                      </span>
-                      <span className="text-sm font-semibold text-white">
-                        {OBD_CODE_DICTIONARY[activeDtcCode] ||
-                          'OBD-II Diagnostic Trouble Code'}
-                      </span>
-                    </div>
-                    <p className="text-xs text-slate-400">
-                      {obdMatchedProblems.length > 0
-                        ? `Found ${obdMatchedProblems.length} matching vehicle ${obdMatchedProblems.length === 1 ? 'issue' : 'issues'}. Jump straight to step-by-step fixes:`
-                        : 'No matching fix logged for this exact code yet.'}
-                    </p>
-                  </div>
-
-                  {selectedVehicle && obdMatchedProblems.every((p) => p.vehicleId !== selectedVehicle.id) && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (!isSignedIn) {
-                          onRequireAuth();
-                          return;
-                        }
-                        setNewProbCodes(activeDtcCode);
-                        setShowAddProblem(true);
-                      }}
-                      className="inline-flex items-center gap-1.5 min-h-[38px] px-3.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer"
-                    >
-                      <Plus className="w-3.5 h-3.5" />
-                      Log {activeDtcCode} on {selectedVehicle.year} {selectedVehicle.model}
-                    </button>
-                  )}
-                </div>
-
-                {obdMatchedProblems.length > 0 && (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                    {obdMatchedProblems.slice(0, 4).map((mp) => {
-                      const veh = vehicles.find((v) => v.id === mp.vehicleId);
-                      return (
-                        <button
-                          key={mp.id}
-                          type="button"
-                          onClick={() => {
-                            if (veh) onSelectVehicle(veh.id);
-                            onSelectProblem(mp);
-                          }}
-                          className="text-left p-3 rounded-xl bg-[#131720] hover:bg-[#1B2230] border border-white/10 flex items-center justify-between gap-3 transition-colors cursor-pointer"
-                        >
-                          <div className="min-w-0">
-                            <div className="text-[11px] font-medium text-blue-400 truncate">
-                              {veh ? `${veh.year} ${veh.make} ${veh.model}` : 'Catalog Vehicle'} ·{' '}
-                              {mp.category}
-                            </div>
-                            <div className="text-xs font-semibold text-white truncate">
-                              {mp.title}
-                            </div>
-                            <div className="text-[11px] text-slate-400 tabular-nums">
-                              {mp.fixCount} {mp.fixCount === 1 ? 'fix' : 'fixes'}
-                            </div>
-                          </div>
-                          <ArrowRight className="w-4 h-4 text-[#F97316] shrink-0" />
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-            )}
 
             {/* Cascading Vehicle Filters */}
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">

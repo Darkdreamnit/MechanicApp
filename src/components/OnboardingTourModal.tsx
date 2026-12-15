@@ -54,9 +54,9 @@ const TOUR_STEPS: TourStep[] = [
           'Use the search bar or dropdown filters on the Lookup tab to pull up your engine and trim.',
       },
       {
-        title: 'Search Symptoms & OBD-II Codes',
+        title: 'Dedicated OBD2 Codes & Symptoms',
         detail:
-          'Type fault codes like P0300 or P0420, or filter by Engine, Brakes, Electrical, Suspension, Transmission, and AC.',
+          'Open the OBD2 Codes tab to decode check-engine lights like P0556 or P0300, or filter by symptoms inside Lookup.',
       },
       {
         title: 'Add Missing Cars or Issues',

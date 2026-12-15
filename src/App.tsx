@@ -11,6 +11,7 @@ import { MobileNav } from './components/MobileNav';
 import { ModeratorDashboardView } from './components/ModeratorDashboardView';
 import { MyGarageView } from './components/MyGarageView';
 import { NeedsHelpView } from './components/NeedsHelpView';
+import { ObdCodeLookupView } from './components/ObdCodeLookupView';
 import { OnboardingTourModal } from './components/OnboardingTourModal';
 import { PostGuideModal } from './components/PostGuideModal';
 import { ProfileView } from './components/ProfileView';
@@ -432,6 +433,27 @@ function TorqueBayShell() {
             isSignedIn={Boolean(firebaseUser)}
             allowCommunityVehicles={siteSettings?.allowCommunityVehicles ?? true}
           />
+        ) : activeTab === 'obd-codes' ? (
+          <ObdCodeLookupView
+            vehicles={vehicles}
+            problems={problems}
+            selectedVehicle={selectedVehicleObj}
+            onSelectVehicle={(id) => {
+              setSelectedVehicleId(id);
+              setSelectedProblem(null);
+            }}
+            onSelectProblem={(prob) => {
+              setSelectedProblem(prob);
+              setActiveGuide(null);
+              setActiveTab('guides');
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
+            onAddProblem={handleAddProblem}
+            onOpenPostFix={handleOpenPostFix}
+            onNavigateNeedsHelp={() => handleNavigate('needs-help')}
+            onRequireAuth={() => setAuthModalOpen(true)}
+            isSignedIn={Boolean(firebaseUser)}
+          />
         ) : activeTab === 'guides' ? (
           activeGuide ? (
             <GuideDetailView
@@ -594,6 +616,13 @@ function TorqueBayShell() {
               className="hover:text-slate-300 transition-colors"
             >
               Vehicle Lookup
+            </button>
+            <button
+              type="button"
+              onClick={() => handleNavigate('obd-codes')}
+              className="hover:text-slate-300 transition-colors"
+            >
+              OBD2 Codes
             </button>
             <button
               type="button"

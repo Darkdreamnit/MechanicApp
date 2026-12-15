@@ -3,6 +3,7 @@ import { Wrench } from 'lucide-react';
 
 export type ActiveTab =
   | 'lookup'
+  | 'obd-codes'
   | 'guides'
   | 'needs-help'
   | 'garage'
@@ -29,6 +30,7 @@ export function Header({
 }: HeaderProps) {
   const navItems: Array<{ id: ActiveTab; label: string }> = [
     { id: 'lookup', label: 'Lookup' },
+    { id: 'obd-codes', label: 'OBD2 Codes' },
     { id: 'guides', label: 'Guides' },
     { id: 'needs-help', label: 'Needs Help' },
     { id: 'garage', label: 'My Garage' },

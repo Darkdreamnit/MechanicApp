@@ -475,7 +475,7 @@ export async function updateOwnUserProfile(
 // Seed Starter Catalog (idempotent, guarded by meta/seed sentinel)
 // ---------------------------------------------------------------------------
 export async function seedStarterCatalogIfNeeded(adminUid: string, force = false): Promise<boolean> {
-  const metaPath = 'meta/seed';
+  let currentPath = 'meta/seed';
   try {
     const [metaSnap, mainVehSnap, p556Snap, hqSnap] = await Promise.all([
       getDoc(doc(db, 'meta', 'seed')),
@@ -483,260 +483,249 @@ export async function seedStarterCatalogIfNeeded(adminUid: string, force = false
       getDoc(doc(db, 'problems', 'prob_audi_a4_p0556')),
       getDoc(doc(db, 'help_questions', STARTER_HELP_QUESTIONS[0].id)),
     ]);
+
     if (metaSnap.exists() && mainVehSnap.exists() && p556Snap.exists() && hqSnap.exists() && !force) {
       return false;
     }
 
-    if (metaSnap.exists() && !force) {
-      let wroteAny = false;
+    const [mechSnap, vehicleSnaps, problemSnaps, guideSnaps, helpQuestionSnaps] = await Promise.all([
+      getDoc(doc(db, 'users', SAMPLE_MECHANIC_PROFILE.uid)),
+      Promise.all(STARTER_VEHICLES.map((v) => getDoc(doc(db, 'vehicles', v.id)))),
+      Promise.all(STARTER_PROBLEMS.map((p) => getDoc(doc(db, 'problems', p.id)))),
+      Promise.all(STARTER_GUIDES.map((g) => getDoc(doc(db, 'guides', g.id)))),
+      Promise.all(STARTER_HELP_QUESTIONS.map((q) => getDoc(doc(db, 'help_questions', q.id)))),
+    ]);
 
-      if (!mainVehSnap.exists()) {
-        const mainVehicles = STARTER_VEHICLES.filter((v) => v.id === MAIN_VEHICLE_ID);
-        const b1 = writeBatch(db);
-        for (const v of mainVehicles) {
-          b1.set(doc(db, 'vehicles', v.id), {
-            id: v.id,
-            year: v.year,
-            make: v.make,
-            model: v.model,
-            engine: v.engine,
-            trim: v.trim,
-            bodyStyle: v.bodyStyle,
-            problemCount: v.problemCount,
-            guideCount: v.guideCount,
-            createdBy: adminUid,
-            createdAt: serverTimestamp(),
-            updatedAt: serverTimestamp(),
-          });
-        }
-        await b1.commit();
-        wroteAny = true;
-      }
-
-      if (!p556Snap.exists()) {
-        const mainProblems = STARTER_PROBLEMS.filter((p) => p.vehicleId === MAIN_VEHICLE_ID);
-        const mainGuides = STARTER_GUIDES.filter((g) => g.vehicleId === MAIN_VEHICLE_ID);
-
-        const b2 = writeBatch(db);
-        for (const p of mainProblems) {
-          b2.set(
-            doc(db, 'problems', p.id),
-            {
-              id: p.id,
-              vehicleId: p.vehicleId,
-              category: p.category,
-              title: p.title,
-              symptoms: p.symptoms,
-              ...(p.symptomTags ? { symptomTags: p.symptomTags } : {}),
-              dtcCodes: p.dtcCodes,
-              severity: p.severity,
-              fixCount: p.fixCount,
-              createdBy: adminUid,
-              createdByName: p.createdByName,
-              createdAt: serverTimestamp(),
-              updatedAt: serverTimestamp(),
-            },
-            { merge: true },
-          );
-        }
-        await b2.commit();
-
-        const b3 = writeBatch(db);
-        for (const g of mainGuides) {
-          b3.set(
-            doc(db, 'guides', g.id),
-            {
-              id: g.id,
-              vehicleId: g.vehicleId,
-              problemId: g.problemId,
-              vehicleLabel: g.vehicleLabel,
-              problemTitle: g.problemTitle,
-              category: g.category,
-              authorId: g.authorId,
-              authorName: g.authorName,
-              authorPhotoUrl: g.authorPhotoUrl,
-              authorReputation: g.authorReputation,
-              authorVerified: g.authorVerified,
-              title: g.title,
-              summary: g.summary,
-              difficulty: g.difficulty,
-              estimatedTime: g.estimatedTime,
-              tools: g.tools,
-              parts: g.parts,
-              steps: g.steps,
-              photos: g.photos,
-              videos: g.videos || [],
-              ratingSum: g.ratingSum,
-              ratingCount: g.ratingCount,
-              averageRating: g.averageRating,
-              helpfulCount: g.helpfulCount,
-              commentCount: g.commentCount,
-              isVerifiedGuide: g.isVerifiedGuide,
-              createdAt: serverTimestamp(),
-              updatedAt: serverTimestamp(),
-            },
-            { merge: true },
-          );
-        }
-        await b3.commit();
-        wroteAny = true;
-      }
-
-      if (!hqSnap.exists()) {
-        const b4 = writeBatch(db);
-        for (const q of STARTER_HELP_QUESTIONS) {
-          b4.set(doc(db, 'help_questions', q.id), {
-            id: q.id,
-            vehicleId: q.vehicleId,
-            vehicleLabel: q.vehicleLabel,
-            category: q.category,
-            dtcCode: q.dtcCode,
-            symptomTag: q.symptomTag,
-            title: q.title,
-            details: q.details,
-            authorId: q.authorId,
-            authorName: q.authorName,
-            authorVerified: q.authorVerified,
-            status: q.status,
-            answerCount: q.answerCount,
-            acceptedAnswerId: q.acceptedAnswerId,
-            acceptedSolverId: q.acceptedSolverId,
-            acceptedSolverName: q.acceptedSolverName,
-            createdAt: serverTimestamp(),
-            updatedAt: serverTimestamp(),
-          });
-        }
-        await b4.commit();
-        wroteAny = true;
-      }
-
-      return wroteAny;
-    }
+    let wroteAny = false;
 
     // Batch 1: Sample mechanic profile + starter vehicles (must exist before problems)
+    currentPath = 'vehicles';
     const batchVehicles = writeBatch(db);
-    batchVehicles.set(doc(db, 'users', SAMPLE_MECHANIC_PROFILE.uid), {
-      uid: SAMPLE_MECHANIC_PROFILE.uid,
-      username: SAMPLE_MECHANIC_PROFILE.username,
-      photoUrl: SAMPLE_MECHANIC_PROFILE.photoUrl,
-      bio: SAMPLE_MECHANIC_PROFILE.bio,
-      accountType: SAMPLE_MECHANIC_PROFILE.accountType,
-      certification: SAMPLE_MECHANIC_PROFILE.certification,
-      reputationScore: SAMPLE_MECHANIC_PROFILE.reputationScore,
-      guidesCount: SAMPLE_MECHANIC_PROFILE.guidesCount,
-      isVerifiedMechanic: true,
-      isSuspended: false,
-      joinedAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    });
+    let batchVehiclesCount = 0;
 
-    for (const v of STARTER_VEHICLES) {
-      batchVehicles.set(doc(db, 'vehicles', v.id), {
-        id: v.id,
-        year: v.year,
-        make: v.make,
-        model: v.model,
-        engine: v.engine,
-        trim: v.trim,
-        bodyStyle: v.bodyStyle,
-        problemCount: v.problemCount,
-        guideCount: v.guideCount,
-        createdBy: adminUid,
-        createdAt: serverTimestamp(),
+    if (!mechSnap.exists()) {
+      batchVehicles.set(doc(db, 'users', SAMPLE_MECHANIC_PROFILE.uid), {
+        uid: SAMPLE_MECHANIC_PROFILE.uid,
+        username: SAMPLE_MECHANIC_PROFILE.username,
+        photoUrl: SAMPLE_MECHANIC_PROFILE.photoUrl,
+        bio: SAMPLE_MECHANIC_PROFILE.bio,
+        accountType: SAMPLE_MECHANIC_PROFILE.accountType,
+        certification: SAMPLE_MECHANIC_PROFILE.certification,
+        reputationScore: SAMPLE_MECHANIC_PROFILE.reputationScore,
+        guidesCount: SAMPLE_MECHANIC_PROFILE.guidesCount,
+        isVerifiedMechanic: true,
+        isSuspended: false,
+        joinedAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
+      batchVehiclesCount += 1;
+    } else if (force) {
+      batchVehicles.update(doc(db, 'users', SAMPLE_MECHANIC_PROFILE.uid), {
+        username: SAMPLE_MECHANIC_PROFILE.username,
+        photoUrl: SAMPLE_MECHANIC_PROFILE.photoUrl,
+        bio: SAMPLE_MECHANIC_PROFILE.bio,
+        accountType: SAMPLE_MECHANIC_PROFILE.accountType,
+        certification: SAMPLE_MECHANIC_PROFILE.certification,
+        isVerifiedMechanic: true,
+        updatedAt: serverTimestamp(),
+      });
+      batchVehiclesCount += 1;
     }
-    await batchVehicles.commit();
+
+    STARTER_VEHICLES.forEach((v, idx) => {
+      const snap = vehicleSnaps[idx];
+      const ref = doc(db, 'vehicles', v.id);
+      if (!snap.exists()) {
+        batchVehicles.set(ref, {
+          id: v.id,
+          year: v.year,
+          make: v.make,
+          model: v.model,
+          engine: v.engine,
+          trim: v.trim,
+          bodyStyle: v.bodyStyle,
+          problemCount: v.problemCount,
+          guideCount: v.guideCount,
+          createdBy: adminUid,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+        batchVehiclesCount += 1;
+      } else if (force) {
+        batchVehicles.update(ref, {
+          year: v.year,
+          make: v.make,
+          model: v.model,
+          engine: v.engine,
+          trim: v.trim,
+          bodyStyle: v.bodyStyle,
+          updatedAt: serverTimestamp(),
+        });
+        batchVehiclesCount += 1;
+      }
+    });
+
+    if (batchVehiclesCount > 0) {
+      await batchVehicles.commit();
+      wroteAny = true;
+    }
 
     // Batch 2: Starter problems (vehicles now exist for exists() rule)
+    currentPath = 'problems';
     const batchProblems = writeBatch(db);
-    for (const p of STARTER_PROBLEMS) {
-      batchProblems.set(doc(db, 'problems', p.id), {
-        id: p.id,
-        vehicleId: p.vehicleId,
-        category: p.category,
-        title: p.title,
-        symptoms: p.symptoms,
-        ...(p.symptomTags ? { symptomTags: p.symptomTags } : {}),
-        dtcCodes: p.dtcCodes,
-        severity: p.severity,
-        fixCount: p.fixCount,
-        createdBy: adminUid,
-        createdByName: p.createdByName,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-    }
-    await batchProblems.commit();
+    let batchProblemsCount = 0;
 
-    // Batch 3: Starter repair guides + starter help questions + seed sentinel
-    const batchGuides = writeBatch(db);
-    for (const g of STARTER_GUIDES) {
-      batchGuides.set(doc(db, 'guides', g.id), {
-        id: g.id,
-        vehicleId: g.vehicleId,
-        problemId: g.problemId,
-        vehicleLabel: g.vehicleLabel,
-        problemTitle: g.problemTitle,
-        category: g.category,
-        authorId: g.authorId,
-        authorName: g.authorName,
-        authorPhotoUrl: g.authorPhotoUrl,
-        authorReputation: g.authorReputation,
-        authorVerified: g.authorVerified,
-        title: g.title,
-        summary: g.summary,
-        difficulty: g.difficulty,
-        estimatedTime: g.estimatedTime,
-        tools: g.tools,
-        parts: g.parts,
-        steps: g.steps,
-        photos: g.photos,
-        videos: g.videos || [],
-        ratingSum: g.ratingSum,
-        ratingCount: g.ratingCount,
-        averageRating: g.averageRating,
-        helpfulCount: g.helpfulCount,
-        commentCount: g.commentCount,
-        isVerifiedGuide: g.isVerifiedGuide,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-    }
-
-    for (const q of STARTER_HELP_QUESTIONS) {
-      batchGuides.set(doc(db, 'help_questions', q.id), {
-        id: q.id,
-        vehicleId: q.vehicleId,
-        vehicleLabel: q.vehicleLabel,
-        category: q.category,
-        dtcCode: q.dtcCode,
-        symptomTag: q.symptomTag,
-        title: q.title,
-        details: q.details,
-        authorId: q.authorId,
-        authorName: q.authorName,
-        authorVerified: q.authorVerified,
-        status: q.status,
-        answerCount: q.answerCount,
-        acceptedAnswerId: q.acceptedAnswerId,
-        acceptedSolverId: q.acceptedSolverId,
-        acceptedSolverName: q.acceptedSolverName,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-    }
-
-    batchGuides.set(doc(db, 'meta', 'seed'), {
-      seeded: true,
-      seededBy: adminUid,
-      seededAt: serverTimestamp(),
+    STARTER_PROBLEMS.forEach((p, idx) => {
+      const snap = problemSnaps[idx];
+      const ref = doc(db, 'problems', p.id);
+      if (!snap.exists()) {
+        batchProblems.set(ref, {
+          id: p.id,
+          vehicleId: p.vehicleId,
+          category: p.category,
+          title: p.title,
+          symptoms: p.symptoms,
+          ...(p.symptomTags ? { symptomTags: p.symptomTags } : {}),
+          dtcCodes: p.dtcCodes,
+          severity: p.severity,
+          fixCount: p.fixCount,
+          createdBy: adminUid,
+          createdByName: p.createdByName,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+        batchProblemsCount += 1;
+      } else if (force) {
+        batchProblems.update(ref, {
+          category: p.category,
+          title: p.title,
+          symptoms: p.symptoms,
+          ...(p.symptomTags ? { symptomTags: p.symptomTags } : {}),
+          dtcCodes: p.dtcCodes,
+          severity: p.severity,
+          updatedAt: serverTimestamp(),
+        });
+        batchProblemsCount += 1;
+      }
     });
 
-    await batchGuides.commit();
-    return true;
+    if (batchProblemsCount > 0) {
+      await batchProblems.commit();
+      wroteAny = true;
+    }
+
+    // Batch 3: Starter repair guides + starter help questions + seed sentinel
+    currentPath = 'guides';
+    const batchGuides = writeBatch(db);
+    let batchGuidesCount = 0;
+
+    STARTER_GUIDES.forEach((g, idx) => {
+      const snap = guideSnaps[idx];
+      const ref = doc(db, 'guides', g.id);
+      if (!snap.exists()) {
+        batchGuides.set(ref, {
+          id: g.id,
+          vehicleId: g.vehicleId,
+          problemId: g.problemId,
+          vehicleLabel: g.vehicleLabel,
+          problemTitle: g.problemTitle,
+          category: g.category,
+          authorId: g.authorId,
+          authorName: g.authorName,
+          authorPhotoUrl: g.authorPhotoUrl,
+          authorReputation: g.authorReputation,
+          authorVerified: g.authorVerified,
+          title: g.title,
+          summary: g.summary,
+          difficulty: g.difficulty,
+          estimatedTime: g.estimatedTime,
+          tools: g.tools,
+          parts: g.parts,
+          steps: g.steps,
+          photos: g.photos,
+          videos: g.videos || [],
+          ratingSum: g.ratingSum,
+          ratingCount: g.ratingCount,
+          averageRating: g.averageRating,
+          helpfulCount: g.helpfulCount,
+          commentCount: g.commentCount,
+          isVerifiedGuide: g.isVerifiedGuide,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+        batchGuidesCount += 1;
+      } else if (force) {
+        batchGuides.update(ref, {
+          vehicleLabel: g.vehicleLabel,
+          problemTitle: g.problemTitle,
+          category: g.category,
+          title: g.title,
+          summary: g.summary,
+          difficulty: g.difficulty,
+          estimatedTime: g.estimatedTime,
+          tools: g.tools,
+          parts: g.parts,
+          steps: g.steps,
+          photos: g.photos,
+          videos: g.videos || [],
+          updatedAt: serverTimestamp(),
+        });
+        batchGuidesCount += 1;
+      }
+    });
+
+    STARTER_HELP_QUESTIONS.forEach((q, idx) => {
+      const snap = helpQuestionSnaps[idx];
+      if (!snap.exists()) {
+        batchGuides.set(doc(db, 'help_questions', q.id), {
+          id: q.id,
+          vehicleId: q.vehicleId,
+          vehicleLabel: q.vehicleLabel,
+          category: q.category,
+          dtcCode: q.dtcCode,
+          symptomTag: q.symptomTag,
+          title: q.title,
+          details: q.details,
+          authorId: q.authorId,
+          authorName: q.authorName,
+          authorVerified: q.authorVerified,
+          status: q.status,
+          answerCount: q.answerCount,
+          acceptedAnswerId: q.acceptedAnswerId,
+          acceptedSolverId: q.acceptedSolverId,
+          acceptedSolverName: q.acceptedSolverName,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+        batchGuidesCount += 1;
+      }
+    });
+
+    currentPath = 'meta/seed';
+    if (!metaSnap.exists()) {
+      batchGuides.set(doc(db, 'meta', 'seed'), {
+        seeded: true,
+        seededBy: adminUid,
+        seededAt: serverTimestamp(),
+      });
+      batchGuidesCount += 1;
+    } else if (force) {
+      batchGuides.update(doc(db, 'meta', 'seed'), {
+        seeded: true,
+        seededBy: adminUid,
+        seededAt: serverTimestamp(),
+      });
+      batchGuidesCount += 1;
+    }
+
+    if (batchGuidesCount > 0) {
+      await batchGuides.commit();
+      wroteAny = true;
+    }
+
+    return wroteAny;
   } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, metaPath);
+    handleFirestoreError(error, OperationType.WRITE, currentPath);
   }
 }
 
