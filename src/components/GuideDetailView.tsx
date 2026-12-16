@@ -1,6 +1,9 @@
 import React, { useEffect, useState } from 'react';
 import {
+  ArrowDown,
   ArrowLeft,
+  ArrowUp,
+  Camera,
   Check,
   CheckCircle2,
   Clock,
@@ -10,12 +13,15 @@ import {
   Flag,
   Gauge,
   MessageSquare,
+  Plus,
   Printer,
+  RefreshCw,
   Send,
   ShieldCheck,
   Star,
   ThumbsUp,
   Trash2,
+  Upload,
   Wallet,
   Wrench,
   X,
@@ -30,9 +36,20 @@ import {
   submitGuideVote,
   submitWalletSaving,
 } from '../services/firestoreService';
+import { uploadRepairPhoto, uploadRepairVideo } from '../services/uploadService';
+import { MediaImage } from './MediaImage';
 import {
+  ESTIMATED_TIMES,
+  type EstimatedTime,
+  GUIDE_DIFFICULTIES,
   type GuideComment,
+  type GuideDifficulty,
+  type GuidePhoto,
+  type GuideStep,
+  type GuideVideo,
   type GuideVote,
+  PROBLEM_CATEGORIES,
+  type ProblemCategory,
   REPORT_REASONS,
   type RepairGuide,
   type ReportReason,
@@ -42,6 +59,20 @@ import {
   type WalletSaving,
   type WalletSavingsSummary,
 } from '../types/repair';
+
+export interface GuideSectionSavePayload {
+  title: string;
+  summary: string;
+  difficulty: GuideDifficulty;
+  estimatedTime: EstimatedTime;
+  tools: string[];
+  parts: string[];
+  steps: GuideStep[];
+  photos: GuidePhoto[];
+  videos: GuideVideo[];
+  category?: ProblemCategory;
+  isVerifiedGuide?: boolean;
+}
 
 interface GuideDetailViewProps {
   guide: RepairGuide;
@@ -53,6 +84,7 @@ interface GuideDetailViewProps {
   onWalletSavingLogged: () => Promise<void>;
   onBack: () => void;
   onGuideUpdated: (updated: RepairGuide) => void;
+  onSaveGuideSections?: (guideId: string, payload: GuideSectionSavePayload) => Promise<void>;
   onEditGuide: (guide: RepairGuide) => void;
   onDeleteGuide: (guide: RepairGuide) => Promise<void>;
   onOpenAuthorProfile: (uid: string) => void;
@@ -69,6 +101,7 @@ export function GuideDetailView({
   onWalletSavingLogged,
   onBack,
   onGuideUpdated,
+  onSaveGuideSections,
   onEditGuide,
   onDeleteGuide,
   onOpenAuthorProfile,
@@ -92,6 +125,50 @@ export function GuideDetailView({
 
   const [lightboxUrl, setLightboxUrl] = useState<{ url: string; caption: string } | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
+
+  // Admin inline section edit / replace / delete state
+  const [adminBusyKey, setAdminBusyKey] = useState<string | null>(null);
+  const [adminError, setAdminError] = useState<string | null>(null);
+  const [confirmSectionDelete, setConfirmSectionDelete] = useState<string | null>(null);
+
+  const [editingOverview, setEditingOverview] = useState(false);
+  const [draftTitle, setDraftTitle] = useState(guide.title);
+  const [draftSummary, setDraftSummary] = useState(guide.summary);
+  const [draftDifficulty, setDraftDifficulty] = useState<GuideDifficulty>(guide.difficulty);
+  const [draftTime, setDraftTime] = useState<EstimatedTime>(guide.estimatedTime);
+  const [draftCategory, setDraftCategory] = useState<ProblemCategory>(guide.category);
+  const [draftVerified, setDraftVerified] = useState<boolean>(guide.isVerifiedGuide);
+
+  const [editingTools, setEditingTools] = useState(false);
+  const [draftTools, setDraftTools] = useState<string[]>(guide.tools);
+  const [newToolLine, setNewToolLine] = useState('');
+
+  const [editingParts, setEditingParts] = useState(false);
+  const [draftParts, setDraftParts] = useState<string[]>(guide.parts);
+  const [newPartLine, setNewPartLine] = useState('');
+
+  const [editingPhotoIdx, setEditingPhotoIdx] = useState<number | null>(null);
+  const [draftPhotoCaption, setDraftPhotoCaption] = useState('');
+
+  const [editingVideoIdx, setEditingVideoIdx] = useState<number | null>(null);
+  const [draftVideoCaption, setDraftVideoCaption] = useState('');
+
+  const [editingStepIdx, setEditingStepIdx] = useState<number | null>(null);
+  const [draftSingleStep, setDraftSingleStep] = useState<GuideStep>({
+    stepNumber: 1,
+    title: '',
+    instruction: '',
+    torqueSpec: '',
+  });
+  const [addingStep, setAddingStep] = useState(false);
+  const [draftNewStep, setDraftNewStep] = useState<GuideStep>({
+    stepNumber: guide.steps.length + 1,
+    title: '',
+    instruction: '',
+    torqueSpec: '',
+  });
+  const [editingAllSteps, setEditingAllSteps] = useState(false);
+  const [draftAllSteps, setDraftAllSteps] = useState<GuideStep[]>(guide.steps);
 
   const [reportTarget, setReportTarget] = useState<{
     targetType: ReportTargetType;
@@ -150,6 +227,140 @@ export function GuideDetailView({
       active = false;
     };
   }, [guide.id, currentUser]);
+
+  useEffect(() => {
+    setDraftTitle(guide.title);
+    setDraftSummary(guide.summary);
+    setDraftDifficulty(guide.difficulty);
+    setDraftTime(guide.estimatedTime);
+    setDraftCategory(guide.category);
+    setDraftVerified(guide.isVerifiedGuide);
+    setDraftTools(guide.tools);
+    setDraftParts(guide.parts);
+    setDraftAllSteps(guide.steps);
+    setEditingOverview(false);
+    setEditingTools(false);
+    setEditingParts(false);
+    setEditingPhotoIdx(null);
+    setEditingVideoIdx(null);
+    setEditingStepIdx(null);
+    setAddingStep(false);
+    setEditingAllSteps(false);
+    setConfirmSectionDelete(null);
+    setAdminError(null);
+  }, [guide]);
+
+  async function saveSectionsPatch(
+    busyKey: string,
+    patch: Partial<GuideSectionSavePayload>,
+  ): Promise<boolean> {
+    if (!onSaveGuideSections) return false;
+    setAdminError(null);
+    setAdminBusyKey(busyKey);
+    try {
+      const payload: GuideSectionSavePayload = {
+        title: patch.title ?? guide.title,
+        summary: patch.summary ?? guide.summary,
+        difficulty: patch.difficulty ?? guide.difficulty,
+        estimatedTime: patch.estimatedTime ?? guide.estimatedTime,
+        tools: patch.tools ?? guide.tools,
+        parts: patch.parts ?? guide.parts,
+        steps: patch.steps ?? guide.steps,
+        photos: patch.photos ?? guide.photos,
+        videos: patch.videos ?? guideVideos,
+        category: patch.category ?? guide.category,
+        isVerifiedGuide:
+          typeof patch.isVerifiedGuide === 'boolean'
+            ? patch.isVerifiedGuide
+            : guide.isVerifiedGuide,
+      };
+      await onSaveGuideSections(guide.id, payload);
+      setConfirmSectionDelete(null);
+      return true;
+    } catch (err) {
+      setAdminError(err instanceof Error ? err.message : 'Unable to update repair section.');
+      return false;
+    } finally {
+      setAdminBusyKey(null);
+    }
+  }
+
+  async function handleAdminAddPhotos(e: React.ChangeEvent<HTMLInputElement>) {
+    const files = Array.from(e.target.files || []);
+    if (files.length === 0) return;
+    setAdminError(null);
+    setAdminBusyKey('photos-add');
+    try {
+      const remaining = VALIDATION_LIMITS.photosMax - guide.photos.length;
+      const uploaded: GuidePhoto[] = [];
+      for (const file of files.slice(0, Math.max(0, remaining))) {
+        const url = await uploadRepairPhoto(file);
+        uploaded.push({ url, caption: '' });
+      }
+      if (uploaded.length > 0) {
+        await saveSectionsPatch('photos-add', { photos: [...guide.photos, ...uploaded] });
+      }
+    } catch (err) {
+      setAdminError(err instanceof Error ? err.message : 'Photo upload failed.');
+    } finally {
+      setAdminBusyKey(null);
+      e.target.value = '';
+    }
+  }
+
+  async function handleAdminReplacePhoto(idx: number, e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setAdminError(null);
+    setAdminBusyKey(`photo-replace-${idx}`);
+    try {
+      const url = await uploadRepairPhoto(file);
+      const nextPhotos = guide.photos.map((p, i) => (i === idx ? { ...p, url } : p));
+      await saveSectionsPatch(`photo-replace-${idx}`, { photos: nextPhotos });
+    } catch (err) {
+      setAdminError(err instanceof Error ? err.message : 'Failed to replace photo.');
+    } finally {
+      setAdminBusyKey(null);
+      e.target.value = '';
+    }
+  }
+
+  async function handleAdminAddVideo(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file || guideVideos.length >= VALIDATION_LIMITS.videosMax) return;
+    setAdminError(null);
+    setAdminBusyKey('videos-add');
+    try {
+      const { url, durationSec } = await uploadRepairVideo(file);
+      await saveSectionsPatch('videos-add', {
+        videos: [...guideVideos, { url, caption: '', durationSec }],
+      });
+    } catch (err) {
+      setAdminError(err instanceof Error ? err.message : 'Video clip upload failed.');
+    } finally {
+      setAdminBusyKey(null);
+      e.target.value = '';
+    }
+  }
+
+  async function handleAdminReplaceVideo(idx: number, e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setAdminError(null);
+    setAdminBusyKey(`video-replace-${idx}`);
+    try {
+      const { url, durationSec } = await uploadRepairVideo(file);
+      const nextVideos = guideVideos.map((v, i) =>
+        i === idx ? { ...v, url, durationSec } : v,
+      );
+      await saveSectionsPatch(`video-replace-${idx}`, { videos: nextVideos });
+    } catch (err) {
+      setAdminError(err instanceof Error ? err.message : 'Failed to replace video clip.');
+    } finally {
+      setAdminBusyKey(null);
+      e.target.value = '';
+    }
+  }
 
   function toggleStep(stepNumber: number) {
     setCheckedSteps((prev) => ({ ...prev, [stepNumber]: !prev[stepNumber] }));
@@ -379,6 +590,20 @@ export function GuideDetailView({
         </div>
       )}
 
+      {adminError && (
+        <div className="flex items-center justify-between gap-3 p-3.5 rounded-xl bg-red-500/10 border border-red-500/30 text-xs text-red-200 print:hidden">
+          <span>{adminError}</span>
+          <button
+            type="button"
+            onClick={() => setAdminError(null)}
+            aria-label="Dismiss error"
+            className="text-red-300 hover:text-white p-1"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
+
       {/* Printable Shop Sheet Header (Print-only brand label) */}
       <div className="hidden print:flex items-center justify-between border-b border-slate-300 pb-2 text-xs text-slate-600">
         <span className="font-bold text-slate-900">TorqueBay · Printable Garage Shop Sheet</span>
@@ -394,27 +619,179 @@ export function GuideDetailView({
 
       {/* Guide Header Card */}
       <article className="bg-[#131720] border border-white/10 rounded-2xl p-5 sm:p-8 space-y-5">
-        <div className="flex flex-wrap items-center gap-2 text-xs text-slate-400">
-          <span className="font-medium text-blue-400">{guide.vehicleLabel}</span>
-          <span aria-hidden="true">·</span>
-          <span>{guide.category}</span>
-          <span aria-hidden="true">·</span>
-          <span>{guide.problemTitle}</span>
-          {guide.isVerifiedGuide && (
-            <>
-              <span aria-hidden="true">·</span>
-              <span className="inline-flex items-center gap-1 text-emerald-400 font-semibold">
-                <ShieldCheck className="w-3.5 h-3.5" />
-                Verified Guide
-              </span>
-            </>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2 text-xs text-slate-400">
+            <span className="font-medium text-blue-400">{guide.vehicleLabel}</span>
+            <span aria-hidden="true">·</span>
+            <span>{guide.category}</span>
+            <span aria-hidden="true">·</span>
+            <span>{guide.problemTitle}</span>
+            {guide.isVerifiedGuide && (
+              <>
+                <span aria-hidden="true">·</span>
+                <span className="inline-flex items-center gap-1 text-emerald-400 font-semibold">
+                  <ShieldCheck className="w-3.5 h-3.5" />
+                  Verified Guide
+                </span>
+              </>
+            )}
+          </div>
+
+          {isAdmin && onSaveGuideSections && !editingOverview && (
+            <div className="flex items-center gap-2 print:hidden">
+              <button
+                type="button"
+                onClick={() => {
+                  setDraftTitle(guide.title);
+                  setDraftSummary(guide.summary);
+                  setDraftDifficulty(guide.difficulty);
+                  setDraftTime(guide.estimatedTime);
+                  setDraftCategory(guide.category);
+                  setDraftVerified(guide.isVerifiedGuide);
+                  setEditingOverview(true);
+                }}
+                className="inline-flex items-center gap-1.5 min-h-[34px] px-2.5 rounded-lg bg-[#0B0D10] hover:bg-white/5 border border-white/10 text-xs font-medium text-blue-300 whitespace-nowrap cursor-pointer"
+              >
+                <Edit3 className="w-3.5 h-3.5" />
+                Edit Overview
+              </button>
+              {guide.summary.trim().length > 0 && (
+                <button
+                  type="button"
+                  disabled={adminBusyKey === 'clear-summary'}
+                  onClick={() => saveSectionsPatch('clear-summary', { summary: '' })}
+                  className="inline-flex items-center gap-1 min-h-[34px] px-2.5 rounded-lg bg-red-500/10 hover:bg-red-500/20 border border-red-500/25 text-xs font-medium text-red-300 whitespace-nowrap disabled:opacity-50 cursor-pointer"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  Delete Summary
+                </button>
+              )}
+            </div>
           )}
         </div>
 
-        <h1 className="text-2xl sm:text-3xl font-bold text-white leading-tight">{guide.title}</h1>
+        {editingOverview ? (
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              const ok = await saveSectionsPatch('overview', {
+                title: draftTitle,
+                summary: draftSummary,
+                difficulty: draftDifficulty,
+                estimatedTime: draftTime,
+                category: draftCategory,
+                isVerifiedGuide: draftVerified,
+              });
+              if (ok) setEditingOverview(false);
+            }}
+            className="p-4 rounded-xl bg-[#0B0D10] border border-blue-500/30 space-y-3.5 print:hidden"
+          >
+            <label className="block space-y-1">
+              <span className="text-xs font-medium text-slate-300">Guide Title</span>
+              <input
+                type="text"
+                required
+                minLength={5}
+                maxLength={140}
+                value={draftTitle}
+                onChange={(e) => setDraftTitle(e.target.value)}
+                className="w-full min-h-[42px] px-3 rounded-lg bg-[#131720] border border-white/10 text-sm text-white"
+              />
+            </label>
 
-        {guide.summary && (
-          <p className="text-sm sm:text-base text-slate-300 leading-relaxed">{guide.summary}</p>
+            <label className="block space-y-1">
+              <span className="text-xs font-medium text-slate-300">Summary</span>
+              <textarea
+                rows={3}
+                maxLength={500}
+                value={draftSummary}
+                onChange={(e) => setDraftSummary(e.target.value)}
+                placeholder="Quick overview of the repair (leave blank to remove summary)..."
+                className="w-full p-3 rounded-lg bg-[#131720] border border-white/10 text-sm text-white"
+              />
+            </label>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <label className="block space-y-1">
+                <span className="text-xs font-medium text-slate-300">Category</span>
+                <select
+                  value={draftCategory}
+                  onChange={(e) => setDraftCategory(e.target.value as ProblemCategory)}
+                  className="w-full min-h-[40px] px-3 rounded-lg bg-[#131720] border border-white/10 text-xs text-white"
+                >
+                  {PROBLEM_CATEGORIES.map((c) => (
+                    <option key={c} value={c}>
+                      {c}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <label className="block space-y-1">
+                <span className="text-xs font-medium text-slate-300">Difficulty</span>
+                <select
+                  value={draftDifficulty}
+                  onChange={(e) => setDraftDifficulty(e.target.value as GuideDifficulty)}
+                  className="w-full min-h-[40px] px-3 rounded-lg bg-[#131720] border border-white/10 text-xs text-white"
+                >
+                  {GUIDE_DIFFICULTIES.map((d) => (
+                    <option key={d} value={d}>
+                      {d}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <label className="block space-y-1">
+                <span className="text-xs font-medium text-slate-300">Time Required</span>
+                <select
+                  value={draftTime}
+                  onChange={(e) => setDraftTime(e.target.value as EstimatedTime)}
+                  className="w-full min-h-[40px] px-3 rounded-lg bg-[#131720] border border-white/10 text-xs text-white"
+                >
+                  {ESTIMATED_TIMES.map((t) => (
+                    <option key={t} value={t}>
+                      {t}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+
+            <label className="inline-flex items-center gap-2 text-xs text-slate-200 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={draftVerified}
+                onChange={(e) => setDraftVerified(e.target.checked)}
+                className="rounded border-white/20 bg-[#131720]"
+              />
+              <span>Mark as Verified Fix</span>
+            </label>
+
+            <div className="flex justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setEditingOverview(false)}
+                className="min-h-[38px] px-3.5 rounded-lg bg-[#1D2432] text-xs font-medium text-slate-200"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={adminBusyKey === 'overview'}
+                className="min-h-[38px] px-4 rounded-lg bg-[#F97316] hover:bg-[#EA580C] text-slate-950 text-xs font-semibold disabled:opacity-50"
+              >
+                {adminBusyKey === 'overview' ? 'Saving...' : 'Save Overview'}
+              </button>
+            </div>
+          </form>
+        ) : (
+          <>
+            <h1 className="text-2xl sm:text-3xl font-bold text-white leading-tight">{guide.title}</h1>
+            {guide.summary && (
+              <p className="text-sm sm:text-base text-slate-300 leading-relaxed">{guide.summary}</p>
+            )}
+          </>
         )}
 
         {/* Specs & Author Strip */}
@@ -425,11 +802,16 @@ export function GuideDetailView({
             className="flex items-center gap-3 text-left group cursor-pointer"
           >
             {guide.authorPhotoUrl ? (
-              <img
+              <MediaImage
                 src={guide.authorPhotoUrl}
                 alt={guide.authorName}
                 referrerPolicy="no-referrer"
                 className="w-10 h-10 rounded-full object-cover border border-white/15 print:hidden"
+                fallback={
+                  <div className="w-10 h-10 rounded-full bg-[#1E2533] border border-white/15 flex items-center justify-center text-sm font-semibold text-white print:hidden">
+                    {guide.authorName.slice(0, 2).toUpperCase()}
+                  </div>
+                }
               />
             ) : (
               <div className="w-10 h-10 rounded-full bg-[#1E2533] border border-white/15 flex items-center justify-center text-sm font-semibold text-white print:hidden">
@@ -475,11 +857,130 @@ export function GuideDetailView({
       </article>
 
       {/* Tools & Parts Grid */}
-      {(guide.tools.length > 0 || guide.parts.length > 0) && (
+      {(guide.tools.length > 0 || guide.parts.length > 0 || isAdmin) && (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-5 print:grid-cols-2">
           <section className="bg-[#131720] border border-white/10 rounded-2xl p-5 space-y-3">
-            <h2 className="text-base font-semibold text-white">Tools Needed</h2>
-            {guide.tools.length === 0 ? (
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-base font-semibold text-white">Tools Needed</h2>
+              {isAdmin && onSaveGuideSections && !editingTools && (
+                <div className="flex items-center gap-1.5 print:hidden">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDraftTools(guide.tools);
+                      setNewToolLine('');
+                      setEditingTools(true);
+                    }}
+                    className="inline-flex items-center gap-1 min-h-[32px] px-2.5 rounded-lg bg-[#0B0D10] hover:bg-white/5 border border-white/10 text-xs font-medium text-blue-300 whitespace-nowrap cursor-pointer"
+                  >
+                    <Edit3 className="w-3 h-3" />
+                    {guide.tools.length > 0 ? 'Replace' : 'Add Tools'}
+                  </button>
+                  {guide.tools.length > 0 && (
+                    confirmSectionDelete === 'tools' ? (
+                      <button
+                        type="button"
+                        disabled={adminBusyKey === 'tools-clear'}
+                        onClick={() => saveSectionsPatch('tools-clear', { tools: [] })}
+                        className="min-h-[32px] px-2.5 rounded-lg bg-red-600 hover:bg-red-500 text-xs font-semibold text-white whitespace-nowrap cursor-pointer"
+                      >
+                        Confirm
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setConfirmSectionDelete('tools')}
+                        className="inline-flex items-center gap-1 min-h-[32px] px-2.5 rounded-lg bg-red-500/10 hover:bg-red-500/20 border border-red-500/25 text-xs font-medium text-red-300 whitespace-nowrap cursor-pointer"
+                      >
+                        <Trash2 className="w-3 h-3" />
+                        Delete
+                      </button>
+                    )
+                  )}
+                </div>
+              )}
+            </div>
+
+            {editingTools ? (
+              <div className="space-y-2.5 print:hidden">
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    value={newToolLine}
+                    onChange={(e) => setNewToolLine(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        const val = newToolLine.trim();
+                        if (val && draftTools.length < 25) {
+                          setDraftTools((prev) => [...prev, val]);
+                          setNewToolLine('');
+                        }
+                      }
+                    }}
+                    placeholder="Add tool (e.g. 10mm Socket)..."
+                    className="flex-1 min-h-[38px] px-3 rounded-lg bg-[#0B0D10] border border-white/10 text-xs text-white"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const val = newToolLine.trim();
+                      if (val && draftTools.length < 25) {
+                        setDraftTools((prev) => [...prev, val]);
+                        setNewToolLine('');
+                      }
+                    }}
+                    className="min-h-[38px] px-3 rounded-lg bg-[#1D2432] text-xs font-medium text-white shrink-0"
+                  >
+                    Add
+                  </button>
+                </div>
+
+                {draftTools.map((tool, idx) => (
+                  <div key={`edit-tool-${idx}`} className="flex items-center gap-2">
+                    <input
+                      type="text"
+                      maxLength={120}
+                      value={tool}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setDraftTools((prev) => prev.map((t, i) => (i === idx ? val : t)));
+                      }}
+                      className="flex-1 min-h-[36px] px-2.5 rounded-lg bg-[#0B0D10] border border-white/10 text-xs text-white"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setDraftTools((prev) => prev.filter((_, i) => i !== idx))}
+                      aria-label="Remove tool"
+                      className="p-2 rounded-lg text-slate-400 hover:text-red-400"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                ))}
+
+                <div className="flex justify-end gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => setEditingTools(false)}
+                    className="min-h-[36px] px-3 rounded-lg bg-[#1D2432] text-xs text-slate-200"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    disabled={adminBusyKey === 'tools-save'}
+                    onClick={async () => {
+                      const ok = await saveSectionsPatch('tools-save', { tools: draftTools });
+                      if (ok) setEditingTools(false);
+                    }}
+                    className="min-h-[36px] px-3.5 rounded-lg bg-[#F97316] hover:bg-[#EA580C] text-slate-950 text-xs font-semibold"
+                  >
+                    {adminBusyKey === 'tools-save' ? 'Saving...' : 'Save Tools'}
+                  </button>
+                </div>
+              </div>
+            ) : guide.tools.length === 0 ? (
               <p className="text-xs text-slate-400">Basic hand tools only.</p>
             ) : (
               <ul className="space-y-2 text-sm text-slate-200">
@@ -494,8 +995,127 @@ export function GuideDetailView({
           </section>
 
           <section className="bg-[#131720] border border-white/10 rounded-2xl p-5 space-y-3">
-            <h2 className="text-base font-semibold text-white">Parts &amp; Part Numbers</h2>
-            {guide.parts.length === 0 ? (
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-base font-semibold text-white">Parts &amp; Part Numbers</h2>
+              {isAdmin && onSaveGuideSections && !editingParts && (
+                <div className="flex items-center gap-1.5 print:hidden">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDraftParts(guide.parts);
+                      setNewPartLine('');
+                      setEditingParts(true);
+                    }}
+                    className="inline-flex items-center gap-1 min-h-[32px] px-2.5 rounded-lg bg-[#0B0D10] hover:bg-white/5 border border-white/10 text-xs font-medium text-blue-300 whitespace-nowrap cursor-pointer"
+                  >
+                    <Edit3 className="w-3 h-3" />
+                    {guide.parts.length > 0 ? 'Replace' : 'Add Parts'}
+                  </button>
+                  {guide.parts.length > 0 && (
+                    confirmSectionDelete === 'parts' ? (
+                      <button
+                        type="button"
+                        disabled={adminBusyKey === 'parts-clear'}
+                        onClick={() => saveSectionsPatch('parts-clear', { parts: [] })}
+                        className="min-h-[32px] px-2.5 rounded-lg bg-red-600 hover:bg-red-500 text-xs font-semibold text-white whitespace-nowrap cursor-pointer"
+                      >
+                        Confirm
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setConfirmSectionDelete('parts')}
+                        className="inline-flex items-center gap-1 min-h-[32px] px-2.5 rounded-lg bg-red-500/10 hover:bg-red-500/20 border border-red-500/25 text-xs font-medium text-red-300 whitespace-nowrap cursor-pointer"
+                      >
+                        <Trash2 className="w-3 h-3" />
+                        Delete
+                      </button>
+                    )
+                  )}
+                </div>
+              )}
+            </div>
+
+            {editingParts ? (
+              <div className="space-y-2.5 print:hidden">
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    value={newPartLine}
+                    onChange={(e) => setNewPartLine(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        const val = newPartLine.trim();
+                        if (val && draftParts.length < 25) {
+                          setDraftParts((prev) => [...prev, val]);
+                          setNewPartLine('');
+                        }
+                      }
+                    }}
+                    placeholder="Add part (e.g. OEM #06H-145-710-D)..."
+                    className="flex-1 min-h-[38px] px-3 rounded-lg bg-[#0B0D10] border border-white/10 font-mono text-xs text-white"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const val = newPartLine.trim();
+                      if (val && draftParts.length < 25) {
+                        setDraftParts((prev) => [...prev, val]);
+                        setNewPartLine('');
+                      }
+                    }}
+                    className="min-h-[38px] px-3 rounded-lg bg-[#1D2432] text-xs font-medium text-white shrink-0"
+                  >
+                    Add
+                  </button>
+                </div>
+
+                {draftParts.map((part, idx) => (
+                  <div key={`edit-part-${idx}`} className="flex items-center gap-2">
+                    <input
+                      type="text"
+                      maxLength={140}
+                      value={part}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setDraftParts((prev) => prev.map((p, i) => (i === idx ? val : p)));
+                      }}
+                      className="flex-1 min-h-[36px] px-2.5 rounded-lg bg-[#0B0D10] border border-white/10 font-mono text-xs text-white"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setDraftParts((prev) => prev.filter((_, i) => i !== idx))}
+                      aria-label="Remove part"
+                      className="p-2 rounded-lg text-slate-400 hover:text-red-400"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                ))}
+
+                <div className="flex justify-end gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => setEditingParts(false)}
+                    className="min-h-[36px] px-3 rounded-lg bg-[#1D2432] text-xs text-slate-200"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    disabled={adminBusyKey === 'parts-save'}
+                    onClick={async () => {
+                      const ok = await saveSectionsPatch('parts-save', { parts: draftParts });
+                      if (ok) setEditingParts(false);
+                    }}
+                    className="min-h-[36px] px-3.5 rounded-lg bg-[#F97316] hover:bg-[#EA580C] text-slate-950 text-xs font-semibold"
+                  >
+                    {adminBusyKey === 'parts-save' ? 'Saving...' : 'Save Parts'}
+                  </button>
+                </div>
+              </div>
+            ) : guide.parts.length === 0 ? (
               <p className="text-xs text-slate-400">No replacement parts listed.</p>
             ) : (
               <ul className="space-y-2 text-sm text-slate-200">
@@ -548,157 +1168,777 @@ export function GuideDetailView({
       )}
 
       {/* Quick Video Clips */}
-      {guideVideos.length > 0 && (
+      {(guideVideos.length > 0 || isAdmin) && (
         <section className="bg-[#131720] border border-white/10 rounded-2xl p-5 sm:p-6 space-y-4 print:hidden">
-          <div className="flex items-center justify-between gap-2">
-            <h2 className="text-base font-semibold text-white inline-flex items-center gap-2">
-              <Film className="w-4 h-4 text-[#F97316]" />
-              Quick Video Clips ({guideVideos.length})
-            </h2>
-            <span className="text-xs text-slate-400">15–30s audio &amp; clip walkthroughs</span>
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            {guideVideos.map((clip, idx) => (
-              <figure
-                key={`${clip.url}-${idx}`}
-                className="bg-[#0B0D10] border border-white/10 rounded-xl overflow-hidden"
-              >
-                <div className="aspect-video bg-black">
-                  <video
-                    src={clip.url}
-                    controls
-                    playsInline
-                    preload="metadata"
-                    className="w-full h-full object-contain"
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-base font-semibold text-white inline-flex items-center gap-2">
+                <Film className="w-4 h-4 text-[#F97316]" />
+                Quick Video Clips ({guideVideos.length})
+              </h2>
+              <p className="text-xs text-slate-400 mt-0.5">
+                15–30s audio &amp; clip walkthroughs
+              </p>
+            </div>
+
+            {isAdmin && onSaveGuideSections && (
+              <div className="flex flex-wrap items-center gap-2">
+                <label className="inline-flex items-center gap-1.5 min-h-[36px] px-3 rounded-lg bg-[#1D2432] hover:bg-[#273145] border border-white/10 text-xs font-semibold text-white cursor-pointer">
+                  <Upload className="w-3.5 h-3.5 text-[#F97316]" />
+                  {adminBusyKey === 'videos-add' ? 'Uploading...' : 'Add Clip'}
+                  <input
+                    type="file"
+                    accept="video/mp4,video/webm,video/quicktime"
+                    disabled={Boolean(adminBusyKey) || guideVideos.length >= VALIDATION_LIMITS.videosMax}
+                    onChange={handleAdminAddVideo}
+                    className="hidden"
                   />
-                </div>
-                {(clip.caption || clip.durationSec) && (
-                  <figcaption className="p-3 text-xs sm:text-sm text-slate-300 leading-relaxed border-t border-white/10 space-y-1">
-                    {clip.durationSec ? (
-                      <div className="text-[11px] font-mono text-[#F97316]">
-                        {clip.durationSec}s clip
-                      </div>
-                    ) : null}
-                    {clip.caption && <div>{clip.caption}</div>}
-                  </figcaption>
+                </label>
+
+                {guideVideos.length > 0 && (
+                  confirmSectionDelete === 'videos' ? (
+                    <button
+                      type="button"
+                      disabled={adminBusyKey === 'videos-clear'}
+                      onClick={() => saveSectionsPatch('videos-clear', { videos: [] })}
+                      className="min-h-[36px] px-3 rounded-lg bg-red-600 hover:bg-red-500 text-xs font-semibold text-white cursor-pointer"
+                    >
+                      Confirm Delete All
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setConfirmSectionDelete('videos')}
+                      className="inline-flex items-center gap-1.5 min-h-[36px] px-3 rounded-lg bg-red-500/10 hover:bg-red-500/20 border border-red-500/25 text-xs font-medium text-red-300 cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      Delete Clips Section
+                    </button>
+                  )
                 )}
-              </figure>
-            ))}
+              </div>
+            )}
           </div>
+
+          {guideVideos.length === 0 ? (
+            <p className="text-xs text-slate-400">
+              No video clips attached to this fix yet. Use Add Clip to upload one.
+            </p>
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              {guideVideos.map((clip, idx) => (
+                <figure
+                  key={`${clip.url}-${idx}`}
+                  className="bg-[#0B0D10] border border-white/10 rounded-xl overflow-hidden flex flex-col"
+                >
+                  <div className="aspect-video bg-black">
+                    <video
+                      src={clip.url}
+                      controls
+                      playsInline
+                      preload="metadata"
+                      className="w-full h-full object-contain"
+                    />
+                  </div>
+                  {(clip.caption || clip.durationSec || editingVideoIdx === idx) && (
+                    <figcaption className="p-3 text-xs sm:text-sm text-slate-300 leading-relaxed border-t border-white/10 space-y-2">
+                      {clip.durationSec ? (
+                        <div className="text-[11px] font-mono text-[#F97316]">
+                          {clip.durationSec}s clip
+                        </div>
+                      ) : null}
+                      {editingVideoIdx === idx ? (
+                        <div className="flex gap-2">
+                          <input
+                            type="text"
+                            maxLength={200}
+                            value={draftVideoCaption}
+                            onChange={(e) => setDraftVideoCaption(e.target.value)}
+                            placeholder="Video clip caption..."
+                            className="flex-1 min-h-[34px] px-2.5 rounded-lg bg-[#131720] border border-white/10 text-xs text-white"
+                          />
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              const nextVideos = guideVideos.map((v, i) =>
+                                i === idx ? { ...v, caption: draftVideoCaption } : v,
+                              );
+                              const ok = await saveSectionsPatch(`video-cap-${idx}`, {
+                                videos: nextVideos,
+                              });
+                              if (ok) setEditingVideoIdx(null);
+                            }}
+                            className="min-h-[34px] px-3 rounded-lg bg-[#F97316] text-slate-950 text-xs font-semibold"
+                          >
+                            Save
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setEditingVideoIdx(null)}
+                            className="min-h-[34px] px-2.5 rounded-lg bg-[#1D2432] text-xs text-slate-300"
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      ) : (
+                        clip.caption && <div>{clip.caption}</div>
+                      )}
+                    </figcaption>
+                  )}
+
+                  {isAdmin && onSaveGuideSections && (
+                    <div className="px-3 py-2.5 border-t border-white/10 bg-[#11151E] flex flex-wrap items-center justify-between gap-2">
+                      <label className="inline-flex items-center gap-1.5 min-h-[32px] px-2.5 rounded-lg bg-[#1D2432] hover:bg-[#273145] text-xs font-medium text-blue-300 cursor-pointer">
+                        <RefreshCw className="w-3 h-3" />
+                        {adminBusyKey === `video-replace-${idx}` ? 'Replacing...' : 'Replace Clip'}
+                        <input
+                          type="file"
+                          accept="video/mp4,video/webm,video/quicktime"
+                          disabled={Boolean(adminBusyKey)}
+                          onChange={(e) => handleAdminReplaceVideo(idx, e)}
+                          className="hidden"
+                        />
+                      </label>
+
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setDraftVideoCaption(clip.caption);
+                            setEditingVideoIdx(idx);
+                          }}
+                          className="min-h-[32px] px-2.5 rounded-lg bg-[#0B0D10] border border-white/10 text-xs text-slate-300 hover:text-white cursor-pointer"
+                        >
+                          Caption
+                        </button>
+                        <button
+                          type="button"
+                          disabled={Boolean(adminBusyKey)}
+                          onClick={() =>
+                            saveSectionsPatch(`video-del-${idx}`, {
+                              videos: guideVideos.filter((_, i) => i !== idx),
+                            })
+                          }
+                          className="inline-flex items-center gap-1 min-h-[32px] px-2.5 rounded-lg bg-red-500/10 hover:bg-red-500/20 border border-red-500/25 text-xs font-medium text-red-300 cursor-pointer"
+                        >
+                          <Trash2 className="w-3 h-3" />
+                          Delete
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </figure>
+              ))}
+            </div>
+          )}
         </section>
       )}
 
       {/* Repair Photos with Captions */}
-      {guide.photos.length > 0 && (
+      {(guide.photos.length > 0 || isAdmin) && (
         <section className="bg-[#131720] border border-white/10 rounded-2xl p-5 sm:p-6 space-y-4">
-          <div className="flex items-center justify-between">
-            <h2 className="text-base font-semibold text-white">
-              Reference Photos ({guide.photos.length})
-            </h2>
-            <span className="text-xs text-slate-400 print:hidden">Tap any photo to zoom</span>
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 print:grid-cols-2">
-            {guide.photos.map((photo, idx) => (
-              <figure
-                key={`${photo.url}-${idx}`}
-                className="bg-[#0B0D10] border border-white/10 rounded-xl overflow-hidden break-inside-avoid"
-              >
-                <button
-                  type="button"
-                  onClick={() => setLightboxUrl(photo)}
-                  className="w-full aspect-[4/3] block overflow-hidden cursor-zoom-in"
-                >
-                  <img
-                    src={photo.url}
-                    alt={photo.caption || `Step photo ${idx + 1}`}
-                    referrerPolicy="no-referrer"
-                    className="w-full h-full object-cover hover:scale-[1.02] transition-transform duration-200"
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-base font-semibold text-white">
+                Reference Photos ({guide.photos.length})
+              </h2>
+              <span className="text-xs text-slate-400 print:hidden">Tap any photo to zoom</span>
+            </div>
+
+            {isAdmin && onSaveGuideSections && (
+              <div className="flex flex-wrap items-center gap-2 print:hidden">
+                <label className="inline-flex items-center gap-1.5 min-h-[36px] px-3 rounded-lg bg-blue-600 hover:bg-blue-500 text-xs font-semibold text-white cursor-pointer">
+                  <Camera className="w-3.5 h-3.5" />
+                  {adminBusyKey === 'photos-add' ? 'Uploading...' : 'Add Photo'}
+                  <input
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp"
+                    multiple
+                    disabled={Boolean(adminBusyKey) || guide.photos.length >= VALIDATION_LIMITS.photosMax}
+                    onChange={handleAdminAddPhotos}
+                    className="hidden"
                   />
-                </button>
-                {photo.caption && (
-                  <figcaption className="p-3 text-xs sm:text-sm text-slate-300 leading-relaxed border-t border-white/10">
-                    {photo.caption}
-                  </figcaption>
+                </label>
+
+                {guide.photos.length > 0 && (
+                  confirmSectionDelete === 'photos' ? (
+                    <button
+                      type="button"
+                      disabled={adminBusyKey === 'photos-clear'}
+                      onClick={() => saveSectionsPatch('photos-clear', { photos: [] })}
+                      className="min-h-[36px] px-3 rounded-lg bg-red-600 hover:bg-red-500 text-xs font-semibold text-white cursor-pointer"
+                    >
+                      Confirm Delete All
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setConfirmSectionDelete('photos')}
+                      className="inline-flex items-center gap-1.5 min-h-[36px] px-3 rounded-lg bg-red-500/10 hover:bg-red-500/20 border border-red-500/25 text-xs font-medium text-red-300 cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      Delete Photos Section
+                    </button>
+                  )
                 )}
-              </figure>
-            ))}
+              </div>
+            )}
           </div>
+
+          {guide.photos.length === 0 ? (
+            <p className="text-xs text-slate-400">
+              No photos attached to this fix. Use Add Photo to upload reference images.
+            </p>
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 print:grid-cols-2">
+              {guide.photos.map((photo, idx) => (
+                <figure
+                  key={`${photo.url}-${idx}`}
+                  className="bg-[#0B0D10] border border-white/10 rounded-xl overflow-hidden break-inside-avoid flex flex-col"
+                >
+                  <button
+                    type="button"
+                    onClick={() => setLightboxUrl(photo)}
+                    className="w-full aspect-[4/3] block overflow-hidden cursor-zoom-in"
+                  >
+                    <MediaImage
+                      src={photo.url}
+                      alt={photo.caption || `Step photo ${idx + 1}`}
+                      referrerPolicy="no-referrer"
+                      className="w-full h-full object-cover hover:scale-[1.02] transition-transform duration-200"
+                    />
+                  </button>
+                  {(photo.caption || editingPhotoIdx === idx) && (
+                    <figcaption className="p-3 text-xs sm:text-sm text-slate-300 leading-relaxed border-t border-white/10">
+                      {editingPhotoIdx === idx ? (
+                        <div className="flex gap-2">
+                          <input
+                            type="text"
+                            maxLength={200}
+                            value={draftPhotoCaption}
+                            onChange={(e) => setDraftPhotoCaption(e.target.value)}
+                            placeholder="Photo caption..."
+                            className="flex-1 min-h-[34px] px-2.5 rounded-lg bg-[#131720] border border-white/10 text-xs text-white"
+                          />
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              const nextPhotos = guide.photos.map((p, i) =>
+                                i === idx ? { ...p, caption: draftPhotoCaption } : p,
+                              );
+                              const ok = await saveSectionsPatch(`photo-cap-${idx}`, {
+                                photos: nextPhotos,
+                              });
+                              if (ok) setEditingPhotoIdx(null);
+                            }}
+                            className="min-h-[34px] px-3 rounded-lg bg-[#F97316] text-slate-950 text-xs font-semibold"
+                          >
+                            Save
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setEditingPhotoIdx(null)}
+                            className="min-h-[34px] px-2.5 rounded-lg bg-[#1D2432] text-xs text-slate-300"
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      ) : (
+                        photo.caption
+                      )}
+                    </figcaption>
+                  )}
+
+                  {isAdmin && onSaveGuideSections && (
+                    <div className="px-3 py-2.5 border-t border-white/10 bg-[#11151E] flex flex-wrap items-center justify-between gap-2 print:hidden">
+                      <label className="inline-flex items-center gap-1.5 min-h-[32px] px-2.5 rounded-lg bg-[#1D2432] hover:bg-[#273145] text-xs font-medium text-blue-300 cursor-pointer">
+                        <RefreshCw className="w-3 h-3" />
+                        {adminBusyKey === `photo-replace-${idx}`
+                          ? 'Replacing...'
+                          : 'Replace Photo'}
+                        <input
+                          type="file"
+                          accept="image/jpeg,image/png,image/webp"
+                          disabled={Boolean(adminBusyKey)}
+                          onChange={(e) => handleAdminReplacePhoto(idx, e)}
+                          className="hidden"
+                        />
+                      </label>
+
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setDraftPhotoCaption(photo.caption);
+                            setEditingPhotoIdx(idx);
+                          }}
+                          className="min-h-[32px] px-2.5 rounded-lg bg-[#0B0D10] border border-white/10 text-xs text-slate-300 hover:text-white cursor-pointer"
+                        >
+                          Caption
+                        </button>
+                        <button
+                          type="button"
+                          disabled={Boolean(adminBusyKey)}
+                          onClick={() =>
+                            saveSectionsPatch(`photo-del-${idx}`, {
+                              photos: guide.photos.filter((_, i) => i !== idx),
+                            })
+                          }
+                          className="inline-flex items-center gap-1 min-h-[32px] px-2.5 rounded-lg bg-red-500/10 hover:bg-red-500/20 border border-red-500/25 text-xs font-medium text-red-300 cursor-pointer"
+                        >
+                          <Trash2 className="w-3 h-3" />
+                          Delete
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </figure>
+              ))}
+            </div>
+          )}
         </section>
       )}
 
       {/* Step-by-Step Garage Checklist */}
       <section className="bg-[#131720] border border-white/10 rounded-2xl p-5 sm:p-6 space-y-4">
-        <div className="flex items-center justify-between gap-4">
+        <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
             <h2 className="text-lg font-semibold text-white">Step-by-Step Instructions</h2>
             <p className="text-xs text-slate-400 mt-0.5 print:hidden">
               Tap a step number to check it off as you work in the engine bay.
             </p>
           </div>
-          <span className="text-xs font-mono text-slate-300 tabular-nums print:hidden">
-            {completedCount}/{guide.steps.length} done
-          </span>
+
+          <div className="flex flex-wrap items-center gap-2 print:hidden">
+            {isAdmin && onSaveGuideSections && !editingAllSteps && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDraftNewStep({
+                      stepNumber: guide.steps.length + 1,
+                      title: '',
+                      instruction: '',
+                      torqueSpec: '',
+                    });
+                    setAddingStep(true);
+                  }}
+                  className="inline-flex items-center gap-1 min-h-[36px] px-3 rounded-lg bg-[#1D2432] hover:bg-[#273145] text-xs font-medium text-white cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5 text-[#F97316]" />
+                  Add Step
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDraftAllSteps(guide.steps.map((s) => ({ ...s })));
+                    setEditingStepIdx(null);
+                    setAddingStep(false);
+                    setEditingAllSteps(true);
+                  }}
+                  className="inline-flex items-center gap-1.5 min-h-[36px] px-3 rounded-lg bg-[#0B0D10] hover:bg-white/5 border border-white/10 text-xs font-medium text-blue-300 cursor-pointer"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" />
+                  Replace All Steps
+                </button>
+              </>
+            )}
+
+            <span className="text-xs font-mono text-slate-300 tabular-nums">
+              {completedCount}/{guide.steps.length} done
+            </span>
+          </div>
         </div>
 
-        <ol className="space-y-3">
-          {guide.steps.map((step) => {
-            const done = Boolean(checkedSteps[step.stepNumber]);
-            return (
-              <li
-                key={step.stepNumber}
-                className={`p-4 sm:p-5 rounded-xl border transition-colors break-inside-avoid ${
-                  done
-                    ? 'bg-emerald-500/[0.06] border-emerald-500/30'
-                    : 'bg-[#0B0D10] border-white/10'
-                }`}
-              >
-                <div className="flex items-start gap-3.5">
-                  <button
-                    type="button"
-                    onClick={() => toggleStep(step.stepNumber)}
-                    aria-label={`Mark step ${step.stepNumber} as ${done ? 'incomplete' : 'complete'}`}
-                    className={`min-h-[44px] min-w-[44px] rounded-xl flex items-center justify-center font-mono text-sm font-bold shrink-0 transition-colors cursor-pointer ${
-                      done
-                        ? 'bg-emerald-500 text-slate-950'
-                        : 'bg-[#1A202D] text-[#F97316] border border-white/10 hover:bg-[#232B3C]'
-                    }`}
-                  >
-                    {done ? (
-                      <>
-                        <Check className="w-5 h-5 print:hidden" />
-                        <span className="hidden print:inline">{step.stepNumber}</span>
-                      </>
-                    ) : (
-                      step.stepNumber
-                    )}
-                  </button>
+        {editingAllSteps ? (
+          <div className="space-y-3 p-4 rounded-xl bg-[#0B0D10] border border-blue-500/30 print:hidden">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs font-semibold text-white">
+                Edit or Replace Step-by-Step Instructions
+              </span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setDraftAllSteps([
+                      { stepNumber: 1, title: '', instruction: '', torqueSpec: '' },
+                    ])
+                  }
+                  className="min-h-[34px] px-2.5 rounded-lg bg-red-500/10 hover:bg-red-500/20 border border-red-500/25 text-xs font-medium text-red-300 cursor-pointer"
+                >
+                  Clear &amp; Rewrite
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setDraftAllSteps((prev) => [
+                      ...prev,
+                      {
+                        stepNumber: prev.length + 1,
+                        title: '',
+                        instruction: '',
+                        torqueSpec: '',
+                      },
+                    ])
+                  }
+                  className="inline-flex items-center gap-1 min-h-[34px] px-2.5 rounded-lg bg-[#1D2432] text-xs font-medium text-white cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5 text-[#F97316]" />
+                  Add Step
+                </button>
+              </div>
+            </div>
 
-                  <div className="space-y-2 min-w-0 pt-0.5 flex-1">
-                    <h3
-                      className={`text-base font-semibold ${
-                        done ? 'text-emerald-200 line-through print:no-underline' : 'text-white'
-                      }`}
+            {draftAllSteps.map((st, idx) => (
+              <div
+                key={`bulk-step-${idx}`}
+                className="p-3 rounded-xl bg-[#131720] border border-white/10 space-y-2"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-mono font-semibold text-[#F97316]">
+                    Step {idx + 1}
+                  </span>
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      disabled={idx === 0}
+                      onClick={() => {
+                        const copy = [...draftAllSteps];
+                        const [item] = copy.splice(idx, 1);
+                        copy.splice(idx - 1, 0, item);
+                        setDraftAllSteps(copy.map((s, i) => ({ ...s, stepNumber: i + 1 })));
+                      }}
+                      aria-label="Move step up"
+                      className="p-1.5 rounded-lg text-slate-400 hover:text-white disabled:opacity-30"
                     >
-                      {step.title}
-                    </h3>
-                    <p className="text-sm sm:text-base text-slate-200 leading-relaxed">
-                      {step.instruction}
-                    </p>
-                    {step.torqueSpec && step.torqueSpec.trim() && (
-                      <div className="print-torque inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-[#F97316]/10 border border-[#F97316]/30 text-xs text-amber-200">
-                        <Gauge className="w-3.5 h-3.5 text-[#F97316] shrink-0" />
-                        <span>Torque Spec:</span>
-                        <span className="font-mono font-semibold text-white">
-                          {step.torqueSpec}
-                        </span>
-                      </div>
+                      <ArrowUp className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      disabled={idx === draftAllSteps.length - 1}
+                      onClick={() => {
+                        const copy = [...draftAllSteps];
+                        const [item] = copy.splice(idx, 1);
+                        copy.splice(idx + 1, 0, item);
+                        setDraftAllSteps(copy.map((s, i) => ({ ...s, stepNumber: i + 1 })));
+                      }}
+                      aria-label="Move step down"
+                      className="p-1.5 rounded-lg text-slate-400 hover:text-white disabled:opacity-30"
+                    >
+                      <ArrowDown className="w-3.5 h-3.5" />
+                    </button>
+                    {draftAllSteps.length > 1 && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setDraftAllSteps((prev) =>
+                            prev
+                              .filter((_, i) => i !== idx)
+                              .map((s, i) => ({ ...s, stepNumber: i + 1 })),
+                          )
+                        }
+                        aria-label="Remove step"
+                        className="p-1.5 rounded-lg text-slate-400 hover:text-red-400"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
                     )}
                   </div>
                 </div>
+
+                <input
+                  type="text"
+                  maxLength={120}
+                  value={st.title}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setDraftAllSteps((prev) =>
+                      prev.map((s, i) => (i === idx ? { ...s, title: val } : s)),
+                    );
+                  }}
+                  placeholder="Step title..."
+                  className="w-full min-h-[38px] px-3 rounded-lg bg-[#0B0D10] border border-white/10 text-xs text-white"
+                />
+                <textarea
+                  rows={2}
+                  maxLength={1500}
+                  value={st.instruction}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setDraftAllSteps((prev) =>
+                      prev.map((s, i) => (i === idx ? { ...s, instruction: val } : s)),
+                    );
+                  }}
+                  placeholder="Step instruction..."
+                  className="w-full p-2.5 rounded-lg bg-[#0B0D10] border border-white/10 text-xs sm:text-sm text-white"
+                />
+                <input
+                  type="text"
+                  maxLength={80}
+                  value={st.torqueSpec || ''}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setDraftAllSteps((prev) =>
+                      prev.map((s, i) => (i === idx ? { ...s, torqueSpec: val } : s)),
+                    );
+                  }}
+                  placeholder="Torque spec (optional)"
+                  className="w-full min-h-[36px] px-3 rounded-lg bg-[#0B0D10] border border-white/10 font-mono text-xs text-amber-200"
+                />
+              </div>
+            ))}
+
+            <div className="flex justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setEditingAllSteps(false)}
+                className="min-h-[38px] px-3.5 rounded-lg bg-[#1D2432] text-xs font-medium text-slate-200"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={adminBusyKey === 'steps-all'}
+                onClick={async () => {
+                  const ok = await saveSectionsPatch('steps-all', { steps: draftAllSteps });
+                  if (ok) setEditingAllSteps(false);
+                }}
+                className="min-h-[38px] px-4 rounded-lg bg-[#F97316] hover:bg-[#EA580C] text-slate-950 text-xs font-semibold"
+              >
+                {adminBusyKey === 'steps-all' ? 'Saving...' : 'Save All Steps'}
+              </button>
+            </div>
+          </div>
+        ) : (
+          <ol className="space-y-3">
+            {guide.steps.map((step, idx) => {
+              const done = Boolean(checkedSteps[step.stepNumber]);
+              const isEditingThisStep = editingStepIdx === idx;
+              return (
+                <li
+                  key={step.stepNumber}
+                  className={`p-4 sm:p-5 rounded-xl border transition-colors break-inside-avoid ${
+                    done
+                      ? 'bg-emerald-500/[0.06] border-emerald-500/30'
+                      : 'bg-[#0B0D10] border-white/10'
+                  }`}
+                >
+                  {isEditingThisStep ? (
+                    <div className="space-y-2.5 print:hidden">
+                      <div className="text-xs font-mono font-semibold text-[#F97316]">
+                        Replace / Edit Step {step.stepNumber}
+                      </div>
+                      <input
+                        type="text"
+                        maxLength={120}
+                        value={draftSingleStep.title}
+                        onChange={(e) =>
+                          setDraftSingleStep((prev) => ({ ...prev, title: e.target.value }))
+                        }
+                        placeholder="Step title..."
+                        className="w-full min-h-[40px] px-3 rounded-lg bg-[#131720] border border-white/10 text-xs sm:text-sm text-white"
+                      />
+                      <textarea
+                        rows={3}
+                        maxLength={1500}
+                        value={draftSingleStep.instruction}
+                        onChange={(e) =>
+                          setDraftSingleStep((prev) => ({
+                            ...prev,
+                            instruction: e.target.value,
+                          }))
+                        }
+                        placeholder="Step instruction..."
+                        className="w-full p-3 rounded-lg bg-[#131720] border border-white/10 text-xs sm:text-sm text-white"
+                      />
+                      <input
+                        type="text"
+                        maxLength={80}
+                        value={draftSingleStep.torqueSpec || ''}
+                        onChange={(e) =>
+                          setDraftSingleStep((prev) => ({
+                            ...prev,
+                            torqueSpec: e.target.value,
+                          }))
+                        }
+                        placeholder="Torque spec (optional)"
+                        className="w-full min-h-[38px] px-3 rounded-lg bg-[#131720] border border-white/10 font-mono text-xs text-amber-200"
+                      />
+                      <div className="flex justify-end gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setEditingStepIdx(null)}
+                          className="min-h-[36px] px-3 rounded-lg bg-[#1D2432] text-xs text-slate-200"
+                        >
+                          Cancel
+                        </button>
+                        <button
+                          type="button"
+                          disabled={adminBusyKey === `step-save-${idx}`}
+                          onClick={async () => {
+                            const nextSteps = guide.steps.map((s, i) =>
+                              i === idx ? draftSingleStep : s,
+                            );
+                            const ok = await saveSectionsPatch(`step-save-${idx}`, {
+                              steps: nextSteps,
+                            });
+                            if (ok) setEditingStepIdx(null);
+                          }}
+                          className="min-h-[36px] px-4 rounded-lg bg-[#F97316] hover:bg-[#EA580C] text-slate-950 text-xs font-semibold"
+                        >
+                          {adminBusyKey === `step-save-${idx}` ? 'Saving...' : 'Save Step'}
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="flex items-start gap-3.5">
+                      <button
+                        type="button"
+                        onClick={() => toggleStep(step.stepNumber)}
+                        aria-label={`Mark step ${step.stepNumber} as ${done ? 'incomplete' : 'complete'}`}
+                        className={`min-h-[44px] min-w-[44px] rounded-xl flex items-center justify-center font-mono text-sm font-bold shrink-0 transition-colors cursor-pointer ${
+                          done
+                            ? 'bg-emerald-500 text-slate-950'
+                            : 'bg-[#1A202D] text-[#F97316] border border-white/10 hover:bg-[#232B3C]'
+                        }`}
+                      >
+                        {done ? (
+                          <>
+                            <Check className="w-5 h-5 print:hidden" />
+                            <span className="hidden print:inline">{step.stepNumber}</span>
+                          </>
+                        ) : (
+                          step.stepNumber
+                        )}
+                      </button>
+
+                      <div className="space-y-2 min-w-0 pt-0.5 flex-1">
+                        <div className="flex flex-wrap items-start justify-between gap-2">
+                          <h3
+                            className={`text-base font-semibold ${
+                              done ? 'text-emerald-200 line-through print:no-underline' : 'text-white'
+                            }`}
+                          >
+                            {step.title}
+                          </h3>
+
+                          {isAdmin && onSaveGuideSections && (
+                            <div className="flex items-center gap-1.5 print:hidden shrink-0">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setDraftSingleStep({ ...step });
+                                  setEditingStepIdx(idx);
+                                }}
+                                className="inline-flex items-center gap-1 min-h-[30px] px-2 rounded-lg bg-[#131720] hover:bg-white/5 border border-white/10 text-xs text-blue-300 cursor-pointer"
+                              >
+                                <Edit3 className="w-3 h-3" />
+                                Replace
+                              </button>
+                              {guide.steps.length > 1 && (
+                                <button
+                                  type="button"
+                                  disabled={Boolean(adminBusyKey)}
+                                  onClick={() =>
+                                    saveSectionsPatch(`step-del-${idx}`, {
+                                      steps: guide.steps
+                                        .filter((_, i) => i !== idx)
+                                        .map((s, newIdx) => ({
+                                          ...s,
+                                          stepNumber: newIdx + 1,
+                                        })),
+                                    })
+                                  }
+                                  className="inline-flex items-center gap-1 min-h-[30px] px-2 rounded-lg bg-red-500/10 hover:bg-red-500/20 border border-red-500/25 text-xs text-red-300 cursor-pointer"
+                                >
+                                  <Trash2 className="w-3 h-3" />
+                                  Delete
+                                </button>
+                              )}
+                            </div>
+                          )}
+                        </div>
+
+                        <p className="text-sm sm:text-base text-slate-200 leading-relaxed">
+                          {step.instruction}
+                        </p>
+                        {step.torqueSpec && step.torqueSpec.trim() && (
+                          <div className="print-torque inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-[#F97316]/10 border border-[#F97316]/30 text-xs text-amber-200">
+                            <Gauge className="w-3.5 h-3.5 text-[#F97316] shrink-0" />
+                            <span>Torque Spec:</span>
+                            <span className="font-mono font-semibold text-white">
+                              {step.torqueSpec}
+                            </span>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  )}
+                </li>
+              );
+            })}
+
+            {addingStep && (
+              <li className="p-4 sm:p-5 rounded-xl bg-[#0B0D10] border border-blue-500/30 space-y-2.5 print:hidden">
+                <div className="text-xs font-mono font-semibold text-[#F97316]">
+                  New Step {guide.steps.length + 1}
+                </div>
+                <input
+                  type="text"
+                  maxLength={120}
+                  value={draftNewStep.title}
+                  onChange={(e) =>
+                    setDraftNewStep((prev) => ({ ...prev, title: e.target.value }))
+                  }
+                  placeholder="Step title..."
+                  className="w-full min-h-[40px] px-3 rounded-lg bg-[#131720] border border-white/10 text-xs sm:text-sm text-white"
+                />
+                <textarea
+                  rows={3}
+                  maxLength={1500}
+                  value={draftNewStep.instruction}
+                  onChange={(e) =>
+                    setDraftNewStep((prev) => ({ ...prev, instruction: e.target.value }))
+                  }
+                  placeholder="Step instruction..."
+                  className="w-full p-3 rounded-lg bg-[#131720] border border-white/10 text-xs sm:text-sm text-white"
+                />
+                <input
+                  type="text"
+                  maxLength={80}
+                  value={draftNewStep.torqueSpec || ''}
+                  onChange={(e) =>
+                    setDraftNewStep((prev) => ({ ...prev, torqueSpec: e.target.value }))
+                  }
+                  placeholder="Torque spec (optional)"
+                  className="w-full min-h-[38px] px-3 rounded-lg bg-[#131720] border border-white/10 font-mono text-xs text-amber-200"
+                />
+                <div className="flex justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setAddingStep(false)}
+                    className="min-h-[36px] px-3 rounded-lg bg-[#1D2432] text-xs text-slate-200"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    disabled={adminBusyKey === 'step-add' || !draftNewStep.instruction.trim()}
+                    onClick={async () => {
+                      const ok = await saveSectionsPatch('step-add', {
+                        steps: [...guide.steps, draftNewStep],
+                      });
+                      if (ok) setAddingStep(false);
+                    }}
+                    className="min-h-[36px] px-4 rounded-lg bg-[#F97316] hover:bg-[#EA580C] text-slate-950 text-xs font-semibold disabled:opacity-50"
+                  >
+                    {adminBusyKey === 'step-add' ? 'Adding...' : 'Save New Step'}
+                  </button>
+                </div>
               </li>
-            );
-          })}
-        </ol>
+            )}
+          </ol>
+        )}
       </section>
 
       {/* Rating & Helpful Vote Section */}
@@ -1098,7 +2338,7 @@ export function GuideDetailView({
                 <X className="w-5 h-5" />
               </button>
             </div>
-            <img
+            <MediaImage
               src={lightboxUrl.url}
               alt={lightboxUrl.caption}
               referrerPolicy="no-referrer"

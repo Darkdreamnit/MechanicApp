@@ -9,7 +9,7 @@ import { GuideListView } from './components/GuideListView';
 import { type ActiveTab, Header } from './components/Header';
 import { MobileNav } from './components/MobileNav';
 import { ModeratorDashboardView } from './components/ModeratorDashboardView';
-import { MyGarageView } from './components/MyGarageView';
+import { MyGarageView, type GarageAddSubmitInput } from './components/MyGarageView';
 import { NeedsHelpView } from './components/NeedsHelpView';
 import { ObdCodeLookupView } from './components/ObdCodeLookupView';
 import { OnboardingTourModal } from './components/OnboardingTourModal';
@@ -23,14 +23,23 @@ import {
   createRepairGuide,
   createVehicle,
   deleteRepairGuide,
+  DuplicateVehicleError,
+  ensureVehicleHasCatalogProblem,
   fetchCatalogData,
   fetchHelpQuestions,
   fetchMyGarageCars,
   fetchSiteSettings,
   fetchWalletSavingsSummary,
+  findExistingVehicleInFirestore,
+  linkGarageCarToCatalogVehicle,
   removeCarFromMyGarage,
   updateOwnRepairGuide,
 } from './services/firestoreService';
+import {
+  findMatchingCatalogVehicles,
+  formatVehicleTitle,
+  resolveCatalogVehicleForGarageCar,
+} from './utils/vehicleMatching';
 import type {
   EstimatedTime,
   GarageCar,
@@ -207,8 +216,15 @@ function TorqueBayShell() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
-  async function handleSaveToGarage(vehicle: Vehicle) {
-    if (!firebaseUser) {
+  async function handleSaveToGarage(
+    vehicle: Vehicle,
+    options?: {
+      nickname?: string;
+      mileage?: number;
+      openPostFixAfter?: boolean;
+    },
+  ) {
+    if (!firebaseUser || !profile) {
       setAuthModalOpen(true);
       return;
     }
@@ -217,17 +233,57 @@ function TorqueBayShell() {
       notify('Verify your email to save vehicles to My Garage.');
       return;
     }
+    if (profile.isSuspended) {
+      notify('Your account is currently suspended.');
+      return;
+    }
+
+    const existingGarage = garageCars.find(
+      (gc) =>
+        gc.vehicleId === vehicle.id ||
+        resolveCatalogVehicleForGarageCar(gc, [vehicle])?.id === vehicle.id,
+    );
+    if (existingGarage) {
+      notify(`${formatVehicleTitle(vehicle)} is already in My Garage.`);
+      if (options?.openPostFixAfter) {
+        const existingProb = problems.find((p) => p.vehicleId === vehicle.id);
+        handleOpenPostFix(vehicle, existingProb);
+      }
+      return;
+    }
+
     const added = await addCarToMyGarage(firebaseUser.uid, {
       vehicleId: vehicle.id,
       year: vehicle.year,
       make: vehicle.make,
       model: vehicle.model,
       engine: vehicle.engine,
-      nickname: '',
-      mileage: 60000,
+      nickname: options?.nickname || '',
+      mileage: options?.mileage ?? 60000,
     });
     setGarageCars((prev) => [added, ...prev]);
+
+    // Ensure the saved vehicle has at least one linked catalog problem so user can post a fix right away
+    let linkedProblem = problems.find((p) => p.vehicleId === vehicle.id);
+    if (!linkedProblem) {
+      const ensured = await ensureVehicleHasCatalogProblem(vehicle, profile);
+      linkedProblem = ensured.problem;
+      if (ensured.wasCreated) {
+        setProblems((prev) =>
+          prev.some((p) => p.id === ensured.problem.id) ? prev : [ensured.problem, ...prev],
+        );
+        setVehicles((prev) =>
+          prev.map((v) =>
+            v.id === vehicle.id ? { ...v, problemCount: v.problemCount + 1 } : v,
+          ),
+        );
+      }
+    }
+
     notify(`Saved ${vehicle.year} ${vehicle.make} ${vehicle.model} to My Garage.`);
+    if (options?.openPostFixAfter) {
+      handleOpenPostFix(vehicle, linkedProblem);
+    }
   }
 
   async function handleAddProblem(
@@ -240,13 +296,16 @@ function TorqueBayShell() {
       dtcCodes: string[];
       severity: ProblemSeverity;
     },
-  ) {
+  ): Promise<Problem> {
     if (!firebaseUser || !profile) {
       setAuthModalOpen(true);
-      return;
+      throw new Error('Sign in required.');
     }
     if (!firebaseUser.emailVerified) {
       throw new Error('Verify your email address before adding a problem.');
+    }
+    if (profile.isSuspended) {
+      throw new Error('Your account is currently suspended.');
     }
     const created = await createProblem(vehicle, input, profile);
     setProblems((prev) => [created, ...prev]);
@@ -255,7 +314,8 @@ function TorqueBayShell() {
         v.id === vehicle.id ? { ...v, problemCount: v.problemCount + 1 } : v,
       ),
     );
-    notify('Added missing problem to vehicle.');
+    notify('Added problem to vehicle catalog.');
+    return created;
   }
 
   async function handleAddVehicle(input: {
@@ -265,18 +325,231 @@ function TorqueBayShell() {
     engine: string;
     trim: string;
     bodyStyle: string;
+    alsoSaveToGarage?: boolean;
+    initialProblem?: {
+      category: ProblemCategory;
+      title: string;
+      symptoms: string;
+      dtcCodes: string[];
+      severity: ProblemSeverity;
+    };
+    openPostFixAfter?: boolean;
   }): Promise<Vehicle> {
-    if (!firebaseUser) {
+    if (!firebaseUser || !profile) {
       setAuthModalOpen(true);
       throw new Error('Sign in required.');
     }
     if (!firebaseUser.emailVerified) {
       throw new Error('Verify your email address before adding a vehicle.');
     }
+    if (profile.isSuspended) {
+      throw new Error('Your account is currently suspended.');
+    }
+    if (siteSettings?.allowCommunityVehicles === false && !isAdmin) {
+      throw new Error('Adding new catalog vehicles is currently restricted to administrators.');
+    }
+
+    const localMatch = findMatchingCatalogVehicles(vehicles, input).exactMatch;
+    if (localMatch) {
+      throw new DuplicateVehicleError(localMatch);
+    }
+
     const created = await createVehicle(input, firebaseUser.uid);
-    setVehicles((prev) => [created, ...prev]);
-    notify(`Added ${created.year} ${created.make} ${created.model} to catalog.`);
-    return created;
+    const { problem: linkedProblem, wasCreated } = await ensureVehicleHasCatalogProblem(
+      created,
+      profile,
+      input.initialProblem,
+    );
+
+    const updatedVehicle: Vehicle = {
+      ...created,
+      problemCount: wasCreated ? 1 : created.problemCount,
+    };
+
+    setVehicles((prev) =>
+      prev.some((v) => v.id === updatedVehicle.id) ? prev : [updatedVehicle, ...prev],
+    );
+    setProblems((prev) =>
+      prev.some((p) => p.id === linkedProblem.id) ? prev : [linkedProblem, ...prev],
+    );
+    setSelectedVehicleId(updatedVehicle.id);
+
+    if (input.alsoSaveToGarage) {
+      const addedGarage = await addCarToMyGarage(firebaseUser.uid, {
+        vehicleId: updatedVehicle.id,
+        year: updatedVehicle.year,
+        make: updatedVehicle.make,
+        model: updatedVehicle.model,
+        engine: updatedVehicle.engine,
+        nickname: '',
+        mileage: 60000,
+      });
+      setGarageCars((prev) => [addedGarage, ...prev]);
+    }
+
+    notify(
+      `Added ${updatedVehicle.year} ${updatedVehicle.make} ${updatedVehicle.model} and linked it to "${linkedProblem.title}".`,
+    );
+
+    if (input.openPostFixAfter) {
+      handleOpenPostFix(updatedVehicle, linkedProblem);
+    }
+    return updatedVehicle;
+  }
+
+  async function handleGarageAddCar(input: GarageAddSubmitInput) {
+    if (!firebaseUser || !profile) {
+      setAuthModalOpen(true);
+      throw new Error('Sign in required.');
+    }
+    if (!firebaseUser.emailVerified) {
+      throw new Error('Verify your email before saving cars to My Garage.');
+    }
+    if (profile.isSuspended) {
+      throw new Error('Your account is currently suspended.');
+    }
+
+    if (input.mode === 'catalog') {
+      const catVeh = vehicles.find((v) => v.id === input.vehicleId);
+      if (!catVeh) {
+        throw new Error('Selected catalog vehicle could not be found.');
+      }
+      await handleSaveToGarage(catVeh, {
+        nickname: input.nickname,
+        mileage: input.mileage,
+        openPostFixAfter: input.openPostFixAfter,
+      });
+      return;
+    }
+
+    if (siteSettings?.allowCommunityVehicles === false && !isAdmin) {
+      throw new Error('Adding unlisted vehicles is currently restricted to administrators.');
+    }
+
+    const existing =
+      findMatchingCatalogVehicles(vehicles, input).exactMatch ||
+      (await findExistingVehicleInFirestore(input));
+    if (existing) {
+      throw new DuplicateVehicleError(existing);
+    }
+
+    const createdVeh = await createVehicle(
+      {
+        year: input.year,
+        make: input.make,
+        model: input.model,
+        engine: input.engine,
+        trim: input.trim,
+        bodyStyle: input.bodyStyle,
+      },
+      firebaseUser.uid,
+    );
+
+    const { problem: linkedProblem, wasCreated } = await ensureVehicleHasCatalogProblem(
+      createdVeh,
+      profile,
+      input.initialProblem,
+    );
+
+    const updatedVeh: Vehicle = {
+      ...createdVeh,
+      problemCount: wasCreated ? 1 : createdVeh.problemCount,
+    };
+
+    const addedGarage = await addCarToMyGarage(firebaseUser.uid, {
+      vehicleId: updatedVeh.id,
+      year: updatedVeh.year,
+      make: updatedVeh.make,
+      model: updatedVeh.model,
+      engine: updatedVeh.engine,
+      nickname: input.nickname,
+      mileage: input.mileage,
+    });
+
+    setVehicles((prev) =>
+      prev.some((v) => v.id === updatedVeh.id) ? prev : [updatedVeh, ...prev],
+    );
+    setProblems((prev) =>
+      prev.some((p) => p.id === linkedProblem.id) ? prev : [linkedProblem, ...prev],
+    );
+    setGarageCars((prev) => [addedGarage, ...prev]);
+    setSelectedVehicleId(updatedVeh.id);
+
+    notify(
+      `Saved ${updatedVeh.year} ${updatedVeh.make} ${updatedVeh.model} to My Garage & linked to "${linkedProblem.title}".`,
+    );
+
+    if (input.openPostFixAfter) {
+      handleOpenPostFix(updatedVeh, linkedProblem);
+    }
+  }
+
+  async function handleLinkLegacyGarageCar(car: GarageCar) {
+    if (!firebaseUser || !profile) {
+      setAuthModalOpen(true);
+      return;
+    }
+    if (!firebaseUser.emailVerified) {
+      setActiveTab('profile');
+      notify('Verify your email before linking vehicles.');
+      return;
+    }
+
+    let targetVehicle =
+      findMatchingCatalogVehicles(vehicles, car).exactMatch ||
+      (await findExistingVehicleInFirestore(car));
+
+    if (!targetVehicle) {
+      targetVehicle = await createVehicle(
+        {
+          year: car.year,
+          make: car.make,
+          model: car.model,
+          engine: car.engine,
+          trim: '',
+          bodyStyle: 'Sedan',
+        },
+        firebaseUser.uid,
+      );
+    }
+
+    const { problem: linkedProblem, wasCreated } = await ensureVehicleHasCatalogProblem(
+      targetVehicle,
+      profile,
+    );
+    const updatedTarget: Vehicle = {
+      ...targetVehicle,
+      problemCount: wasCreated ? targetVehicle.problemCount + 1 : targetVehicle.problemCount,
+    };
+
+    await linkGarageCarToCatalogVehicle(car.id, updatedTarget);
+
+    setVehicles((prev) => {
+      const exists = prev.some((v) => v.id === updatedTarget.id);
+      return exists
+        ? prev.map((v) => (v.id === updatedTarget.id ? updatedTarget : v))
+        : [updatedTarget, ...prev];
+    });
+    setProblems((prev) =>
+      prev.some((p) => p.id === linkedProblem.id) ? prev : [linkedProblem, ...prev],
+    );
+    setGarageCars((prev) =>
+      prev.map((gc) =>
+        gc.id === car.id
+          ? {
+              ...gc,
+              vehicleId: updatedTarget.id,
+              year: updatedTarget.year,
+              make: updatedTarget.make,
+              model: updatedTarget.model,
+              engine: updatedTarget.engine,
+            }
+          : gc,
+      ),
+    );
+    notify(
+      `Linked ${updatedTarget.year} ${updatedTarget.make} ${updatedTarget.model} to catalog & ready for fixes.`,
+    );
   }
 
   async function handleCreateGuide(
@@ -327,7 +600,11 @@ function TorqueBayShell() {
       isVerifiedGuide?: boolean;
     },
   ) {
-    const existing = guides.find((g) => g.id === guideId) || editingGuide || undefined;
+    const existing =
+      guides.find((g) => g.id === guideId) ||
+      (activeGuide?.id === guideId ? activeGuide : null) ||
+      editingGuide ||
+      undefined;
     const updatedFields = await updateOwnRepairGuide(guideId, payload, {
       fallbackGuide: existing,
       actingUid: firebaseUser?.uid,
@@ -471,6 +748,7 @@ function TorqueBayShell() {
                   prev.map((g) => (g.id === updated.id ? updated : g)),
                 );
               }}
+              onSaveGuideSections={handleEditGuideSubmit}
               onEditGuide={(g) => {
                 setEditingGuide(g);
                 setPostModalOpen(true);
@@ -531,22 +809,22 @@ function TorqueBayShell() {
           <MyGarageView
             garageCars={garageCars}
             catalogVehicles={vehicles}
+            problems={problems}
             isSignedIn={Boolean(firebaseUser)}
+            isEmailVerified={Boolean(firebaseUser?.emailVerified)}
+            allowCommunityVehicles={siteSettings?.allowCommunityVehicles ?? true}
+            isAdmin={isAdmin}
             onRequireAuth={() => setAuthModalOpen(true)}
+            onOpenProfile={() => handleNavigate('profile')}
             onOpenVehicleProblems={(vehicleId) => {
               setSelectedVehicleId(vehicleId);
               setActiveTab('lookup');
               window.scrollTo({ top: 0, behavior: 'smooth' });
             }}
-            onAddCar={async (input) => {
-              if (!firebaseUser) return;
-              if (!firebaseUser.emailVerified) {
-                throw new Error('Verify your email before saving cars to My Garage.');
-              }
-              const added = await addCarToMyGarage(firebaseUser.uid, input);
-              setGarageCars((prev) => [added, ...prev]);
-              notify('Vehicle added to My Garage.');
-            }}
+            onOpenPostFix={(vehicle, problem) => handleOpenPostFix(vehicle, problem)}
+            onAddCar={handleGarageAddCar}
+            onAddExistingVehicleToGarage={handleSaveToGarage}
+            onLinkLegacyCar={handleLinkLegacyGarageCar}
             onRemoveCar={async (id) => {
               await removeCarFromMyGarage(id);
               setGarageCars((prev) => prev.filter((c) => c.id !== id));
@@ -677,6 +955,7 @@ function TorqueBayShell() {
           initialProblem={postModalProblem}
           editingGuide={editingGuide}
           isAdmin={isAdmin}
+          onCreateProblem={handleAddProblem}
           onSubmitNew={handleCreateGuide}
           onSubmitEdit={handleEditGuideSubmit}
         />

@@ -420,6 +420,19 @@ service cloud.firestore {
         data.updatedAt is timestamp;
     }
 
+    function isValidMediaAsset(data) {
+      return data.keys().hasAll(['id', 'ownerId', 'mimeType', 'dataUrl', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'ownerId', 'mimeType', 'dataUrl', 'createdAt']) &&
+        isValidId(data.id) &&
+        isValidId(data.ownerId) &&
+        data.mimeType in ['image/jpeg', 'image/png', 'image/webp'] &&
+        data.dataUrl is string &&
+        data.dataUrl.size() >= 30 &&
+        data.dataUrl.size() <= 750000 &&
+        data.dataUrl.matches('^data:image/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$') &&
+        data.createdAt is timestamp;
+    }
+
     // -------------------------------------------------------------------------
     // Collection Rules
     // -------------------------------------------------------------------------
@@ -1011,6 +1024,25 @@ service cloud.firestore {
 
       allow delete: if isValidId(answerId) &&
         (isStaff() || (isVerifiedUser() && existing().authorId == request.auth.uid && isNotSuspended()));
+    }
+
+    // 16. Persistent Compressed Media Assets (photos & avatars referenced as media:<id>)
+    match /media/{mediaId} {
+      allow get: if isValidId(mediaId);
+      allow list: if false;
+
+      allow create: if isVerifiedUser() &&
+        isNotSuspended() &&
+        isValidId(mediaId) &&
+        isValidMediaAsset(incoming()) &&
+        incoming().id == mediaId &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().createdAt == request.time;
+
+      allow update: if false;
+
+      allow delete: if isValidId(mediaId) &&
+        (isStaff() || (isVerifiedUser() && existing().ownerId == request.auth.uid && isNotSuspended()));
     }
   }
 }

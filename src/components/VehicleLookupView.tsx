@@ -13,6 +13,7 @@ import {
   X,
 } from 'lucide-react';
 import { HERO_IMAGE_PATH } from '../data/seedCatalog';
+import { DuplicateVehicleError } from '../services/firestoreService';
 import {
   type GarageCar,
   inferProblemSymptoms,
@@ -26,6 +27,12 @@ import {
   type Vehicle,
   type WalletSavingsSummary,
 } from '../types/repair';
+import {
+  findMatchingCatalogVehicles,
+  formatVehicleTitle,
+  normalizeVehicleToken,
+  resolveCatalogVehicleForGarageCar,
+} from '../utils/vehicleMatching';
 
 interface VehicleLookupViewProps {
   vehicles: Vehicle[];
@@ -47,7 +54,7 @@ interface VehicleLookupViewProps {
       dtcCodes: string[];
       severity: ProblemSeverity;
     },
-  ) => Promise<void>;
+  ) => Promise<Problem | void>;
   onAddVehicle: (input: {
     year: number;
     make: string;
@@ -55,6 +62,15 @@ interface VehicleLookupViewProps {
     engine: string;
     trim: string;
     bodyStyle: string;
+    alsoSaveToGarage?: boolean;
+    initialProblem?: {
+      category: ProblemCategory;
+      title: string;
+      symptoms: string;
+      dtcCodes: string[];
+      severity: ProblemSeverity;
+    };
+    openPostFixAfter?: boolean;
   }) => Promise<Vehicle>;
   onOpenPostFix: (vehicle?: Vehicle, problem?: Problem) => void;
   onNavigateNeedsHelp: () => void;
@@ -109,6 +125,12 @@ export function VehicleLookupView({
   const [vehEngine, setVehEngine] = useState('');
   const [vehTrim, setVehTrim] = useState('');
   const [vehBody, setVehBody] = useState('Sedan');
+  const [vehAlsoGarage, setVehAlsoGarage] = useState(true);
+  const [vehCustomProblem, setVehCustomProblem] = useState(false);
+  const [vehProbCategory, setVehProbCategory] = useState<ProblemCategory>('Engine');
+  const [vehProbTitle, setVehProbTitle] = useState('');
+  const [vehProbCodes, setVehProbCodes] = useState('');
+  const [vehDuplicateMatch, setVehDuplicateMatch] = useState<Vehicle | null>(null);
   const [vehBusy, setVehBusy] = useState(false);
   const [vehError, setVehError] = useState<string | null>(null);
 
@@ -165,10 +187,24 @@ export function VehicleLookupView({
 
   const selectedVehicle = useMemo(() => {
     if (selectedVehicleId) {
+      const inFiltered = filteredVehicles.find((v) => v.id === selectedVehicleId);
+      if (inFiltered) return inFiltered;
+      if (filteredVehicles.length > 0) return filteredVehicles[0];
       return vehicles.find((v) => v.id === selectedVehicleId) || null;
     }
     return filteredVehicles[0] || vehicles[0] || null;
   }, [vehicles, filteredVehicles, selectedVehicleId]);
+
+  const liveVehicleMatches = useMemo(
+    () =>
+      findMatchingCatalogVehicles(vehicles, {
+        year: Number(vehYear),
+        make: vehMake,
+        model: vehModel,
+        engine: vehEngine,
+      }),
+    [vehicles, vehYear, vehMake, vehModel, vehEngine],
+  );
 
   const vehicleProblems = useMemo(() => {
     if (!selectedVehicle) return [];
@@ -220,6 +256,19 @@ export function VehicleLookupView({
     e.preventDefault();
     if (!selectedVehicle) return;
     setProbError(null);
+
+    const existingProb = problems.find(
+      (p) =>
+        p.vehicleId === selectedVehicle.id &&
+        normalizeVehicleToken(p.title) === normalizeVehicleToken(newProbTitle),
+    );
+    if (existingProb) {
+      setProbError(
+        `A problem titled "${existingProb.title}" is already listed for this vehicle.`,
+      );
+      return;
+    }
+
     setProbBusy(true);
     try {
       const codes = newProbCodes
@@ -248,30 +297,85 @@ export function VehicleLookupView({
     }
   }
 
-  async function handleAddVehicleSubmit(e: React.FormEvent) {
-    e.preventDefault();
+  async function submitNewVehicle(openPostFixAfter: boolean) {
     setVehError(null);
+    setVehDuplicateMatch(null);
+
+    const yearNum = Number(vehYear);
+    if (!Number.isFinite(yearNum) || yearNum < 1950 || yearNum > 2030) {
+      setVehError('Please enter a valid year between 1950 and 2030.');
+      return;
+    }
+    if (!vehMake.trim() || !vehModel.trim()) {
+      setVehError('Make and Model are required.');
+      return;
+    }
+    if (liveVehicleMatches.exactMatch) {
+      setVehDuplicateMatch(liveVehicleMatches.exactMatch);
+      setVehError(
+        `${formatVehicleTitle(liveVehicleMatches.exactMatch)} is already listed in the catalog. Add it to your garage or open it below instead of duplicating.`,
+      );
+      return;
+    }
+    if (vehCustomProblem && vehProbTitle.trim().length > 0 && vehProbTitle.trim().length < 4) {
+      setVehError('Problem title must be at least 4 characters (or leave blank to link General Maintenance & Repair).');
+      return;
+    }
+
     setVehBusy(true);
     try {
+      const codes = vehProbCodes
+        .split(/[\s,]+/)
+        .map((s) => s.trim().toUpperCase())
+        .filter(Boolean);
       const created = await onAddVehicle({
-        year: Number(vehYear),
+        year: Math.round(yearNum),
         make: vehMake,
         model: vehModel,
         engine: vehEngine,
         trim: vehTrim,
         bodyStyle: vehBody,
+        alsoSaveToGarage: vehAlsoGarage,
+        initialProblem: {
+          category: vehProbCategory,
+          title: vehCustomProblem ? vehProbTitle.trim() : '',
+          symptoms: '',
+          dtcCodes: vehCustomProblem ? codes : [],
+          severity: 'Medium',
+        },
+        openPostFixAfter,
       });
+      setSearchQuery('');
+      setFilterYear('');
+      setFilterMake('');
+      setFilterModel('');
+      setFilterEngine('');
       onSelectVehicle(created.id);
       setShowAddVehicle(false);
       setVehMake('');
       setVehModel('');
       setVehEngine('');
       setVehTrim('');
+      setVehProbTitle('');
+      setVehProbCodes('');
+      setVehCustomProblem(false);
     } catch (err) {
-      setVehError(err instanceof Error ? err.message : 'Failed to add vehicle.');
+      if (err instanceof DuplicateVehicleError) {
+        setVehDuplicateMatch(err.existingVehicle);
+        setVehError(
+          `${formatVehicleTitle(err.existingVehicle)} is already posted in the catalog. You can add it to your garage below.`,
+        );
+      } else {
+        setVehError(err instanceof Error ? err.message : 'Failed to add vehicle.');
+      }
     } finally {
       setVehBusy(false);
     }
+  }
+
+  async function handleAddVehicleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    await submitNewVehicle(false);
   }
 
   return (
@@ -427,20 +531,14 @@ export function VehicleLookupView({
               <div className="pt-1 flex flex-wrap items-center gap-2">
                 <span className="text-xs font-medium text-slate-400 mr-1">My Garage:</span>
                 {garageCars.map((gc) => {
-                  const matched = vehicles.find(
-                    (v) =>
-                      v.id === gc.vehicleId ||
-                      (v.year === gc.year &&
-                        v.make.toLowerCase() === gc.make.toLowerCase() &&
-                        v.model.toLowerCase() === gc.model.toLowerCase()),
-                  );
+                  const matched = resolveCatalogVehicleForGarageCar(gc, vehicles);
                   return (
                     <button
                       key={gc.id}
                       type="button"
                       onClick={() => matched && onSelectVehicle(matched.id)}
                       disabled={!matched}
-                      className={`min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+                      className={`min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                         matched && selectedVehicle?.id === matched.id
                           ? 'bg-blue-600 text-white'
                           : 'bg-[#1A202C] text-slate-200 hover:bg-[#232B3A] border border-white/10 disabled:opacity-50'
@@ -620,10 +718,19 @@ export function VehicleLookupView({
                       }
                       setShowAddProblem(true);
                     }}
-                    className="inline-flex items-center gap-2 min-h-[44px] px-4 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold whitespace-nowrap shrink-0 transition-colors"
+                    className="inline-flex items-center gap-2 min-h-[44px] px-4 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer"
                   >
                     <Plus className="w-4 h-4" />
                     Add Missing Problem
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => onOpenPostFix(selectedVehicle, vehicleProblems[0])}
+                    className="inline-flex items-center gap-2 min-h-[44px] px-4 rounded-xl bg-[#F97316] hover:bg-[#EA580C] text-slate-950 text-xs font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer"
+                  >
+                    <Wrench className="w-4 h-4" />
+                    Post a Fix
                   </button>
                 </div>
               </div>
@@ -990,28 +1097,73 @@ export function VehicleLookupView({
           aria-modal="true"
           aria-label="Add vehicle to catalog"
         >
-          <div className="w-full max-w-lg bg-[#131720] border border-white/10 rounded-2xl p-6 space-y-4">
+          <div className="w-full max-w-lg max-h-[92vh] overflow-y-auto bg-[#131720] border border-white/10 rounded-2xl p-6 space-y-4">
             <div className="flex items-start justify-between gap-4">
               <div>
                 <h3 className="text-lg font-semibold text-white">Add Vehicle to Catalog</h3>
                 <p className="text-xs text-slate-400 mt-0.5">
-                  Not seeing your car? Add it so mechanics can log common failures and fixes.
+                  Add a new car (automatically linked to a catalog problem) or save an already-listed car to your garage.
                 </p>
               </div>
               <button
                 type="button"
-                onClick={() => setShowAddVehicle(false)}
+                onClick={() => {
+                  setShowAddVehicle(false);
+                  setVehError(null);
+                  setVehDuplicateMatch(null);
+                }}
                 aria-label="Close modal"
-                className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-slate-400 hover:text-white"
+                className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-slate-400 hover:text-white cursor-pointer"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
             {vehError && (
-              <p className="p-3 rounded-xl bg-red-500/10 border border-red-500/30 text-xs text-red-200">
-                {vehError}
-              </p>
+              <div className="p-3 rounded-xl bg-red-500/10 border border-red-500/30 text-xs text-red-200 space-y-2">
+                <p>{vehError}</p>
+                {vehDuplicateMatch && (
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      disabled={savingGarageId === vehDuplicateMatch.id || garageCars.some((g) => g.vehicleId === vehDuplicateMatch.id)}
+                      onClick={async () => {
+                        setSavingGarageId(vehDuplicateMatch.id);
+                        try {
+                          await onSaveToGarage(vehDuplicateMatch);
+                          onSelectVehicle(vehDuplicateMatch.id);
+                          setShowAddVehicle(false);
+                        } finally {
+                          setSavingGarageId(null);
+                        }
+                      }}
+                      className="inline-flex items-center gap-1.5 min-h-[34px] px-3 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-semibold disabled:opacity-60 cursor-pointer"
+                    >
+                      {garageCars.some((g) => g.vehicleId === vehDuplicateMatch.id) ? (
+                        <>
+                          <Check className="w-3.5 h-3.5" />
+                          Already in My Garage
+                        </>
+                      ) : (
+                        <>
+                          <Bookmark className="w-3.5 h-3.5" />
+                          Add to My Garage
+                        </>
+                      )}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onSelectVehicle(vehDuplicateMatch.id);
+                        setShowAddVehicle(false);
+                      }}
+                      className="inline-flex items-center gap-1.5 min-h-[34px] px-3 rounded-lg bg-[#1D2432] hover:bg-[#273145] text-white font-semibold cursor-pointer"
+                    >
+                      Open Vehicle
+                    </button>
+                  </div>
+                )}
+              </div>
             )}
 
             <form onSubmit={handleAddVehicleSubmit} className="space-y-3.5">
@@ -1098,18 +1250,160 @@ export function VehicleLookupView({
                 </label>
               </div>
 
-              <div className="flex justify-end gap-2.5 pt-2">
+              {/* Live Duplicate Detection Banner */}
+              {liveVehicleMatches.sameModelMatches.length > 0 && (
+                <div className="p-3.5 rounded-xl bg-blue-500/10 border border-blue-500/30 space-y-2.5">
+                  <div className="text-xs font-semibold text-blue-200">
+                    {liveVehicleMatches.exactMatch
+                      ? 'This vehicle is already posted in the catalog:'
+                      : 'Matching vehicle(s) already listed in the catalog:'}
+                  </div>
+                  <div className="space-y-2">
+                    {liveVehicleMatches.sameModelMatches.map((match) => {
+                      const inGarage = garageCars.some((g) => g.vehicleId === match.id);
+                      return (
+                        <div
+                          key={match.id}
+                          className="p-2.5 rounded-lg bg-[#0B0D10] border border-white/10 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
+                        >
+                          <div className="text-xs">
+                            <div className="font-semibold text-white">
+                              {formatVehicleTitle(match)}
+                            </div>
+                            <div className="text-[11px] text-slate-400">
+                              {problems.filter((p) => p.vehicleId === match.id).length} problems · {match.guideCount} fixes
+                            </div>
+                          </div>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <button
+                              type="button"
+                              disabled={inGarage || savingGarageId === match.id}
+                              onClick={async () => {
+                                setSavingGarageId(match.id);
+                                try {
+                                  await onSaveToGarage(match);
+                                  onSelectVehicle(match.id);
+                                  setShowAddVehicle(false);
+                                } finally {
+                                  setSavingGarageId(null);
+                                }
+                              }}
+                              className={`inline-flex items-center gap-1 min-h-[34px] px-2.5 rounded-lg text-xs font-semibold cursor-pointer ${
+                                inGarage
+                                  ? 'bg-emerald-600/20 border border-emerald-500/40 text-emerald-200'
+                                  : 'bg-blue-600 hover:bg-blue-500 text-white'
+                              }`}
+                            >
+                              {inGarage ? (
+                                <>
+                                  <Check className="w-3.5 h-3.5" />
+                                  In My Garage
+                                </>
+                              ) : (
+                                <>
+                                  <Bookmark className="w-3.5 h-3.5" />
+                                  Add to My Garage
+                                </>
+                              )}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                onSelectVehicle(match.id);
+                                setShowAddVehicle(false);
+                              }}
+                              className="min-h-[34px] px-2.5 rounded-lg bg-[#1D2432] hover:bg-[#273145] text-xs font-medium text-slate-200 cursor-pointer"
+                            >
+                              Open
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {/* Also save to garage + optional first problem */}
+              <div className="p-3.5 rounded-xl bg-[#0B0D10] border border-white/10 space-y-2.5">
+                <label className="flex items-center gap-2.5 text-xs text-slate-200 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={vehAlsoGarage}
+                    onChange={(e) => setVehAlsoGarage(e.target.checked)}
+                    className="rounded border-white/20 bg-[#131720]"
+                  />
+                  <span>Also save this vehicle to My Garage</span>
+                </label>
+
+                <div className="pt-2 border-t border-white/10 flex items-center justify-between gap-2">
+                  <span className="text-[11px] text-slate-400">
+                    {vehCustomProblem
+                      ? 'Customize the first catalog problem:'
+                      : 'Links "General Maintenance & Repair" automatically.'}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setVehCustomProblem((v) => !v)}
+                    className="text-[11px] font-medium text-blue-300 hover:text-blue-200 whitespace-nowrap cursor-pointer"
+                  >
+                    {vehCustomProblem ? 'Use Default Problem' : '+ Specify First Problem'}
+                  </button>
+                </div>
+
+                {vehCustomProblem && (
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1">
+                    <select
+                      value={vehProbCategory}
+                      onChange={(e) => setVehProbCategory(e.target.value as ProblemCategory)}
+                      className="min-h-[38px] px-2.5 rounded-lg bg-[#131720] border border-white/10 text-xs text-white"
+                    >
+                      {PROBLEM_CATEGORIES.map((c) => (
+                        <option key={c} value={c}>
+                          {c}
+                        </option>
+                      ))}
+                    </select>
+                    <input
+                      type="text"
+                      maxLength={140}
+                      value={vehProbTitle}
+                      onChange={(e) => setVehProbTitle(e.target.value)}
+                      placeholder="First problem title..."
+                      className="sm:col-span-2 min-h-[38px] px-3 rounded-lg bg-[#131720] border border-white/10 text-xs text-white"
+                    />
+                    <input
+                      type="text"
+                      value={vehProbCodes}
+                      onChange={(e) => setVehProbCodes(e.target.value.toUpperCase())}
+                      placeholder="OBD-II code(s) optional (e.g. P0300)"
+                      className="sm:col-span-3 min-h-[38px] px-3 rounded-lg bg-[#131720] border border-white/10 font-mono text-xs text-white"
+                    />
+                  </div>
+                )}
+              </div>
+
+              <div className="flex flex-wrap justify-end gap-2 pt-2">
                 <button
                   type="button"
                   onClick={() => setShowAddVehicle(false)}
-                  className="min-h-[44px] px-4 rounded-xl bg-[#1D2432] text-slate-200 text-sm font-medium"
+                  className="min-h-[44px] px-4 rounded-xl bg-[#1D2432] text-slate-200 text-sm font-medium cursor-pointer"
                 >
                   Cancel
                 </button>
                 <button
+                  type="button"
+                  disabled={vehBusy || Boolean(liveVehicleMatches.exactMatch)}
+                  onClick={() => submitNewVehicle(true)}
+                  className="inline-flex items-center gap-1.5 min-h-[44px] px-4 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-sm font-semibold disabled:opacity-50 cursor-pointer"
+                >
+                  <Wrench className="w-4 h-4" />
+                  {vehBusy ? 'Saving...' : 'Add & Post Fix'}
+                </button>
+                <button
                   type="submit"
-                  disabled={vehBusy}
-                  className="min-h-[44px] px-5 rounded-xl bg-[#F97316] hover:bg-[#EA580C] text-slate-950 text-sm font-semibold disabled:opacity-50"
+                  disabled={vehBusy || Boolean(liveVehicleMatches.exactMatch)}
+                  className="min-h-[44px] px-5 rounded-xl bg-[#F97316] hover:bg-[#EA580C] text-slate-950 text-sm font-semibold disabled:opacity-50 cursor-pointer"
                 >
                   {vehBusy ? 'Adding...' : 'Add Vehicle'}
                 </button>

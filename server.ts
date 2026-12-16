@@ -79,6 +79,9 @@ async function startServer() {
       },
     }),
   );
+  app.use('/uploads', (_req, res) => {
+    res.status(404).json({ error: 'Uploaded file not found.' });
+  });
 
   // Authenticated photo upload endpoint for step-by-step repair guides
   app.post('/api/uploads', async (req, res) => {

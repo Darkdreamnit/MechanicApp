@@ -39,7 +39,7 @@ interface ObdCodeLookupViewProps {
       dtcCodes: string[];
       severity: ProblemSeverity;
     },
-  ) => Promise<void>;
+  ) => Promise<Problem | void>;
   onOpenPostFix: (vehicle?: Vehicle, problem?: Problem) => void;
   onNavigateNeedsHelp: () => void;
   onRequireAuth: () => void;
@@ -57,14 +57,14 @@ const SYSTEM_FILTERS: Array<{ id: CodeSystemFilter; label: string }> = [
 const QUICK_SAMPLE_CODES = [
   'P0556',
   'P0300',
+  'P0301',
   'P0299',
   'P0171',
+  'P2187',
+  'P0507',
   'P0016',
-  'P0128',
   'P0420',
   'P0456',
-  'B0001',
-  'C1234',
 ] as const;
 
 function getSystemLabel(code: string): string {

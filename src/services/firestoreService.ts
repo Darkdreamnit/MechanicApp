@@ -18,6 +18,10 @@ import {
 } from 'firebase/firestore';
 import {
   MAIN_VEHICLE_ID,
+  REMOVED_STARTER_GUIDE_IDS,
+  REMOVED_STARTER_HELP_QUESTION_IDS,
+  REMOVED_STARTER_PROBLEM_IDS,
+  REMOVED_STARTER_VEHICLE_IDS,
   SAMPLE_MECHANIC_PROFILE,
   STARTER_GUIDES,
   STARTER_HELP_QUESTIONS,
@@ -57,6 +61,12 @@ import {
   type WalletSaving,
   type WalletSavingsSummary,
 } from '../types/repair';
+import {
+  cleanVehicleField,
+  findMatchingCatalogVehicles,
+  formatVehicleTitle,
+  normalizeVehicleToken,
+} from '../utils/vehicleMatching';
 
 function toIsoString(value: unknown): string {
   if (value instanceof Timestamp) {
@@ -113,6 +123,12 @@ function mapProblem(id: string, data: Record<string, unknown>): Problem {
   };
 }
 
+const LEGACY_SAMPLE_PHOTO_PREFIX = '/src/assets/images/repair_';
+
+function isLegacySamplePhotoUrl(url: string): boolean {
+  return url.startsWith(LEGACY_SAMPLE_PHOTO_PREFIX);
+}
+
 function mapGuide(id: string, data: Record<string, unknown>): RepairGuide {
   return {
     id,
@@ -141,10 +157,12 @@ function mapGuide(id: string, data: Record<string, unknown>): RepairGuide {
         }))
       : [],
     photos: Array.isArray(data.photos)
-      ? data.photos.map((p: Record<string, unknown>) => ({
-          url: String(p.url || ''),
-          caption: String(p.caption || ''),
-        }))
+      ? data.photos
+          .map((p: Record<string, unknown>) => ({
+            url: String(p.url || ''),
+            caption: String(p.caption || ''),
+          }))
+          .filter((p) => Boolean(p.url) && !isLegacySamplePhotoUrl(p.url))
       : [],
     videos: Array.isArray(data.videos)
       ? data.videos.map((v: Record<string, unknown>) => ({
@@ -471,6 +489,155 @@ export async function updateOwnUserProfile(
   }
 }
 
+const AUDI_ONLY_RESET_FLAG = 'torquebay_audi_only_reset_v2';
+
+const REMOVED_VEHICLE_ID_SET = new Set<string>(REMOVED_STARTER_VEHICLE_IDS);
+const REMOVED_PROBLEM_ID_SET = new Set<string>(REMOVED_STARTER_PROBLEM_IDS);
+const REMOVED_GUIDE_ID_SET = new Set<string>(REMOVED_STARTER_GUIDE_IDS);
+const REMOVED_HELP_QUESTION_ID_SET = new Set<string>(REMOVED_STARTER_HELP_QUESTION_IDS);
+
+async function cleanupRemovedStarterDataAndResetStats(): Promise<boolean> {
+  const [
+    removedVehSnaps,
+    removedProbSnaps,
+    removedGuideSnaps,
+    removedHqSnaps,
+    keptGuideSnaps,
+    mechSnap,
+    walletSnap,
+  ] = await Promise.all([
+    Promise.all(REMOVED_STARTER_VEHICLE_IDS.map((id) => getDoc(doc(db, 'vehicles', id)))),
+    Promise.all(REMOVED_STARTER_PROBLEM_IDS.map((id) => getDoc(doc(db, 'problems', id)))),
+    Promise.all(REMOVED_STARTER_GUIDE_IDS.map((id) => getDoc(doc(db, 'guides', id)))),
+    Promise.all(REMOVED_STARTER_HELP_QUESTION_IDS.map((id) => getDoc(doc(db, 'help_questions', id)))),
+    Promise.all(STARTER_GUIDES.map((g) => getDoc(doc(db, 'guides', g.id)))),
+    getDoc(doc(db, 'users', SAMPLE_MECHANIC_PROFILE.uid)),
+    getDocs(query(collection(db, 'wallet_savings'), limit(500))),
+  ]);
+
+  const batch = writeBatch(db);
+  let opCount = 0;
+
+  removedVehSnaps.forEach((snap) => {
+    if (snap.exists()) {
+      batch.delete(doc(db, 'vehicles', snap.id));
+      opCount += 1;
+    }
+  });
+  removedProbSnaps.forEach((snap) => {
+    if (snap.exists()) {
+      batch.delete(doc(db, 'problems', snap.id));
+      opCount += 1;
+    }
+  });
+  removedGuideSnaps.forEach((snap) => {
+    if (snap.exists()) {
+      batch.delete(doc(db, 'guides', snap.id));
+      opCount += 1;
+    }
+  });
+  removedHqSnaps.forEach((snap) => {
+    if (snap.exists()) {
+      batch.delete(doc(db, 'help_questions', snap.id));
+      opCount += 1;
+    }
+  });
+
+  walletSnap.docs.forEach((d) => {
+    const data = d.data() as Record<string, unknown>;
+    const uid = String(data.userId || '');
+    const gid = String(data.guideId || '');
+    if (uid.startsWith('seed_') || REMOVED_GUIDE_ID_SET.has(gid)) {
+      batch.delete(doc(db, 'wallet_savings', d.id));
+      opCount += 1;
+    }
+  });
+
+  if (mechSnap.exists()) {
+    batch.update(doc(db, 'users', SAMPLE_MECHANIC_PROFILE.uid), {
+      bio: SAMPLE_MECHANIC_PROFILE.bio,
+      reputationScore: 0,
+      guidesCount: 0,
+      updatedAt: serverTimestamp(),
+    });
+    opCount += 1;
+  }
+
+  for (let i = 0; i < STARTER_GUIDES.length; i += 1) {
+    const g = STARTER_GUIDES[i];
+    const snap = keptGuideSnaps[i];
+    if (!snap.exists()) continue;
+
+    const [votesSnap, commentsSnap] = await Promise.all([
+      getDocs(query(collection(db, 'guide_votes'), where('guideId', '==', g.id), limit(500))),
+      getDocs(query(collection(db, 'guide_comments'), where('guideId', '==', g.id), limit(500))),
+    ]);
+
+    let ratingSum = 0;
+    let ratingCount = 0;
+    let helpfulCount = 0;
+    for (const vDoc of votesSnap.docs) {
+      const v = vDoc.data() as Record<string, unknown>;
+      const voterId = String(v.voterId || '');
+      if (voterId.startsWith('seed_')) continue;
+      const stars = Number(v.stars || 0);
+      if (stars > 0) {
+        ratingSum += stars;
+        ratingCount += 1;
+      }
+      if (Boolean(v.helpful)) {
+        helpfulCount += 1;
+      }
+    }
+    const averageRating = ratingCount > 0 ? Number((ratingSum / ratingCount).toFixed(2)) : 0;
+
+    let commentCount = 0;
+    for (const cDoc of commentsSnap.docs) {
+      const c = cDoc.data() as Record<string, unknown>;
+      const authorId = String(c.authorId || '');
+      if (!authorId.startsWith('seed_')) {
+        commentCount += 1;
+      }
+    }
+
+    const existingData = snap.data() as Record<string, unknown>;
+    const rawPhotos = Array.isArray(existingData.photos) ? existingData.photos : [];
+    const cleanedPhotos = rawPhotos
+      .map((p: unknown) => ({
+        url: String((p as Record<string, unknown>)?.url || ''),
+        caption: String((p as Record<string, unknown>)?.caption || ''),
+      }))
+      .filter((p) => Boolean(p.url) && !isLegacySamplePhotoUrl(p.url));
+
+    batch.update(doc(db, 'guides', g.id), {
+      photos: cleanedPhotos,
+      authorReputation: 0,
+      ratingSum,
+      ratingCount,
+      averageRating,
+      helpfulCount,
+      commentCount,
+      updatedAt: serverTimestamp(),
+    });
+    opCount += 1;
+  }
+
+  if (opCount > 0) {
+    await batch.commit();
+  }
+
+  try {
+    if (typeof window !== 'undefined') {
+      window.localStorage.setItem(AUDI_ONLY_RESET_FLAG, '1');
+      window.localStorage.setItem('torquebay_sample_photos_cleared_v1', '1');
+    }
+  } catch {
+    // Ignore storage errors
+  }
+
+  return opCount > 0;
+}
+
 // ---------------------------------------------------------------------------
 // Seed Starter Catalog (idempotent, guarded by meta/seed sentinel)
 // ---------------------------------------------------------------------------
@@ -485,7 +652,20 @@ export async function seedStarterCatalogIfNeeded(adminUid: string, force = false
     ]);
 
     if (metaSnap.exists() && mainVehSnap.exists() && p556Snap.exists() && hqSnap.exists() && !force) {
-      return false;
+      let alreadyReset = false;
+      try {
+        alreadyReset =
+          typeof window !== 'undefined' &&
+          window.localStorage.getItem(AUDI_ONLY_RESET_FLAG) === '1';
+      } catch {
+        alreadyReset = false;
+      }
+      if (alreadyReset) {
+        return false;
+      }
+
+      currentPath = 'guides';
+      return await cleanupRemovedStarterDataAndResetStats();
     }
 
     const [mechSnap, vehicleSnaps, problemSnaps, guideSnaps, helpQuestionSnaps] = await Promise.all([
@@ -655,6 +835,25 @@ export async function seedStarterCatalogIfNeeded(adminUid: string, force = false
         });
         batchGuidesCount += 1;
       } else if (force) {
+        const existingData = snap.data() as Record<string, unknown>;
+        const existingPhotos = Array.isArray(existingData.photos)
+          ? existingData.photos
+              .map((p: unknown) => ({
+                url: String((p as Record<string, unknown>)?.url || ''),
+                caption: String((p as Record<string, unknown>)?.caption || ''),
+              }))
+              .filter((p) => Boolean(p.url) && !isLegacySamplePhotoUrl(p.url))
+          : [];
+        const existingVideos = Array.isArray(existingData.videos)
+          ? existingData.videos
+              .map((v: unknown) => ({
+                url: String((v as Record<string, unknown>)?.url || ''),
+                caption: String((v as Record<string, unknown>)?.caption || ''),
+                durationSec: Number((v as Record<string, unknown>)?.durationSec || 0),
+              }))
+              .filter((v) => Boolean(v.url))
+          : [];
+
         batchGuides.update(ref, {
           vehicleLabel: g.vehicleLabel,
           problemTitle: g.problemTitle,
@@ -666,8 +865,8 @@ export async function seedStarterCatalogIfNeeded(adminUid: string, force = false
           tools: g.tools,
           parts: g.parts,
           steps: g.steps,
-          photos: g.photos,
-          videos: g.videos || [],
+          photos: existingPhotos.length > 0 ? existingPhotos : g.photos,
+          videos: existingVideos.length > 0 ? existingVideos : g.videos || [],
           updatedAt: serverTimestamp(),
         });
         batchGuidesCount += 1;
@@ -720,6 +919,11 @@ export async function seedStarterCatalogIfNeeded(adminUid: string, force = false
 
     if (batchGuidesCount > 0) {
       await batchGuides.commit();
+      wroteAny = true;
+    }
+
+    const cleaned = await cleanupRemovedStarterDataAndResetStats();
+    if (cleaned) {
       wroteAny = true;
     }
 
@@ -822,21 +1026,27 @@ export async function fetchCatalogData(): Promise<{
 
   try {
     const vSnap = await getDocs(query(collection(db, 'vehicles'), orderBy('year', 'desc'), limit(150)));
-    dbVehicles = vSnap.docs.map((d) => mapVehicle(d.id, d.data() as Record<string, unknown>));
+    dbVehicles = vSnap.docs
+      .filter((d) => !REMOVED_VEHICLE_ID_SET.has(d.id))
+      .map((d) => mapVehicle(d.id, d.data() as Record<string, unknown>));
   } catch (error) {
     handleFirestoreError(error, OperationType.LIST, 'vehicles');
   }
 
   try {
     const pSnap = await getDocs(query(collection(db, 'problems'), orderBy('fixCount', 'desc'), limit(300)));
-    dbProblems = pSnap.docs.map((d) => mapProblem(d.id, d.data() as Record<string, unknown>));
+    dbProblems = pSnap.docs
+      .filter((d) => !REMOVED_PROBLEM_ID_SET.has(d.id))
+      .map((d) => mapProblem(d.id, d.data() as Record<string, unknown>));
   } catch (error) {
     handleFirestoreError(error, OperationType.LIST, 'problems');
   }
 
   try {
     const gSnap = await getDocs(query(collection(db, 'guides'), orderBy('averageRating', 'desc'), limit(200)));
-    dbGuides = gSnap.docs.map((d) => mapGuide(d.id, d.data() as Record<string, unknown>));
+    dbGuides = gSnap.docs
+      .filter((d) => !REMOVED_GUIDE_ID_SET.has(d.id))
+      .map((d) => mapGuide(d.id, d.data() as Record<string, unknown>));
   } catch (error) {
     handleFirestoreError(error, OperationType.LIST, 'guides');
   }
@@ -908,6 +1118,41 @@ export async function fetchCatalogData(): Promise<{
   };
 }
 
+export class DuplicateVehicleError extends Error {
+  existingVehicle: Vehicle;
+
+  constructor(existingVehicle: Vehicle) {
+    super(`${formatVehicleTitle(existingVehicle)} is already listed in the catalog.`);
+    this.name = 'DuplicateVehicleError';
+    this.existingVehicle = existingVehicle;
+  }
+}
+
+export async function findExistingVehicleInFirestore(candidate: {
+  year: number;
+  make: string;
+  model: string;
+  engine?: string;
+}): Promise<Vehicle | null> {
+  const cleanYear = Math.min(2030, Math.max(1950, Math.round(candidate.year)));
+  const candidates: Vehicle[] = [...STARTER_VEHICLES];
+  try {
+    const snap = await getDocs(
+      query(collection(db, 'vehicles'), where('year', '==', cleanYear), limit(100)),
+    );
+    for (const d of snap.docs) {
+      if (REMOVED_VEHICLE_ID_SET.has(d.id)) continue;
+      if (!candidates.some((c) => c.id === d.id)) {
+        candidates.push(mapVehicle(d.id, d.data() as Record<string, unknown>));
+      }
+    }
+  } catch {
+    // Fallback to starter catalog match if offline/unavailable
+  }
+  const { exactMatch } = findMatchingCatalogVehicles(candidates, candidate);
+  return exactMatch;
+}
+
 export async function createVehicle(
   input: {
     year: number;
@@ -919,16 +1164,40 @@ export async function createVehicle(
   },
   uid: string,
 ): Promise<Vehicle> {
+  const cleanYear = Math.min(2030, Math.max(1950, Math.round(input.year || 0)));
+  if (!Number.isFinite(input.year) || input.year < 1950 || input.year > 2030) {
+    throw new Error('Vehicle year must be between 1950 and 2030.');
+  }
+  const cleanMake = clampStr(cleanVehicleField(input.make), VALIDATION_LIMITS.makeMax);
+  const cleanModel = clampStr(cleanVehicleField(input.model), VALIDATION_LIMITS.modelMax);
+  const cleanEngine = clampStr(cleanVehicleField(input.engine), VALIDATION_LIMITS.engineMax);
+  const cleanTrim = clampStr(cleanVehicleField(input.trim), VALIDATION_LIMITS.trimMax);
+  const cleanBodyStyle = clampStr(cleanVehicleField(input.bodyStyle || 'Sedan'), 40) || 'Sedan';
+
+  if (!cleanMake || !cleanModel) {
+    throw new Error('Vehicle make and model are required.');
+  }
+
+  const existing = await findExistingVehicleInFirestore({
+    year: cleanYear,
+    make: cleanMake,
+    model: cleanModel,
+    engine: cleanEngine,
+  });
+  if (existing) {
+    throw new DuplicateVehicleError(existing);
+  }
+
   const id = makeSafeId('veh');
   const path = `vehicles/${id}`;
   const payload = {
     id,
-    year: Math.min(2030, Math.max(1950, Math.round(input.year))),
-    make: clampStr(input.make, VALIDATION_LIMITS.makeMax),
-    model: clampStr(input.model, VALIDATION_LIMITS.modelMax),
-    engine: clampStr(input.engine, VALIDATION_LIMITS.engineMax),
-    trim: clampStr(input.trim, VALIDATION_LIMITS.trimMax),
-    bodyStyle: clampStr(input.bodyStyle || 'Sedan', 40),
+    year: cleanYear,
+    make: cleanMake,
+    model: cleanModel,
+    engine: cleanEngine,
+    trim: cleanTrim,
+    bodyStyle: cleanBodyStyle,
     problemCount: 0,
     guideCount: 0,
     createdBy: uid,
@@ -963,7 +1232,7 @@ export async function createProblem(
   await ensureVehicleInFirestore(vehicle, user.uid);
   const id = makeSafeId('prob');
   const path = `problems/${id}`;
-  const cleanTitle = clampStr(input.title, VALIDATION_LIMITS.problemTitleMax);
+  const cleanTitle = clampStr(cleanVehicleField(input.title), VALIDATION_LIMITS.problemTitleMax);
   if (cleanTitle.length < VALIDATION_LIMITS.problemTitleMin) {
     throw new Error('Problem title must be at least 4 characters.');
   }
@@ -974,6 +1243,7 @@ export async function createProblem(
     .slice(0, VALIDATION_LIMITS.dtcCodesMax);
 
   const cleanTags = (input.symptomTags || []).slice(0, 7);
+  const safeCreatorName = clampStr(user.username || 'Community Member', 50) || 'Community Member';
 
   const batch = writeBatch(db);
   batch.set(doc(db, 'problems', id), {
@@ -987,7 +1257,7 @@ export async function createProblem(
     severity: input.severity,
     fixCount: 0,
     createdBy: user.uid,
-    createdByName: clampStr(user.username, 50),
+    createdByName: safeCreatorName,
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
   });
@@ -1013,13 +1283,93 @@ export async function createProblem(
       severity: input.severity,
       fixCount: 0,
       createdBy: user.uid,
-      createdByName: clampStr(user.username, 50),
+      createdByName: safeCreatorName,
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
     };
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, path);
   }
+}
+
+/**
+ * Guarantees that a catalog vehicle has at least one catalog problem linked in Firestore
+ * (or creates the user-specified problem if provided) so members can immediately post fixes.
+ */
+export async function ensureVehicleHasCatalogProblem(
+  vehicle: Vehicle,
+  user: UserPublicProfile,
+  optionalProblem?: {
+    category?: ProblemCategory;
+    title?: string;
+    symptoms?: string;
+    symptomTags?: SymptomTag[];
+    dtcCodes?: string[];
+    severity?: ProblemSeverity;
+  },
+): Promise<{ problem: Problem; wasCreated: boolean }> {
+  await ensureVehicleInFirestore(vehicle, user.uid);
+
+  const existingFromStarter = STARTER_PROBLEMS.filter((p) => p.vehicleId === vehicle.id);
+  let existingFromDb: Problem[] = [];
+  try {
+    const snap = await getDocs(
+      query(collection(db, 'problems'), where('vehicleId', '==', vehicle.id), limit(50)),
+    );
+    existingFromDb = snap.docs
+      .filter((d) => !REMOVED_PROBLEM_ID_SET.has(d.id))
+      .map((d) => mapProblem(d.id, d.data() as Record<string, unknown>));
+  } catch {
+    existingFromDb = [];
+  }
+
+  const allExisting = [...existingFromDb];
+  for (const sp of existingFromStarter) {
+    if (!allExisting.some((p) => p.id === sp.id)) {
+      allExisting.push(sp);
+    }
+  }
+
+  const requestedTitle = cleanVehicleField(optionalProblem?.title || '');
+  if (requestedTitle.length >= VALIDATION_LIMITS.problemTitleMin) {
+    const matchedByTitle = allExisting.find(
+      (p) => normalizeVehicleToken(p.title) === normalizeVehicleToken(requestedTitle),
+    );
+    if (matchedByTitle) {
+      return { problem: matchedByTitle, wasCreated: false };
+    }
+    const created = await createProblem(
+      vehicle,
+      {
+        category: optionalProblem?.category || 'Engine',
+        title: requestedTitle,
+        symptoms: optionalProblem?.symptoms || '',
+        symptomTags: optionalProblem?.symptomTags || [],
+        dtcCodes: optionalProblem?.dtcCodes || [],
+        severity: optionalProblem?.severity || 'Medium',
+      },
+      user,
+    );
+    return { problem: created, wasCreated: true };
+  }
+
+  if (allExisting.length > 0) {
+    return { problem: allExisting[0], wasCreated: false };
+  }
+
+  const defaultProblem = await createProblem(
+    vehicle,
+    {
+      category: optionalProblem?.category || 'Engine',
+      title: 'General Maintenance & Repair',
+      symptoms: 'Routine maintenance, wear-item replacement, and common troubleshooting fixes for this vehicle.',
+      symptomTags: [],
+      dtcCodes: optionalProblem?.dtcCodes || [],
+      severity: optionalProblem?.severity || 'Low',
+    },
+    user,
+  );
+  return { problem: defaultProblem, wasCreated: true };
 }
 
 export async function createRepairGuide(
@@ -1092,6 +1442,8 @@ export async function createRepairGuide(
     `${vehicle.year} ${vehicle.make} ${vehicle.model}${vehicle.engine ? ` · ${vehicle.engine}` : ''}`,
     120,
   );
+  const safeAuthorName = clampStr(author.username || 'Mechanic', 50) || 'Mechanic';
+  const safeProblemTitle = clampStr(problem.title || 'Vehicle Issue', VALIDATION_LIMITS.problemTitleMax) || 'Vehicle Issue';
 
   const batch = writeBatch(db);
   batch.set(doc(db, 'guides', id), {
@@ -1099,10 +1451,10 @@ export async function createRepairGuide(
     vehicleId: vehicle.id,
     problemId: problem.id,
     vehicleLabel,
-    problemTitle: clampStr(problem.title, VALIDATION_LIMITS.problemTitleMax),
+    problemTitle: safeProblemTitle,
     category: problem.category,
     authorId: author.uid,
-    authorName: clampStr(author.username, 50),
+    authorName: safeAuthorName,
     authorPhotoUrl: clampStr(author.photoUrl, VALIDATION_LIMITS.photoUrlMax),
     authorReputation: Math.max(0, Math.round(author.reputationScore)),
     authorVerified: author.isVerifiedMechanic,
@@ -1689,16 +2041,47 @@ export async function addCarToMyGarage(
     mileage: number;
   },
 ): Promise<GarageCar> {
+  const cleanYear = Math.min(2030, Math.max(1950, Math.round(input.year || 2020)));
+  const cleanMake = clampStr(cleanVehicleField(input.make), VALIDATION_LIMITS.makeMax);
+  const cleanModel = clampStr(cleanVehicleField(input.model), VALIDATION_LIMITS.modelMax);
+  const cleanEngine = clampStr(cleanVehicleField(input.engine), VALIDATION_LIMITS.engineMax);
+
+  if (!cleanMake || !cleanModel) {
+    throw new Error('Vehicle make and model are required.');
+  }
+
+  // Prevent duplicate entries in My Garage
+  const existingCars = await fetchMyGarageCars(ownerId);
+  const duplicate = existingCars.find((car) => {
+    if (input.vehicleId && input.vehicleId !== 'custom' && car.vehicleId === input.vehicleId) {
+      return true;
+    }
+    return (
+      car.year === cleanYear &&
+      normalizeVehicleToken(car.make) === normalizeVehicleToken(cleanMake) &&
+      normalizeVehicleToken(car.model) === normalizeVehicleToken(cleanModel) &&
+      (!cleanEngine ||
+        !car.engine ||
+        normalizeVehicleToken(car.engine) === normalizeVehicleToken(cleanEngine))
+    );
+  });
+
+  if (duplicate) {
+    throw new Error(
+      `${duplicate.year} ${duplicate.make} ${duplicate.model} is already saved in your garage.`,
+    );
+  }
+
   const id = makeSafeId('gcar');
   const path = `garage_cars/${id}`;
   const payload = {
     id,
     ownerId,
     vehicleId: clampStr(input.vehicleId || 'custom', VALIDATION_LIMITS.idMax),
-    year: Math.min(2030, Math.max(1950, Math.round(input.year))),
-    make: clampStr(input.make, VALIDATION_LIMITS.makeMax),
-    model: clampStr(input.model, VALIDATION_LIMITS.modelMax),
-    engine: clampStr(input.engine, VALIDATION_LIMITS.engineMax),
+    year: cleanYear,
+    make: cleanMake,
+    model: cleanModel,
+    engine: cleanEngine,
     nickname: clampStr(input.nickname, VALIDATION_LIMITS.nicknameMax),
     mileage: Math.min(2000000, Math.max(0, Math.round(input.mileage || 0))),
     createdAt: serverTimestamp(),
@@ -1714,6 +2097,25 @@ export async function addCarToMyGarage(
     };
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function linkGarageCarToCatalogVehicle(
+  garageCarId: string,
+  vehicle: Vehicle,
+): Promise<void> {
+  const path = `garage_cars/${garageCarId}`;
+  try {
+    await updateDoc(doc(db, 'garage_cars', garageCarId), {
+      vehicleId: vehicle.id,
+      year: vehicle.year,
+      make: clampStr(vehicle.make, VALIDATION_LIMITS.makeMax),
+      model: clampStr(vehicle.model, VALIDATION_LIMITS.modelMax),
+      engine: clampStr(vehicle.engine, VALIDATION_LIMITS.engineMax),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
   }
 }
 
@@ -2240,7 +2642,11 @@ export async function fetchWalletSavingsSummary(): Promise<WalletSavingsSummary>
       merged.set(s.id, s);
     }
     for (const d of snap.docs) {
-      merged.set(d.id, mapWalletSaving(d.id, d.data() as Record<string, unknown>));
+      const mapped = mapWalletSaving(d.id, d.data() as Record<string, unknown>);
+      if (mapped.userId.startsWith('seed_') || REMOVED_GUIDE_ID_SET.has(mapped.guideId)) {
+        continue;
+      }
+      merged.set(d.id, mapped);
     }
 
     let siteTotalDollars = 0;
@@ -2373,6 +2779,7 @@ export async function fetchHelpQuestions(): Promise<HelpQuestion[]> {
       map.set(sq.id, sq);
     }
     for (const d of snap.docs) {
+      if (REMOVED_HELP_QUESTION_ID_SET.has(d.id)) continue;
       map.set(d.id, mapHelpQuestion(d.id, d.data() as Record<string, unknown>));
     }
     return Array.from(map.values()).sort(

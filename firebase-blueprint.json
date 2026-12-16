@@ -966,6 +966,39 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "MediaAsset": {
+      "title": "MediaAsset",
+      "description": "Compressed image asset stored persistently in Firestore for repair guide photos and user avatars.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "mimeType": {
+          "type": "string",
+          "enum": ["image/jpeg", "image/png", "image/webp"]
+        },
+        "dataUrl": {
+          "type": "string",
+          "minLength": 30,
+          "maxLength": 750000
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "ownerId", "mimeType", "dataUrl", "createdAt"]
     }
   },
   "firestore": {
@@ -1032,6 +1065,10 @@
     "/help_answers/{answerId}": {
       "schema": { "$ref": "#/entities/HelpAnswer" },
       "description": "Member and verified mechanic answers to Needs Help questions."
+    },
+    "/media/{mediaId}": {
+      "schema": { "$ref": "#/entities/MediaAsset" },
+      "description": "Persistent compressed image assets referenced by repair guides and profiles via media:<id>."
     }
   }
 }

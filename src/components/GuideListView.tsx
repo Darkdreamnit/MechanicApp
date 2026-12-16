@@ -21,6 +21,7 @@ import {
   type Vehicle,
   type WalletSavingsSummary,
 } from '../types/repair';
+import { MediaImage } from './MediaImage';
 
 type SortOption = 'highest_rated' | 'newest' | 'most_helpful';
 
@@ -271,7 +272,7 @@ export function GuideListView({
                           onClick={() => onOpenGuide(guide)}
                           className="relative aspect-[4/3] rounded-xl overflow-hidden bg-[#0B0D10] border border-white/10 group cursor-pointer"
                         >
-                          <img
+                          <MediaImage
                             src={photo.url}
                             alt={photo.caption || `${guide.title} photo ${idx + 1}`}
                             referrerPolicy="no-referrer"
@@ -332,11 +333,16 @@ export function GuideListView({
                     className="flex items-center gap-2.5 text-left group cursor-pointer min-h-[40px]"
                   >
                     {guide.authorPhotoUrl ? (
-                      <img
+                      <MediaImage
                         src={guide.authorPhotoUrl}
                         alt={guide.authorName}
                         referrerPolicy="no-referrer"
                         className="w-8 h-8 rounded-full object-cover border border-white/15 shrink-0"
+                        fallback={
+                          <div className="w-8 h-8 rounded-full bg-[#1F2735] border border-white/15 flex items-center justify-center text-xs font-semibold text-white shrink-0">
+                            {guide.authorName.slice(0, 2).toUpperCase()}
+                          </div>
+                        }
                       />
                     ) : (
                       <div className="w-8 h-8 rounded-full bg-[#1F2735] border border-white/15 flex items-center justify-center text-xs font-semibold text-white shrink-0">

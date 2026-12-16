@@ -16,6 +16,7 @@ import {
 import { useAuth } from '../context/AuthContext';
 import { getUserPublicProfile } from '../services/firestoreService';
 import { uploadRepairPhoto } from '../services/uploadService';
+import { MediaImage } from './MediaImage';
 import {
   type AccountType,
   type RepairGuide,
@@ -243,11 +244,16 @@ export function ProfileView({
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-5">
           <div className="flex items-center gap-4">
             {activeProfile.photoUrl ? (
-              <img
+              <MediaImage
                 src={activeProfile.photoUrl}
                 alt={activeProfile.username}
                 referrerPolicy="no-referrer"
                 className="w-16 h-16 sm:w-20 sm:h-20 rounded-2xl object-cover border border-white/15 shrink-0"
+                fallback={
+                  <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-2xl bg-[#1E2533] border border-white/15 flex items-center justify-center text-xl font-bold text-white shrink-0">
+                    {activeProfile.username.slice(0, 2).toUpperCase()}
+                  </div>
+                }
               />
             ) : (
               <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-2xl bg-[#1E2533] border border-white/15 flex items-center justify-center text-xl font-bold text-white shrink-0">

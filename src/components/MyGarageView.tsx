@@ -1,46 +1,151 @@
-import React, { useState } from 'react';
-import { ArrowRight, Car, Plus, Trash2, X } from 'lucide-react';
-import type { GarageCar, Vehicle } from '../types/repair';
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  AlertCircle,
+  ArrowRight,
+  Car,
+  Check,
+  Link2,
+  Plus,
+  Search,
+  Trash2,
+  Wrench,
+  X,
+} from 'lucide-react';
+import { DuplicateVehicleError } from '../services/firestoreService';
+import {
+  type GarageCar,
+  type Problem,
+  PROBLEM_CATEGORIES,
+  PROBLEM_SEVERITIES,
+  type ProblemCategory,
+  type ProblemSeverity,
+  type Vehicle,
+} from '../types/repair';
+import {
+  findMatchingCatalogVehicles,
+  formatVehicleTitle,
+  resolveCatalogVehicleForGarageCar,
+} from '../utils/vehicleMatching';
+
+export interface GarageAddSubmitInput {
+  mode: 'catalog' | 'new';
+  vehicleId: string;
+  year: number;
+  make: string;
+  model: string;
+  engine: string;
+  trim: string;
+  bodyStyle: string;
+  nickname: string;
+  mileage: number;
+  initialProblem?: {
+    category: ProblemCategory;
+    title: string;
+    symptoms: string;
+    dtcCodes: string[];
+    severity: ProblemSeverity;
+  };
+  openPostFixAfter?: boolean;
+}
 
 interface MyGarageViewProps {
   garageCars: GarageCar[];
   catalogVehicles: Vehicle[];
+  problems: Problem[];
   isSignedIn: boolean;
+  isEmailVerified: boolean;
+  allowCommunityVehicles: boolean;
+  isAdmin: boolean;
   onRequireAuth: () => void;
+  onOpenProfile: () => void;
   onOpenVehicleProblems: (vehicleId: string) => void;
-  onAddCar: (input: {
-    vehicleId: string;
-    year: number;
-    make: string;
-    model: string;
-    engine: string;
-    nickname: string;
-    mileage: number;
-  }) => Promise<void>;
+  onOpenPostFix: (vehicle: Vehicle, problem?: Problem) => void;
+  onAddCar: (input: GarageAddSubmitInput) => Promise<void>;
+  onAddExistingVehicleToGarage: (
+    vehicle: Vehicle,
+    options?: { nickname?: string; mileage?: number; openPostFixAfter?: boolean },
+  ) => Promise<void>;
+  onLinkLegacyCar: (car: GarageCar) => Promise<void>;
   onRemoveCar: (garageCarId: string) => Promise<void>;
 }
 
 export function MyGarageView({
   garageCars,
   catalogVehicles,
+  problems,
   isSignedIn,
+  isEmailVerified,
+  allowCommunityVehicles,
+  isAdmin,
   onRequireAuth,
+  onOpenProfile,
   onOpenVehicleProblems,
+  onOpenPostFix,
   onAddCar,
+  onAddExistingVehicleToGarage,
+  onLinkLegacyCar,
   onRemoveCar,
 }: MyGarageViewProps) {
   const [showAdd, setShowAdd] = useState(false);
-  const [selectedCatalogId, setSelectedCatalogId] = useState<string>(
-    catalogVehicles[0]?.id || 'custom',
+  const [entryMode, setEntryMode] = useState<'catalog' | 'new'>(
+    catalogVehicles.length > 0 ? 'catalog' : 'new',
   );
+  const [catalogSearch, setCatalogSearch] = useState('');
+  const [selectedCatalogId, setSelectedCatalogId] = useState<string>(
+    catalogVehicles[0]?.id || '',
+  );
+
+  // New vehicle fields
   const [customYear, setCustomYear] = useState('2020');
   const [customMake, setCustomMake] = useState('');
   const [customModel, setCustomModel] = useState('');
   const [customEngine, setCustomEngine] = useState('');
+  const [customTrim, setCustomTrim] = useState('');
+  const [customBodyStyle, setCustomBodyStyle] = useState('Sedan');
+
+  // Linked catalog problem fields (for new vehicles)
+  const [customProblemEnabled, setCustomProblemEnabled] = useState(false);
+  const [probCategory, setProbCategory] = useState<ProblemCategory>('Engine');
+  const [probTitle, setProbTitle] = useState('');
+  const [probSymptoms, setProbSymptoms] = useState('');
+  const [probCodes, setProbCodes] = useState('');
+  const [probSeverity, setProbSeverity] = useState<ProblemSeverity>('Medium');
+
   const [nickname, setNickname] = useState('');
   const [mileage, setMileage] = useState('65000');
   const [busy, setBusy] = useState(false);
+  const [linkingId, setLinkingId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [duplicateSuggestion, setDuplicateSuggestion] = useState<Vehicle | null>(null);
+
+  const canCreateCommunityVehicle = allowCommunityVehicles || isAdmin;
+
+  useEffect(() => {
+    if (!selectedCatalogId && catalogVehicles.length > 0) {
+      setSelectedCatalogId(catalogVehicles[0].id);
+    }
+  }, [catalogVehicles, selectedCatalogId]);
+
+  const filteredCatalogVehicles = useMemo(() => {
+    const q = catalogSearch.trim().toLowerCase();
+    if (!q) return catalogVehicles;
+    return catalogVehicles.filter((v) =>
+      `${v.year} ${v.make} ${v.model} ${v.engine} ${v.trim}`.toLowerCase().includes(q),
+    );
+  }, [catalogVehicles, catalogSearch]);
+
+  const liveVehicleMatches = useMemo(() => {
+    if (entryMode !== 'new') return { exactMatch: null, sameModelMatches: [] };
+    return findMatchingCatalogVehicles(catalogVehicles, {
+      year: Number(customYear),
+      make: customMake,
+      model: customModel,
+      engine: customEngine,
+    });
+  }, [entryMode, catalogVehicles, customYear, customMake, customModel, customEngine]);
+
+  const isVehicleAlreadyInGarage = (vehicleId: string) =>
+    garageCars.some((g) => g.vehicleId === vehicleId);
 
   if (!isSignedIn) {
     return (
@@ -65,43 +170,164 @@ export function MyGarageView({
     );
   }
 
-  async function handleSubmit(e: React.FormEvent) {
-    e.preventDefault();
+  function resetAddModal(defaultMode?: 'catalog' | 'new') {
     setError(null);
-    setBusy(true);
-    try {
+    setDuplicateSuggestion(null);
+    setCatalogSearch('');
+    setSelectedCatalogId(catalogVehicles[0]?.id || '');
+    setEntryMode(defaultMode || (catalogVehicles.length > 0 ? 'catalog' : 'new'));
+    setCustomYear('2020');
+    setCustomMake('');
+    setCustomModel('');
+    setCustomEngine('');
+    setCustomTrim('');
+    setCustomBodyStyle('Sedan');
+    setCustomProblemEnabled(false);
+    setProbCategory('Engine');
+    setProbTitle('');
+    setProbSymptoms('');
+    setProbCodes('');
+    setProbSeverity('Medium');
+    setNickname('');
+    setMileage('65000');
+  }
+
+  function openAddModal() {
+    resetAddModal();
+    setShowAdd(true);
+  }
+
+  async function handleSaveWithAction(openPostFixAfter: boolean) {
+    setError(null);
+    setDuplicateSuggestion(null);
+
+    if (!isEmailVerified) {
+      setError('Please verify your email address in Profile before adding vehicles to My Garage.');
+      return;
+    }
+
+    if (entryMode === 'catalog') {
       const catVeh = catalogVehicles.find((v) => v.id === selectedCatalogId);
-      if (catVeh && selectedCatalogId !== 'custom') {
+      if (!catVeh) {
+        setError('Please select a vehicle from the catalog or switch to Add New Vehicle.');
+        return;
+      }
+      if (isVehicleAlreadyInGarage(catVeh.id)) {
+        setError(`${formatVehicleTitle(catVeh)} is already in your garage.`);
+        return;
+      }
+
+      setBusy(true);
+      try {
         await onAddCar({
+          mode: 'catalog',
           vehicleId: catVeh.id,
           year: catVeh.year,
           make: catVeh.make,
           model: catVeh.model,
           engine: catVeh.engine,
+          trim: catVeh.trim,
+          bodyStyle: catVeh.bodyStyle,
           nickname: nickname.trim(),
           mileage: Number(mileage) || 0,
+          openPostFixAfter,
         });
-      } else {
-        if (!customMake.trim() || !customModel.trim()) {
-          throw new Error('Make and Model are required.');
-        }
-        await onAddCar({
-          vehicleId: 'custom',
-          year: Number(customYear) || 2020,
-          make: customMake.trim(),
-          model: customModel.trim(),
-          engine: customEngine.trim(),
-          nickname: nickname.trim(),
-          mileage: Number(mileage) || 0,
-        });
+        setShowAdd(false);
+      } catch (err) {
+        setError(err instanceof Error ? err.message : 'Failed to save car.');
+      } finally {
+        setBusy(false);
       }
-      setNickname('');
-      setCustomMake('');
-      setCustomModel('');
-      setCustomEngine('');
+      return;
+    }
+
+    // New vehicle mode
+    if (!canCreateCommunityVehicle) {
+      setError('Adding unlisted vehicles is currently restricted to administrators. Pick an existing listed vehicle instead.');
+      return;
+    }
+    const yearNum = Number(customYear);
+    if (!Number.isFinite(yearNum) || yearNum < 1950 || yearNum > 2030) {
+      setError('Please enter a valid model year between 1950 and 2030.');
+      return;
+    }
+    if (!customMake.trim() || !customModel.trim()) {
+      setError('Make and Model are required.');
+      return;
+    }
+    if (liveVehicleMatches.exactMatch) {
+      setDuplicateSuggestion(liveVehicleMatches.exactMatch);
+      setError(
+        `${formatVehicleTitle(liveVehicleMatches.exactMatch)} is already listed in the catalog. Add that existing vehicle to your garage below instead of creating a duplicate.`,
+      );
+      return;
+    }
+    if (customProblemEnabled && probTitle.trim().length > 0 && probTitle.trim().length < 4) {
+      setError('Problem title must be at least 4 characters (or leave blank to link General Maintenance & Repair).');
+      return;
+    }
+
+    const codes = probCodes
+      .split(/[\s,]+/)
+      .map((c) => c.trim().toUpperCase())
+      .filter(Boolean);
+
+    setBusy(true);
+    try {
+      await onAddCar({
+        mode: 'new',
+        vehicleId: 'custom',
+        year: Math.round(yearNum),
+        make: customMake.trim(),
+        model: customModel.trim(),
+        engine: customEngine.trim(),
+        trim: customTrim.trim(),
+        bodyStyle: customBodyStyle,
+        nickname: nickname.trim(),
+        mileage: Number(mileage) || 0,
+        initialProblem: {
+          category: probCategory,
+          title: customProblemEnabled ? probTitle.trim() : '',
+          symptoms: customProblemEnabled ? probSymptoms.trim() : '',
+          dtcCodes: customProblemEnabled ? codes : [],
+          severity: customProblemEnabled ? probSeverity : 'Low',
+        },
+        openPostFixAfter,
+      });
       setShowAdd(false);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to save car.');
+      if (err instanceof DuplicateVehicleError) {
+        setDuplicateSuggestion(err.existingVehicle);
+        setError(
+          `${formatVehicleTitle(err.existingVehicle)} is already posted in the catalog. You can add it straight to your garage below.`,
+        );
+      } else {
+        setError(err instanceof Error ? err.message : 'Failed to save car.');
+      }
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleAddMatchedCatalogCar(
+    vehicle: Vehicle,
+    openPostFixAfter = false,
+  ) {
+    setError(null);
+    if (!isEmailVerified) {
+      setError('Please verify your email address in Profile before adding vehicles to My Garage.');
+      return;
+    }
+    setBusy(true);
+    try {
+      await onAddExistingVehicleToGarage(vehicle, {
+        nickname: nickname.trim(),
+        mileage: Number(mileage) || 60000,
+        openPostFixAfter,
+      });
+      setShowAdd(false);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to add vehicle to your garage.');
     } finally {
       setBusy(false);
     }
@@ -113,30 +339,48 @@ export function MyGarageView({
         <div>
           <h1 className="text-2xl sm:text-3xl font-bold text-white">My Garage</h1>
           <p className="text-sm text-slate-400 mt-1">
-            Save your vehicles for one-click access to known problems and top-rated fixes.
+            Save listed vehicles or add new ones linked directly to catalog problems so you can post fixes immediately.
           </p>
         </div>
 
         <button
           type="button"
-          onClick={() => setShowAdd(true)}
-          className="inline-flex items-center justify-center gap-2 min-h-[44px] px-4 rounded-xl bg-[#F97316] hover:bg-[#EA580C] text-slate-950 font-semibold text-sm whitespace-nowrap shrink-0 transition-colors"
+          onClick={openAddModal}
+          className="inline-flex items-center justify-center gap-2 min-h-[44px] px-4 rounded-xl bg-[#F97316] hover:bg-[#EA580C] text-slate-950 font-semibold text-sm whitespace-nowrap shrink-0 transition-colors cursor-pointer"
         >
           <Plus className="w-4 h-4" />
           Add Vehicle to Garage
         </button>
       </div>
 
+      {!isEmailVerified && (
+        <div className="bg-amber-500/10 border border-amber-500/30 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-start gap-2.5 text-xs sm:text-sm text-amber-200">
+            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-amber-400" />
+            <span>
+              Verify your email address before saving new vehicles or posting fixes.
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={onOpenProfile}
+            className="min-h-[38px] px-3.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 text-amber-100 text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            Go to Profile
+          </button>
+        </div>
+      )}
+
       {garageCars.length === 0 ? (
         <div className="bg-[#131720] border border-white/10 rounded-2xl p-8 text-center space-y-4">
           <p className="text-base font-medium text-white">Your garage bay is empty.</p>
           <p className="text-sm text-slate-400">
-            Add your car so you can jump straight to its common repairs anytime.
+            Add your car so you can jump straight to its catalog problems and post repair guides anytime.
           </p>
           <button
             type="button"
-            onClick={() => setShowAdd(true)}
-            className="inline-flex items-center gap-2 min-h-[44px] px-5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-sm font-semibold transition-colors"
+            onClick={openAddModal}
+            className="inline-flex items-center gap-2 min-h-[44px] px-5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-sm font-semibold transition-colors cursor-pointer"
           >
             <Plus className="w-4 h-4" />
             Add First Vehicle
@@ -145,13 +389,10 @@ export function MyGarageView({
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
           {garageCars.map((car) => {
-            const matchedCatalog = catalogVehicles.find(
-              (v) =>
-                v.id === car.vehicleId ||
-                (v.year === car.year &&
-                  v.make.toLowerCase() === car.make.toLowerCase() &&
-                  v.model.toLowerCase() === car.model.toLowerCase()),
-            );
+            const matchedCatalog = resolveCatalogVehicleForGarageCar(car, catalogVehicles);
+            const liveProblems = matchedCatalog
+              ? problems.filter((p) => p.vehicleId === matchedCatalog.id)
+              : [];
 
             return (
               <div
@@ -174,7 +415,7 @@ export function MyGarageView({
                       type="button"
                       onClick={() => onRemoveCar(car.id)}
                       aria-label={`Remove ${car.year} ${car.make} ${car.model}`}
-                      className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-slate-500 hover:text-red-400 hover:bg-red-500/10 transition-colors"
+                      className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-slate-500 hover:text-red-400 hover:bg-red-500/10 transition-colors cursor-pointer"
                     >
                       <Trash2 className="w-4 h-4" />
                     </button>
@@ -189,19 +430,51 @@ export function MyGarageView({
                 </div>
 
                 {matchedCatalog ? (
-                  <button
-                    type="button"
-                    onClick={() => onOpenVehicleProblems(matchedCatalog.id)}
-                    className="w-full inline-flex items-center justify-center gap-2 min-h-[44px] px-4 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold transition-colors"
-                  >
-                    <span>
-                      Inspect Common Problems ({matchedCatalog.problemCount})
-                    </span>
-                    <ArrowRight className="w-4 h-4" />
-                  </button>
+                  <div className="space-y-2">
+                    <button
+                      type="button"
+                      onClick={() => onOpenVehicleProblems(matchedCatalog.id)}
+                      className="w-full inline-flex items-center justify-center gap-2 min-h-[42px] px-4 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold transition-colors cursor-pointer"
+                    >
+                      <span>
+                        Inspect Problems ({liveProblems.length})
+                      </span>
+                      <ArrowRight className="w-4 h-4" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onOpenPostFix(matchedCatalog, liveProblems[0])}
+                      className="w-full inline-flex items-center justify-center gap-2 min-h-[40px] px-4 rounded-xl bg-[#1D2432] hover:bg-[#273145] border border-white/10 text-[#F97316] text-xs font-semibold transition-colors cursor-pointer"
+                    >
+                      <Wrench className="w-3.5 h-3.5" />
+                      <span>Post a Fix for This Vehicle</span>
+                    </button>
+                  </div>
                 ) : (
-                  <div className="text-xs text-slate-500 pt-2 border-t border-white/10">
-                    Custom vehicle (not linked to catalog problems yet)
+                  <div className="pt-2 border-t border-white/10 space-y-2.5">
+                    <p className="text-xs text-amber-300">
+                      Not linked to a catalog problem yet.
+                    </p>
+                    <button
+                      type="button"
+                      disabled={linkingId === car.id}
+                      onClick={async () => {
+                        setLinkingId(car.id);
+                        try {
+                          await onLinkLegacyCar(car);
+                        } finally {
+                          setLinkingId(null);
+                        }
+                      }}
+                      className="w-full inline-flex items-center justify-center gap-2 min-h-[40px] px-4 rounded-xl bg-[#F97316] hover:bg-[#EA580C] text-slate-950 text-xs font-semibold disabled:opacity-50 transition-colors cursor-pointer"
+                    >
+                      <Link2 className="w-3.5 h-3.5" />
+                      <span>
+                        {linkingId === car.id
+                          ? 'Linking to Catalog...'
+                          : 'Link to Catalog & Post Fix'}
+                      </span>
+                    </button>
                   </div>
                 )}
               </div>
@@ -217,76 +490,382 @@ export function MyGarageView({
           aria-modal="true"
           aria-label="Add car to My Garage"
         >
-          <div className="w-full max-w-md bg-[#131720] border border-white/10 rounded-2xl p-6 space-y-4">
-            <div className="flex items-center justify-between">
-              <h3 className="text-lg font-semibold text-white">Add Car to My Garage</h3>
+          <div className="w-full max-w-lg max-h-[92vh] overflow-y-auto bg-[#131720] border border-white/10 rounded-2xl p-6 space-y-4">
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <h3 className="text-lg font-semibold text-white">Add Car to My Garage</h3>
+                <p className="text-xs text-slate-400 mt-0.5">
+                  Pick a listed vehicle or add a new one—every car is linked to a catalog problem so you can post fixes right away.
+                </p>
+              </div>
               <button
                 type="button"
                 onClick={() => setShowAdd(false)}
                 aria-label="Close modal"
-                className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-slate-400 hover:text-white"
+                className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-slate-400 hover:text-white cursor-pointer"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
+            {/* Mode Switcher */}
+            <div className="grid grid-cols-2 gap-2 p-1 rounded-xl bg-[#0B0D10] border border-white/10">
+              <button
+                type="button"
+                onClick={() => {
+                  setEntryMode('catalog');
+                  setError(null);
+                  setDuplicateSuggestion(null);
+                }}
+                className={`min-h-[40px] px-3 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                  entryMode === 'catalog'
+                    ? 'bg-blue-600 text-white'
+                    : 'text-slate-400 hover:text-white'
+                }`}
+              >
+                Listed Vehicles ({catalogVehicles.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setEntryMode('new');
+                  setError(null);
+                  setDuplicateSuggestion(null);
+                }}
+                className={`min-h-[40px] px-3 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                  entryMode === 'new'
+                    ? 'bg-[#F97316] text-slate-950'
+                    : 'text-slate-400 hover:text-white'
+                }`}
+              >
+                + Add Unlisted Vehicle
+              </button>
+            </div>
+
             {error && (
-              <p className="p-3 rounded-xl bg-red-500/10 border border-red-500/30 text-xs text-red-200">
-                {error}
-              </p>
+              <div className="p-3 rounded-xl bg-red-500/10 border border-red-500/30 text-xs text-red-200 space-y-2">
+                <p>{error}</p>
+                {duplicateSuggestion && (
+                  <div className="flex flex-wrap gap-2 pt-1">
+                    {isVehicleAlreadyInGarage(duplicateSuggestion.id) ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowAdd(false);
+                          onOpenVehicleProblems(duplicateSuggestion.id);
+                        }}
+                        className="inline-flex items-center gap-1.5 min-h-[36px] px-3 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold cursor-pointer"
+                      >
+                        <Check className="w-3.5 h-3.5" />
+                        Already in Garage · Open Vehicle
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => handleAddMatchedCatalogCar(duplicateSuggestion, false)}
+                        className="inline-flex items-center gap-1.5 min-h-[36px] px-3 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-semibold cursor-pointer disabled:opacity-50"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        Add Existing Vehicle to My Garage
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
             )}
 
-            <form onSubmit={handleSubmit} className="space-y-3.5">
-              <label className="block space-y-1">
-                <span className="text-xs font-medium text-slate-300">Select Vehicle</span>
-                <select
-                  value={selectedCatalogId}
-                  onChange={(e) => setSelectedCatalogId(e.target.value)}
-                  className="w-full min-h-[44px] px-3 rounded-xl bg-[#0B0D10] border border-white/10 text-sm text-white"
-                >
-                  {catalogVehicles.map((v) => (
-                    <option key={v.id} value={v.id}>
-                      {v.year} {v.make} {v.model} ({v.engine})
-                    </option>
-                  ))}
-                  <option value="custom">Enter a different vehicle...</option>
-                </select>
-              </label>
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                handleSaveWithAction(false);
+              }}
+              className="space-y-4"
+            >
+              {entryMode === 'catalog' ? (
+                <div className="space-y-2.5">
+                  {catalogVehicles.length > 5 && (
+                    <div className="relative">
+                      <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                      <input
+                        type="search"
+                        value={catalogSearch}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setCatalogSearch(val);
+                          const q = val.trim().toLowerCase();
+                          const firstMatch = catalogVehicles.find((v) =>
+                            `${v.year} ${v.make} ${v.model} ${v.engine} ${v.trim}`
+                              .toLowerCase()
+                              .includes(q),
+                          );
+                          if (firstMatch) setSelectedCatalogId(firstMatch.id);
+                        }}
+                        placeholder="Search listed vehicles..."
+                        className="w-full min-h-[40px] pl-9 pr-3 rounded-xl bg-[#0B0D10] border border-white/10 text-xs text-white"
+                      />
+                    </div>
+                  )}
 
-              {selectedCatalogId === 'custom' && (
-                <div className="space-y-3 p-3.5 rounded-xl bg-[#0B0D10] border border-white/10">
-                  <div className="grid grid-cols-3 gap-2">
-                    <input
-                      type="number"
-                      min={1950}
-                      max={2030}
-                      value={customYear}
-                      onChange={(e) => setCustomYear(e.target.value)}
-                      placeholder="Year"
-                      className="min-h-[42px] px-3 rounded-lg bg-[#131720] border border-white/10 text-xs text-white"
-                    />
-                    <input
-                      type="text"
-                      value={customMake}
-                      onChange={(e) => setCustomMake(e.target.value)}
-                      placeholder="Make"
-                      className="min-h-[42px] px-3 rounded-lg bg-[#131720] border border-white/10 text-xs text-white"
-                    />
-                    <input
-                      type="text"
-                      value={customModel}
-                      onChange={(e) => setCustomModel(e.target.value)}
-                      placeholder="Model"
-                      className="min-h-[42px] px-3 rounded-lg bg-[#131720] border border-white/10 text-xs text-white"
-                    />
+                  <label className="block space-y-1">
+                    <span className="text-xs font-medium text-slate-300">Select Listed Vehicle</span>
+                    <select
+                      value={selectedCatalogId}
+                      onChange={(e) => setSelectedCatalogId(e.target.value)}
+                      className="w-full min-h-[44px] px-3 rounded-xl bg-[#0B0D10] border border-white/10 text-sm text-white"
+                    >
+                      {filteredCatalogVehicles.length === 0 ? (
+                        <option value="">No listed vehicles match search</option>
+                      ) : (
+                        filteredCatalogVehicles.map((v) => {
+                          const inGarage = isVehicleAlreadyInGarage(v.id);
+                          return (
+                            <option key={v.id} value={v.id}>
+                              {formatVehicleTitle(v)}
+                              {inGarage ? ' (Already in My Garage)' : ''}
+                            </option>
+                          );
+                        })
+                      )}
+                    </select>
+                  </label>
+
+                  {selectedCatalogId && isVehicleAlreadyInGarage(selectedCatalogId) && (
+                    <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/30 flex flex-wrap items-center justify-between gap-2 text-xs text-emerald-200">
+                      <span>This vehicle is already saved in your garage.</span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowAdd(false);
+                          onOpenVehicleProblems(selectedCatalogId);
+                        }}
+                        className="font-semibold text-white underline cursor-pointer"
+                      >
+                        Open Problems
+                      </button>
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  <div className="p-3.5 rounded-xl bg-[#0B0D10] border border-white/10 space-y-3">
+                    <div className="grid grid-cols-3 gap-2">
+                      <label className="space-y-1">
+                        <span className="text-[11px] text-slate-400">Year</span>
+                        <input
+                          type="number"
+                          required
+                          min={1950}
+                          max={2030}
+                          value={customYear}
+                          onChange={(e) => setCustomYear(e.target.value)}
+                          placeholder="2020"
+                          className="w-full min-h-[42px] px-3 rounded-lg bg-[#131720] border border-white/10 text-xs text-white"
+                        />
+                      </label>
+                      <label className="space-y-1">
+                        <span className="text-[11px] text-slate-400">Make</span>
+                        <input
+                          type="text"
+                          required
+                          maxLength={50}
+                          value={customMake}
+                          onChange={(e) => setCustomMake(e.target.value)}
+                          placeholder="e.g. Mazda"
+                          className="w-full min-h-[42px] px-3 rounded-lg bg-[#131720] border border-white/10 text-xs text-white"
+                        />
+                      </label>
+                      <label className="space-y-1">
+                        <span className="text-[11px] text-slate-400">Model</span>
+                        <input
+                          type="text"
+                          required
+                          maxLength={60}
+                          value={customModel}
+                          onChange={(e) => setCustomModel(e.target.value)}
+                          placeholder="e.g. CX-5"
+                          className="w-full min-h-[42px] px-3 rounded-lg bg-[#131720] border border-white/10 text-xs text-white"
+                        />
+                      </label>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                      <label className="space-y-1 sm:col-span-2">
+                        <span className="text-[11px] text-slate-400">Engine</span>
+                        <input
+                          type="text"
+                          maxLength={80}
+                          value={customEngine}
+                          onChange={(e) => setCustomEngine(e.target.value)}
+                          placeholder="e.g. 2.0L Turbo"
+                          className="w-full min-h-[42px] px-3 rounded-lg bg-[#131720] border border-white/10 text-xs text-white"
+                        />
+                      </label>
+                      <label className="space-y-1">
+                        <span className="text-[11px] text-slate-400">Body Style</span>
+                        <select
+                          value={customBodyStyle}
+                          onChange={(e) => setCustomBodyStyle(e.target.value)}
+                          className="w-full min-h-[42px] px-2.5 rounded-lg bg-[#131720] border border-white/10 text-xs text-white"
+                        >
+                          <option value="Sedan">Sedan</option>
+                          <option value="SUV">SUV</option>
+                          <option value="Truck">Truck</option>
+                          <option value="Hatchback">Hatchback</option>
+                          <option value="Coupe">Coupe</option>
+                          <option value="Wagon">Wagon</option>
+                          <option value="Van">Van</option>
+                        </select>
+                      </label>
+                    </div>
+
+                    <label className="block space-y-1">
+                      <span className="text-[11px] text-slate-400">Trim (optional)</span>
+                      <input
+                        type="text"
+                        maxLength={60}
+                        value={customTrim}
+                        onChange={(e) => setCustomTrim(e.target.value)}
+                        placeholder="e.g. Quattro / Touring / EX-L"
+                        className="w-full min-h-[40px] px-3 rounded-lg bg-[#131720] border border-white/10 text-xs text-white"
+                      />
+                    </label>
                   </div>
-                  <input
-                    type="text"
-                    value={customEngine}
-                    onChange={(e) => setCustomEngine(e.target.value)}
-                    placeholder="Engine (optional, e.g. 2.0L Turbo)"
-                    className="w-full min-h-[42px] px-3 rounded-lg bg-[#131720] border border-white/10 text-xs text-white"
-                  />
+
+                  {/* Live Duplicate / Already-Posted Detection */}
+                  {liveVehicleMatches.sameModelMatches.length > 0 && (
+                    <div className="p-3.5 rounded-xl bg-blue-500/10 border border-blue-500/30 space-y-2.5">
+                      <div className="text-xs font-semibold text-blue-200">
+                        {liveVehicleMatches.exactMatch
+                          ? 'Already posted in catalog (duplicates are prevented):'
+                          : 'Matching vehicle(s) already listed in catalog:'}
+                      </div>
+                      <div className="space-y-2">
+                        {liveVehicleMatches.sameModelMatches.map((match) => {
+                          const alreadySaved = isVehicleAlreadyInGarage(match.id);
+                          const matchProbCount = problems.filter(
+                            (p) => p.vehicleId === match.id,
+                          ).length;
+                          return (
+                            <div
+                              key={match.id}
+                              className="p-2.5 rounded-lg bg-[#0B0D10] border border-white/10 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
+                            >
+                              <div className="text-xs">
+                                <div className="font-semibold text-white">
+                                  {formatVehicleTitle(match)}
+                                </div>
+                                <div className="text-[11px] text-slate-400">
+                                  {matchProbCount} problems · {match.guideCount} fixes
+                                </div>
+                              </div>
+                              {alreadySaved ? (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setShowAdd(false);
+                                    onOpenVehicleProblems(match.id);
+                                  }}
+                                  className="inline-flex items-center justify-center gap-1 min-h-[36px] px-3 rounded-lg bg-emerald-600/20 border border-emerald-500/40 text-emerald-200 text-xs font-semibold whitespace-nowrap cursor-pointer"
+                                >
+                                  <Check className="w-3.5 h-3.5" />
+                                  In My Garage
+                                </button>
+                              ) : (
+                                <button
+                                  type="button"
+                                  disabled={busy}
+                                  onClick={() => handleAddMatchedCatalogCar(match, false)}
+                                  className="inline-flex items-center justify-center gap-1 min-h-[36px] px-3 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold whitespace-nowrap cursor-pointer disabled:opacity-50"
+                                >
+                                  <Plus className="w-3.5 h-3.5" />
+                                  Add Posted Vehicle to Garage
+                                </button>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Linked Catalog Problem Setup */}
+                  <div className="p-3.5 rounded-xl bg-[#0B0D10] border border-white/10 space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <div>
+                        <span className="text-xs font-semibold text-white block">
+                          Linked Catalog Problem
+                        </span>
+                        <span className="text-[11px] text-slate-400">
+                          {customProblemEnabled
+                            ? 'Customize the first catalog problem for this vehicle.'
+                            : 'Links "General Maintenance & Repair" automatically so you can post a fix right away.'}
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setCustomProblemEnabled((v) => !v)}
+                        className="min-h-[34px] px-3 rounded-lg bg-[#1D2432] hover:bg-[#273145] text-xs font-medium text-blue-300 whitespace-nowrap shrink-0 cursor-pointer"
+                      >
+                        {customProblemEnabled ? 'Use Default' : 'Specify Problem'}
+                      </button>
+                    </div>
+
+                    {customProblemEnabled && (
+                      <div className="space-y-2.5 pt-2 border-t border-white/10">
+                        <div className="grid grid-cols-2 gap-2">
+                          <select
+                            value={probCategory}
+                            onChange={(e) => setProbCategory(e.target.value as ProblemCategory)}
+                            className="min-h-[40px] px-2.5 rounded-lg bg-[#131720] border border-white/10 text-xs text-white"
+                          >
+                            {PROBLEM_CATEGORIES.map((c) => (
+                              <option key={c} value={c}>
+                                {c}
+                              </option>
+                            ))}
+                          </select>
+                          <select
+                            value={probSeverity}
+                            onChange={(e) => setProbSeverity(e.target.value as ProblemSeverity)}
+                            className="min-h-[40px] px-2.5 rounded-lg bg-[#131720] border border-white/10 text-xs text-white"
+                          >
+                            {PROBLEM_SEVERITIES.map((s) => (
+                              <option key={s} value={s}>
+                                {s}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+
+                        <input
+                          type="text"
+                          maxLength={140}
+                          value={probTitle}
+                          onChange={(e) => setProbTitle(e.target.value)}
+                          placeholder="Problem title (e.g. Coolant leak at water pump)"
+                          className="w-full min-h-[40px] px-3 rounded-lg bg-[#131720] border border-white/10 text-xs text-white"
+                        />
+
+                        <input
+                          type="text"
+                          value={probCodes}
+                          onChange={(e) => setProbCodes(e.target.value.toUpperCase())}
+                          placeholder="OBD-II Code(s) optional (e.g. P0128)"
+                          className="w-full min-h-[40px] px-3 rounded-lg bg-[#131720] border border-white/10 font-mono text-xs text-white"
+                        />
+
+                        <textarea
+                          rows={2}
+                          maxLength={400}
+                          value={probSymptoms}
+                          onChange={(e) => setProbSymptoms(e.target.value)}
+                          placeholder="Symptoms (optional)..."
+                          className="w-full p-2.5 rounded-lg bg-[#131720] border border-white/10 text-xs text-white"
+                        />
+                      </div>
+                    )}
+                  </div>
                 </div>
               )}
 
@@ -298,7 +877,7 @@ export function MyGarageView({
                     maxLength={60}
                     value={nickname}
                     onChange={(e) => setNickname(e.target.value)}
-                    placeholder="e.g. Daily Civic"
+                    placeholder="e.g. Daily Driver"
                     className="w-full min-h-[44px] px-3 rounded-xl bg-[#0B0D10] border border-white/10 text-sm text-white"
                   />
                 </label>
@@ -316,18 +895,27 @@ export function MyGarageView({
                 </label>
               </div>
 
-              <div className="flex justify-end gap-2.5 pt-2">
+              <div className="flex flex-wrap justify-end gap-2 pt-2 border-t border-white/10">
                 <button
                   type="button"
                   onClick={() => setShowAdd(false)}
-                  className="min-h-[44px] px-4 rounded-xl bg-[#1D2432] text-slate-200 text-sm font-medium"
+                  className="min-h-[44px] px-4 rounded-xl bg-[#1D2432] text-slate-200 text-sm font-medium cursor-pointer"
                 >
                   Cancel
                 </button>
                 <button
+                  type="button"
+                  disabled={busy || (entryMode === 'new' && Boolean(liveVehicleMatches.exactMatch))}
+                  onClick={() => handleSaveWithAction(true)}
+                  className="inline-flex items-center gap-1.5 min-h-[44px] px-4 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-sm font-semibold disabled:opacity-50 cursor-pointer"
+                >
+                  <Wrench className="w-4 h-4" />
+                  {busy ? 'Saving...' : 'Save & Post a Fix'}
+                </button>
+                <button
                   type="submit"
-                  disabled={busy}
-                  className="min-h-[44px] px-5 rounded-xl bg-[#F97316] hover:bg-[#EA580C] text-slate-950 text-sm font-semibold disabled:opacity-50"
+                  disabled={busy || (entryMode === 'new' && Boolean(liveVehicleMatches.exactMatch))}
+                  className="min-h-[44px] px-5 rounded-xl bg-[#F97316] hover:bg-[#EA580C] text-slate-950 text-sm font-semibold disabled:opacity-50 cursor-pointer"
                 >
                   {busy ? 'Saving...' : 'Save to Garage'}
                 </button>
