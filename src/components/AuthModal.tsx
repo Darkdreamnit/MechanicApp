@@ -331,7 +331,7 @@ export function AuthModal({ open, onClose }: AuthModalProps) {
               d="M12 23c3.2 0 6-1.1 8-3l-3.7-2.9c-1.1.7-2.5 1.2-4.3 1.2-3.1 0-5.8-2.1-6.7-5l-3.7 2.8C3.5 20.4 7.4 23 12 23z"
             />
           </svg>
-          {mode === 'signup' ? 'Sign up with Google' : 'Continue with Google'}
+          {mode === 'signup' ? 'Sign up for TorqueBay with Google' : 'Continue to TorqueBay with Google'}
         </button>
 
         <div className="flex items-center gap-3 text-xs text-slate-500">

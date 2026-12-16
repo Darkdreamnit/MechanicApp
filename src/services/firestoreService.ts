@@ -17,12 +17,15 @@ import {
   writeBatch,
 } from 'firebase/firestore';
 import {
+  ADMIN_AUTHOR_PROFILE,
+  ADMIN_DIYER_BIO,
+  ADMIN_DIYER_CERT,
+  LEGACY_SEED_AUTHOR_ID,
   MAIN_VEHICLE_ID,
   REMOVED_STARTER_GUIDE_IDS,
   REMOVED_STARTER_HELP_QUESTION_IDS,
   REMOVED_STARTER_PROBLEM_IDS,
   REMOVED_STARTER_VEHICLE_IDS,
-  SAMPLE_MECHANIC_PROFILE,
   STARTER_GUIDES,
   STARTER_HELP_QUESTIONS,
   STARTER_PROBLEMS,
@@ -30,6 +33,7 @@ import {
   STARTER_WALLET_SAVINGS,
 } from '../data/seedCatalog';
 import { BOOTSTRAP_ADMIN_EMAIL, db, handleFirestoreError, OperationType } from '../lib/firebase';
+import { deleteStoredMedia } from './uploadService';
 import {
   type AccountType,
   type AdminRole,
@@ -366,9 +370,9 @@ export async function ensureUserProfile(
       const photoUrl = clampStr(user.photoURL || '', VALIDATION_LIMITS.photoUrlMax);
       const isBootstrapAdmin = user.email === BOOTSTRAP_ADMIN_EMAIL && user.emailVerified;
       const accountType: AccountType =
-        signupPrefs?.accountType === 'Mechanic' || isBootstrapAdmin ? 'Mechanic' : 'DIYer';
+        signupPrefs?.accountType === 'Mechanic' ? 'Mechanic' : 'DIYer';
       const certification = clampStr(
-        signupPrefs?.certification || '',
+        signupPrefs?.certification || (isBootstrapAdmin ? ADMIN_DIYER_CERT : ''),
         VALIDATION_LIMITS.certificationMax,
       );
 
@@ -377,7 +381,7 @@ export async function ensureUserProfile(
         username: safeUsername,
         photoUrl,
         bio: isBootstrapAdmin
-          ? 'Platform Administrator & Lead Shop Steward'
+          ? ADMIN_DIYER_BIO
           : accountType === 'Mechanic'
             ? 'Professional automotive technician & community contributor'
             : 'DIYer & community garage contributor',
@@ -385,7 +389,7 @@ export async function ensureUserProfile(
         certification,
         reputationScore: 0,
         guidesCount: 0,
-        isVerifiedMechanic: isBootstrapAdmin,
+        isVerifiedMechanic: false,
         isSuspended: false,
         joinedAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
@@ -438,13 +442,13 @@ export async function ensureUserProfile(
 }
 
 export async function getUserPublicProfile(uid: string): Promise<UserPublicProfile | null> {
-  if (uid === SAMPLE_MECHANIC_PROFILE.uid) {
+  if (uid === LEGACY_SEED_AUTHOR_ID || uid === ADMIN_AUTHOR_PROFILE.uid) {
     try {
       const snap = await getDoc(doc(db, 'users', uid));
       if (snap.exists()) return mapUserPublic(uid, snap.data() as Record<string, unknown>);
-      return SAMPLE_MECHANIC_PROFILE;
+      return ADMIN_AUTHOR_PROFILE;
     } catch {
-      return SAMPLE_MECHANIC_PROFILE;
+      return ADMIN_AUTHOR_PROFILE;
     }
   }
 
@@ -470,26 +474,66 @@ export async function updateOwnUserProfile(
 ): Promise<UserPublicProfile> {
   const path = `users/${uid}`;
   const cleanUsername = clampStr(updates.username, VALIDATION_LIMITS.usernameMax);
+  const cleanPhotoUrl = clampStr(updates.photoUrl, VALIDATION_LIMITS.photoUrlMax);
   if (cleanUsername.length < VALIDATION_LIMITS.usernameMin) {
     throw new Error('Username must be at least 2 characters.');
   }
   try {
+    const existingSnap = await getDoc(doc(db, 'users', uid));
+    const prevPhotoUrl = existingSnap.exists()
+      ? String((existingSnap.data() as Record<string, unknown>).photoUrl || '')
+      : '';
+
     await updateDoc(doc(db, 'users', uid), {
       username: cleanUsername,
-      photoUrl: clampStr(updates.photoUrl, VALIDATION_LIMITS.photoUrlMax),
+      photoUrl: cleanPhotoUrl,
       bio: clampStr(updates.bio, VALIDATION_LIMITS.bioMax),
       accountType: updates.accountType === 'Mechanic' ? 'Mechanic' : 'DIYer',
       certification: clampStr(updates.certification, VALIDATION_LIMITS.certificationMax),
       updatedAt: serverTimestamp(),
     });
     const snap = await getDoc(doc(db, 'users', uid));
-    return mapUserPublic(uid, (snap.data() || {}) as Record<string, unknown>);
+    const updatedProfile = mapUserPublic(uid, (snap.data() || {}) as Record<string, unknown>);
+
+    if (prevPhotoUrl && prevPhotoUrl !== cleanPhotoUrl) {
+      void deleteStoredMedia(prevPhotoUrl);
+    }
+
+    // Keep author name/photo in sync across guides authored by this user
+    try {
+      const authoredSnap = await getDocs(
+        query(collection(db, 'guides'), where('authorId', '==', uid), limit(50)),
+      );
+      if (!authoredSnap.empty) {
+        const batch = writeBatch(db);
+        let changes = 0;
+        authoredSnap.docs.forEach((d) => {
+          const gd = d.data() as Record<string, unknown>;
+          if (gd.authorName !== cleanUsername || gd.authorPhotoUrl !== cleanPhotoUrl) {
+            batch.update(doc(db, 'guides', d.id), {
+              authorName: cleanUsername,
+              authorPhotoUrl: cleanPhotoUrl,
+              updatedAt: serverTimestamp(),
+            });
+            changes += 1;
+          }
+        });
+        if (changes > 0) {
+          await batch.commit();
+        }
+      }
+    } catch {
+      // Non-fatal if author guide sync encounters transient issues
+    }
+
+    return updatedProfile;
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
 }
 
 const AUDI_ONLY_RESET_FLAG = 'torquebay_audi_only_reset_v2';
+const ADMIN_DIYER_AUTHOR_MIGRATION_FLAG = 'torquebay_admin_diyer_author_v1';
 
 const REMOVED_VEHICLE_ID_SET = new Set<string>(REMOVED_STARTER_VEHICLE_IDS);
 const REMOVED_PROBLEM_ID_SET = new Set<string>(REMOVED_STARTER_PROBLEM_IDS);
@@ -503,7 +547,7 @@ async function cleanupRemovedStarterDataAndResetStats(): Promise<boolean> {
     removedGuideSnaps,
     removedHqSnaps,
     keptGuideSnaps,
-    mechSnap,
+    legacyMechSnap,
     walletSnap,
   ] = await Promise.all([
     Promise.all(REMOVED_STARTER_VEHICLE_IDS.map((id) => getDoc(doc(db, 'vehicles', id)))),
@@ -511,7 +555,7 @@ async function cleanupRemovedStarterDataAndResetStats(): Promise<boolean> {
     Promise.all(REMOVED_STARTER_GUIDE_IDS.map((id) => getDoc(doc(db, 'guides', id)))),
     Promise.all(REMOVED_STARTER_HELP_QUESTION_IDS.map((id) => getDoc(doc(db, 'help_questions', id)))),
     Promise.all(STARTER_GUIDES.map((g) => getDoc(doc(db, 'guides', g.id)))),
-    getDoc(doc(db, 'users', SAMPLE_MECHANIC_PROFILE.uid)),
+    getDoc(doc(db, 'users', LEGACY_SEED_AUTHOR_ID)),
     getDocs(query(collection(db, 'wallet_savings'), limit(500))),
   ]);
 
@@ -553,13 +597,8 @@ async function cleanupRemovedStarterDataAndResetStats(): Promise<boolean> {
     }
   });
 
-  if (mechSnap.exists()) {
-    batch.update(doc(db, 'users', SAMPLE_MECHANIC_PROFILE.uid), {
-      bio: SAMPLE_MECHANIC_PROFILE.bio,
-      reputationScore: 0,
-      guidesCount: 0,
-      updatedAt: serverTimestamp(),
-    });
+  if (legacyMechSnap.exists()) {
+    batch.delete(doc(db, 'users', LEGACY_SEED_AUTHOR_ID));
     opCount += 1;
   }
 
@@ -638,6 +677,153 @@ async function cleanupRemovedStarterDataAndResetStats(): Promise<boolean> {
   return opCount > 0;
 }
 
+async function migrateStarterAuthorToAdmin(adminUid: string): Promise<boolean> {
+  const [adminSnap, legacyUserSnap, guidesSnap, problemsSnap, vehiclesSnap] = await Promise.all([
+    getDoc(doc(db, 'users', adminUid)),
+    getDoc(doc(db, 'users', LEGACY_SEED_AUTHOR_ID)),
+    getDocs(query(collection(db, 'guides'), limit(200))),
+    getDocs(query(collection(db, 'problems'), limit(300))),
+    getDocs(query(collection(db, 'vehicles'), limit(150))),
+  ]);
+
+  const adminData = (adminSnap.exists() ? adminSnap.data() : {}) as Record<string, unknown>;
+  const adminUsername = clampStr(
+    String(adminData.username || ADMIN_AUTHOR_PROFILE.username),
+    VALIDATION_LIMITS.usernameMax,
+  );
+  const adminPhotoUrl = clampStr(
+    String(adminData.photoUrl || ''),
+    VALIDATION_LIMITS.photoUrlMax,
+  );
+
+  const batch = writeBatch(db);
+  let opCount = 0;
+
+  let targetVerified = Boolean(adminData.isVerifiedMechanic);
+  if (adminSnap.exists()) {
+    const existingBio = String(adminData.bio || '');
+    const shouldUpdateProfile =
+      !existingBio ||
+      existingBio === 'Platform Administrator & Lead Shop Steward' ||
+      existingBio === 'DIYer & community garage contributor' ||
+      adminData.accountType === 'Mechanic' ||
+      Boolean(adminData.isVerifiedMechanic);
+
+    if (shouldUpdateProfile) {
+      targetVerified = false;
+      batch.update(doc(db, 'users', adminUid), {
+        accountType: 'DIYer',
+        isVerifiedMechanic: false,
+        bio: ADMIN_DIYER_BIO,
+        certification: clampStr(
+          String(adminData.certification || ADMIN_DIYER_CERT),
+          VALIDATION_LIMITS.certificationMax,
+        ),
+        updatedAt: serverTimestamp(),
+      });
+      opCount += 1;
+    }
+  }
+
+  let adminGuideCount = 0;
+  for (const d of guidesSnap.docs) {
+    if (REMOVED_GUIDE_ID_SET.has(d.id)) continue;
+    const data = d.data() as Record<string, unknown>;
+    const authorId = String(data.authorId || '');
+    const authorName = String(data.authorName || '');
+    const isLegacyAuthor =
+      authorId === LEGACY_SEED_AUTHOR_ID ||
+      authorId === ADMIN_AUTHOR_PROFILE.uid ||
+      authorName === 'Arthur_ASE_Master';
+
+    if (isLegacyAuthor) {
+      batch.update(doc(db, 'guides', d.id), {
+        authorId: adminUid,
+        authorName: adminUsername,
+        authorPhotoUrl: adminPhotoUrl,
+        authorVerified: targetVerified,
+        updatedAt: serverTimestamp(),
+      });
+      opCount += 1;
+      adminGuideCount += 1;
+    } else if (authorId === adminUid) {
+      if (
+        data.authorName !== adminUsername ||
+        data.authorPhotoUrl !== adminPhotoUrl ||
+        Boolean(data.authorVerified) !== targetVerified
+      ) {
+        batch.update(doc(db, 'guides', d.id), {
+          authorName: adminUsername,
+          authorPhotoUrl: adminPhotoUrl,
+          authorVerified: targetVerified,
+          updatedAt: serverTimestamp(),
+        });
+        opCount += 1;
+      }
+      adminGuideCount += 1;
+    }
+  }
+
+  if (adminSnap.exists() && Number(adminData.guidesCount || 0) !== adminGuideCount) {
+    batch.update(doc(db, 'users', adminUid), {
+      guidesCount: adminGuideCount,
+      updatedAt: serverTimestamp(),
+    });
+    opCount += 1;
+  }
+
+  for (const d of problemsSnap.docs) {
+    if (REMOVED_PROBLEM_ID_SET.has(d.id)) continue;
+    const data = d.data() as Record<string, unknown>;
+    const createdBy = String(data.createdBy || '');
+    const createdByName = String(data.createdByName || '');
+    if (
+      createdBy === LEGACY_SEED_AUTHOR_ID ||
+      createdBy === ADMIN_AUTHOR_PROFILE.uid ||
+      createdByName === 'Arthur_ASE_Master'
+    ) {
+      batch.update(doc(db, 'problems', d.id), {
+        createdBy: adminUid,
+        createdByName: adminUsername,
+        updatedAt: serverTimestamp(),
+      });
+      opCount += 1;
+    }
+  }
+
+  for (const d of vehiclesSnap.docs) {
+    if (REMOVED_VEHICLE_ID_SET.has(d.id)) continue;
+    const data = d.data() as Record<string, unknown>;
+    const createdBy = String(data.createdBy || '');
+    if (createdBy === LEGACY_SEED_AUTHOR_ID || createdBy === ADMIN_AUTHOR_PROFILE.uid) {
+      batch.update(doc(db, 'vehicles', d.id), {
+        createdBy: adminUid,
+        updatedAt: serverTimestamp(),
+      });
+      opCount += 1;
+    }
+  }
+
+  if (legacyUserSnap.exists()) {
+    batch.delete(doc(db, 'users', LEGACY_SEED_AUTHOR_ID));
+    opCount += 1;
+  }
+
+  if (opCount > 0) {
+    await batch.commit();
+  }
+
+  try {
+    if (typeof window !== 'undefined') {
+      window.localStorage.setItem(ADMIN_DIYER_AUTHOR_MIGRATION_FLAG, '1');
+    }
+  } catch {
+    // Ignore storage errors
+  }
+
+  return opCount > 0;
+}
+
 // ---------------------------------------------------------------------------
 // Seed Starter Catalog (idempotent, guarded by meta/seed sentinel)
 // ---------------------------------------------------------------------------
@@ -653,62 +839,65 @@ export async function seedStarterCatalogIfNeeded(adminUid: string, force = false
 
     if (metaSnap.exists() && mainVehSnap.exists() && p556Snap.exists() && hqSnap.exists() && !force) {
       let alreadyReset = false;
+      let authorMigrated = false;
       try {
         alreadyReset =
           typeof window !== 'undefined' &&
           window.localStorage.getItem(AUDI_ONLY_RESET_FLAG) === '1';
+        authorMigrated =
+          typeof window !== 'undefined' &&
+          window.localStorage.getItem(ADMIN_DIYER_AUTHOR_MIGRATION_FLAG) === '1';
       } catch {
         alreadyReset = false;
+        authorMigrated = false;
       }
-      if (alreadyReset) {
+      if (alreadyReset && authorMigrated) {
         return false;
       }
 
       currentPath = 'guides';
-      return await cleanupRemovedStarterDataAndResetStats();
+      let changed = false;
+      if (!alreadyReset) {
+        changed = (await cleanupRemovedStarterDataAndResetStats()) || changed;
+      }
+      if (!authorMigrated) {
+        changed = (await migrateStarterAuthorToAdmin(adminUid)) || changed;
+      }
+      return changed;
     }
 
-    const [mechSnap, vehicleSnaps, problemSnaps, guideSnaps, helpQuestionSnaps] = await Promise.all([
-      getDoc(doc(db, 'users', SAMPLE_MECHANIC_PROFILE.uid)),
-      Promise.all(STARTER_VEHICLES.map((v) => getDoc(doc(db, 'vehicles', v.id)))),
-      Promise.all(STARTER_PROBLEMS.map((p) => getDoc(doc(db, 'problems', p.id)))),
-      Promise.all(STARTER_GUIDES.map((g) => getDoc(doc(db, 'guides', g.id)))),
-      Promise.all(STARTER_HELP_QUESTIONS.map((q) => getDoc(doc(db, 'help_questions', q.id)))),
-    ]);
+    const [adminUserSnap, legacyMechSnap, vehicleSnaps, problemSnaps, guideSnaps, helpQuestionSnaps] =
+      await Promise.all([
+        getDoc(doc(db, 'users', adminUid)),
+        getDoc(doc(db, 'users', LEGACY_SEED_AUTHOR_ID)),
+        Promise.all(STARTER_VEHICLES.map((v) => getDoc(doc(db, 'vehicles', v.id)))),
+        Promise.all(STARTER_PROBLEMS.map((p) => getDoc(doc(db, 'problems', p.id)))),
+        Promise.all(STARTER_GUIDES.map((g) => getDoc(doc(db, 'guides', g.id)))),
+        Promise.all(STARTER_HELP_QUESTIONS.map((q) => getDoc(doc(db, 'help_questions', q.id)))),
+      ]);
+
+    const adminUserData = (adminUserSnap.exists() ? adminUserSnap.data() : {}) as Record<
+      string,
+      unknown
+    >;
+    const adminName = clampStr(
+      String(adminUserData.username || ADMIN_AUTHOR_PROFILE.username),
+      VALIDATION_LIMITS.usernameMax,
+    );
+    const adminPhoto = clampStr(
+      String(adminUserData.photoUrl || ''),
+      VALIDATION_LIMITS.photoUrlMax,
+    );
 
     let wroteAny = false;
 
-    // Batch 1: Sample mechanic profile + starter vehicles (must exist before problems)
+    // Batch 1: Remove legacy seed mechanic profile + sync starter vehicles
     currentPath = 'vehicles';
     const batchVehicles = writeBatch(db);
     let batchVehiclesCount = 0;
 
-    if (!mechSnap.exists()) {
-      batchVehicles.set(doc(db, 'users', SAMPLE_MECHANIC_PROFILE.uid), {
-        uid: SAMPLE_MECHANIC_PROFILE.uid,
-        username: SAMPLE_MECHANIC_PROFILE.username,
-        photoUrl: SAMPLE_MECHANIC_PROFILE.photoUrl,
-        bio: SAMPLE_MECHANIC_PROFILE.bio,
-        accountType: SAMPLE_MECHANIC_PROFILE.accountType,
-        certification: SAMPLE_MECHANIC_PROFILE.certification,
-        reputationScore: SAMPLE_MECHANIC_PROFILE.reputationScore,
-        guidesCount: SAMPLE_MECHANIC_PROFILE.guidesCount,
-        isVerifiedMechanic: true,
-        isSuspended: false,
-        joinedAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-      batchVehiclesCount += 1;
-    } else if (force) {
-      batchVehicles.update(doc(db, 'users', SAMPLE_MECHANIC_PROFILE.uid), {
-        username: SAMPLE_MECHANIC_PROFILE.username,
-        photoUrl: SAMPLE_MECHANIC_PROFILE.photoUrl,
-        bio: SAMPLE_MECHANIC_PROFILE.bio,
-        accountType: SAMPLE_MECHANIC_PROFILE.accountType,
-        certification: SAMPLE_MECHANIC_PROFILE.certification,
-        isVerifiedMechanic: true,
-        updatedAt: serverTimestamp(),
-      });
+    if (legacyMechSnap.exists()) {
+      batchVehicles.delete(doc(db, 'users', LEGACY_SEED_AUTHOR_ID));
       batchVehiclesCount += 1;
     }
 
@@ -739,6 +928,7 @@ export async function seedStarterCatalogIfNeeded(adminUid: string, force = false
           engine: v.engine,
           trim: v.trim,
           bodyStyle: v.bodyStyle,
+          createdBy: adminUid,
           updatedAt: serverTimestamp(),
         });
         batchVehiclesCount += 1;
@@ -770,7 +960,7 @@ export async function seedStarterCatalogIfNeeded(adminUid: string, force = false
           severity: p.severity,
           fixCount: p.fixCount,
           createdBy: adminUid,
-          createdByName: p.createdByName,
+          createdByName: adminName,
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         });
@@ -783,6 +973,8 @@ export async function seedStarterCatalogIfNeeded(adminUid: string, force = false
           ...(p.symptomTags ? { symptomTags: p.symptomTags } : {}),
           dtcCodes: p.dtcCodes,
           severity: p.severity,
+          createdBy: adminUid,
+          createdByName: adminName,
           updatedAt: serverTimestamp(),
         });
         batchProblemsCount += 1;
@@ -810,11 +1002,11 @@ export async function seedStarterCatalogIfNeeded(adminUid: string, force = false
           vehicleLabel: g.vehicleLabel,
           problemTitle: g.problemTitle,
           category: g.category,
-          authorId: g.authorId,
-          authorName: g.authorName,
-          authorPhotoUrl: g.authorPhotoUrl,
+          authorId: adminUid,
+          authorName: adminName,
+          authorPhotoUrl: adminPhoto,
           authorReputation: g.authorReputation,
-          authorVerified: g.authorVerified,
+          authorVerified: false,
           title: g.title,
           summary: g.summary,
           difficulty: g.difficulty,
@@ -858,6 +1050,10 @@ export async function seedStarterCatalogIfNeeded(adminUid: string, force = false
           vehicleLabel: g.vehicleLabel,
           problemTitle: g.problemTitle,
           category: g.category,
+          authorId: adminUid,
+          authorName: adminName,
+          authorPhotoUrl: adminPhoto,
+          authorVerified: false,
           title: g.title,
           summary: g.summary,
           difficulty: g.difficulty,
@@ -924,6 +1120,11 @@ export async function seedStarterCatalogIfNeeded(adminUid: string, force = false
 
     const cleaned = await cleanupRemovedStarterDataAndResetStats();
     if (cleaned) {
+      wroteAny = true;
+    }
+
+    const migrated = await migrateStarterAuthorToAdmin(adminUid);
+    if (migrated) {
       wroteAny = true;
     }
 
@@ -1625,7 +1826,21 @@ export async function updateOwnRepairGuide(
     const guideRef = doc(db, 'guides', guideId);
     const snap = await getDoc(guideRef);
 
+    let removedMediaUrls: string[] = [];
+
     if (snap.exists()) {
+      const prevData = snap.data() as Record<string, unknown>;
+      const prevPhotos = Array.isArray(prevData.photos) ? (prevData.photos as Array<{ url?: string }>) : [];
+      const prevVideos = Array.isArray(prevData.videos) ? (prevData.videos as Array<{ url?: string }>) : [];
+      const nextUrls = new Set([
+        ...cleanPhotos.map((p) => p.url),
+        ...cleanVideos.map((v) => v.url),
+      ]);
+      removedMediaUrls = [
+        ...prevPhotos.map((p) => (typeof p?.url === 'string' ? p.url : '')),
+        ...prevVideos.map((v) => (typeof v?.url === 'string' ? v.url : '')),
+      ].filter((u) => u.length > 0 && !nextUrls.has(u));
+
       const payload: Record<string, unknown> = {
         title: cleanTitle,
         summary: cleanSummary,
@@ -1645,6 +1860,9 @@ export async function updateOwnRepairGuide(
         payload.isVerifiedGuide = input.isVerifiedGuide;
       }
       await updateDoc(guideRef, payload);
+      if (removedMediaUrls.length > 0) {
+        void Promise.all(removedMediaUrls.map((url) => deleteStoredMedia(url)));
+      }
     } else if (options?.fallbackGuide) {
       const fb = options.fallbackGuide;
       const starterVeh =
@@ -1742,6 +1960,30 @@ export async function updateOwnRepairGuide(
   }
 }
 
+export async function adminMigrateGuidePhotos(
+  guideId: string,
+  photos: GuidePhoto[],
+): Promise<GuidePhoto[]> {
+  const path = `guides/${guideId}`;
+  const cleanPhotos = photos
+    .filter((p) => p.url.trim().length > 0 && !p.url.startsWith('data:'))
+    .slice(0, VALIDATION_LIMITS.photosMax)
+    .map((p) => ({
+      url: clampStr(p.url, VALIDATION_LIMITS.photoUrlMax),
+      caption: clampStr(p.caption, 200),
+    }));
+
+  try {
+    await updateDoc(doc(db, 'guides', guideId), {
+      photos: cleanPhotos,
+      updatedAt: serverTimestamp(),
+    });
+    return cleanPhotos;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
 export async function deleteRepairGuide(guide: RepairGuide): Promise<void> {
   const path = `guides/${guide.id}`;
   try {
@@ -1777,6 +2019,14 @@ export async function deleteRepairGuide(guide: RepairGuide): Promise<void> {
     }
 
     await batch.commit();
+
+    const mediaUrlsToDelete = [
+      ...guide.photos.map((p) => p.url),
+      ...(guide.videos || []).map((v) => v.url),
+    ].filter((u) => u.trim().length > 0);
+    if (mediaUrlsToDelete.length > 0) {
+      void Promise.all(mediaUrlsToDelete.map((url) => deleteStoredMedia(url)));
+    }
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path);
   }
@@ -2216,6 +2466,7 @@ export async function adminUpdateUser(
   uid: string,
   updates: Partial<{
     username: string;
+    photoUrl: string;
     isVerifiedMechanic: boolean;
     isSuspended: boolean;
     reputationScore: number;
@@ -2226,6 +2477,9 @@ export async function adminUpdateUser(
     const payload: Record<string, unknown> = { updatedAt: serverTimestamp() };
     if (typeof updates.username === 'string') {
       payload.username = clampStr(updates.username, VALIDATION_LIMITS.usernameMax);
+    }
+    if (typeof updates.photoUrl === 'string') {
+      payload.photoUrl = clampStr(updates.photoUrl, VALIDATION_LIMITS.photoUrlMax);
     }
     if (typeof updates.isVerifiedMechanic === 'boolean') {
       payload.isVerifiedMechanic = updates.isVerifiedMechanic;

@@ -109,6 +109,9 @@ function TorqueBayShell() {
       setVehicles(data.vehicles);
       setProblems(data.problems);
       setGuides(data.guides);
+      setActiveGuide((prev) =>
+        prev ? data.guides.find((g) => g.id === prev.id) || prev : null,
+      );
       setSelectedVehicleId(
         (prev) =>
           prev ||
@@ -157,6 +160,23 @@ function TorqueBayShell() {
     loadSettings();
     loadCommunityExtras();
   }, [loadCatalog, loadSettings, loadCommunityExtras]);
+
+  useEffect(() => {
+    let lastRefreshAt = Date.now();
+    const handleVisibilityOrFocus = () => {
+      if (document.visibilityState !== 'visible') return;
+      const now = Date.now();
+      if (now - lastRefreshAt < 60_000) return;
+      lastRefreshAt = now;
+      loadCatalog();
+    };
+    window.addEventListener('focus', handleVisibilityOrFocus);
+    document.addEventListener('visibilitychange', handleVisibilityOrFocus);
+    return () => {
+      window.removeEventListener('focus', handleVisibilityOrFocus);
+      document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
+    };
+  }, [loadCatalog]);
 
   useEffect(() => {
     if (catalogSyncedTick > 0) {

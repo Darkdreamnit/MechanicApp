@@ -153,7 +153,7 @@ export function ProfileView({
     setAvatarUploading(true);
     setMessage(null);
     try {
-      const url = await uploadRepairPhoto(file);
+      const url = await uploadRepairPhoto(file, { folder: 'avatars', maxDimension: 720 });
       setPhotoUrl(url);
     } catch (err) {
       setMessage(err instanceof Error ? err.message : 'Could not upload avatar.');

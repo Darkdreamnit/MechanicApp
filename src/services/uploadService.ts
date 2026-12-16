@@ -1,7 +1,21 @@
-import { doc, getDoc, serverTimestamp, setDoc } from 'firebase/firestore';
-import { auth, db, handleFirestoreError, OperationType } from '../lib/firebase';
+import { deleteDoc, doc, getDoc } from 'firebase/firestore';
+import { deleteObject, getDownloadURL, ref, uploadBytes } from 'firebase/storage';
+import firebaseConfig from '../../firebase-applet-config.json';
+import { auth, db, storage } from '../lib/firebase';
 
-const MAX_DATA_URL_LENGTH = 650_000;
+const MAX_PHOTO_BYTES = 10 * 1024 * 1024;
+const TARGET_OPTIMIZED_BYTES = 1_500_000;
+const ALLOWED_PHOTO_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
+
+const MAX_VIDEO_BYTES = 25 * 1024 * 1024;
+const MAX_VIDEO_DURATION_SEC = 35;
+const ALLOWED_VIDEO_TYPES = ['video/mp4', 'video/webm', 'video/quicktime'];
+const VIDEO_EXT_MAP: Record<string, string> = {
+  'video/mp4': 'mp4',
+  'video/webm': 'webm',
+  'video/quicktime': 'mov',
+};
+
 const MEDIA_CACHE_NAME = 'torquebay-media-v1';
 const MEDIA_PREFIX = 'media:';
 const MEDIA_ID_REGEX = /^[a-zA-Z0-9_-]{4,128}$/;
@@ -18,6 +32,22 @@ export function isMediaRef(url: string | undefined | null): boolean {
 export function extractMediaId(url: string): string | null {
   if (!isMediaRef(url)) return null;
   return url.slice(MEDIA_PREFIX.length);
+}
+
+export function isLegacyLocalUploadUrl(url: string | undefined | null): boolean {
+  if (!url) return false;
+  return /^\/uploads\/[a-zA-Z0-9._-]+$/.test(url.trim());
+}
+
+export function isCloudStorageUrl(url: string | undefined | null): boolean {
+  if (!url) return false;
+  const trimmed = url.trim();
+  const bucket = firebaseConfig.storageBucket;
+  return (
+    trimmed.startsWith(`https://firebasestorage.googleapis.com/v0/b/${bucket}/`) ||
+    trimmed.startsWith(`https://storage.googleapis.com/${bucket}/`) ||
+    trimmed.startsWith(`gs://${bucket}/`)
+  );
 }
 
 export function getCachedMediaUrl(url: string | undefined | null): string | null {
@@ -59,6 +89,17 @@ async function writeBrowserCache(mediaRef: string, dataUrl: string): Promise<voi
   }
 }
 
+async function removeBrowserCache(mediaRef: string): Promise<void> {
+  memoryCache.delete(mediaRef);
+  if (typeof window === 'undefined' || !('caches' in window)) return;
+  try {
+    const cache = await window.caches.open(MEDIA_CACHE_NAME);
+    await cache.delete(`https://torquebay.local/media/${encodeURIComponent(mediaRef)}`);
+  } catch {
+    // Ignore browser cache delete errors
+  }
+}
+
 export async function resolveMediaUrl(url: string | undefined | null): Promise<string | null> {
   if (!url) return null;
   if (!isMediaRef(url)) return url;
@@ -95,22 +136,36 @@ export async function resolveMediaUrl(url: string | undefined | null): Promise<s
   return task;
 }
 
-function loadImageFromFile(file: File): Promise<HTMLImageElement> {
+function loadImageFromSrc(src: string): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onerror = () => reject(new Error('Could not read image file.'));
-    reader.onload = () => {
-      const img = new Image();
-      img.onerror = () => reject(new Error('Invalid image file.'));
-      img.onload = () => resolve(img);
-      img.src = String(reader.result);
-    };
-    reader.readAsDataURL(file);
+    const img = new Image();
+    img.onerror = () => reject(new Error('Could not decode image file.'));
+    img.onload = () => resolve(img);
+    img.src = src;
   });
 }
 
-function renderScaledJpeg(img: HTMLImageElement, maxDimension: number, quality: number): string {
-  let { width, height } = img;
+async function loadImageFromFile(file: File): Promise<HTMLImageElement> {
+  const objectUrl = URL.createObjectURL(file);
+  try {
+    return await loadImageFromSrc(objectUrl);
+  } finally {
+    URL.revokeObjectURL(objectUrl);
+  }
+}
+
+function canvasToStrippedJpegBlob(
+  img: HTMLImageElement,
+  maxDimension: number,
+  quality: number,
+): Promise<Blob> {
+  let width = img.naturalWidth || img.width;
+  let height = img.naturalHeight || img.height;
+
+  if (width <= 0 || height <= 0) {
+    return Promise.reject(new Error('Invalid image dimensions.'));
+  }
+
   if (width > maxDimension || height > maxDimension) {
     if (width >= height) {
       height = Math.max(1, Math.round((height * maxDimension) / width));
@@ -120,40 +175,58 @@ function renderScaledJpeg(img: HTMLImageElement, maxDimension: number, quality: 
       height = maxDimension;
     }
   }
+
   const canvas = document.createElement('canvas');
   canvas.width = width;
   canvas.height = height;
   const ctx = canvas.getContext('2d');
   if (!ctx) {
-    throw new Error('Canvas context unavailable.');
+    return Promise.reject(new Error('Canvas context unavailable.'));
   }
+
+  // Drawing onto a fresh canvas strips all EXIF, GPS location, and camera metadata.
+  ctx.fillStyle = '#FFFFFF';
+  ctx.fillRect(0, 0, width, height);
   ctx.drawImage(img, 0, 0, width, height);
-  return canvas.toDataURL('image/jpeg', quality);
+
+  return new Promise((resolve, reject) => {
+    canvas.toBlob(
+      (blob) => {
+        if (!blob) {
+          reject(new Error('Failed to optimize photo.'));
+          return;
+        }
+        resolve(blob);
+      },
+      'image/jpeg',
+      quality,
+    );
+  });
 }
 
-async function compressImageToDataUrl(file: File): Promise<string> {
-  const img = await loadImageFromFile(file);
+async function optimizeAndStripImage(
+  img: HTMLImageElement,
+  maxDimension = 2048,
+): Promise<Blob> {
   const attempts: Array<{ maxDim: number; quality: number }> = [
-    { maxDim: 1280, quality: 0.82 },
-    { maxDim: 1280, quality: 0.68 },
-    { maxDim: 960, quality: 0.62 },
-    { maxDim: 720, quality: 0.55 },
-    { maxDim: 560, quality: 0.48 },
+    { maxDim: maxDimension, quality: 0.86 },
+    { maxDim: maxDimension, quality: 0.78 },
+    { maxDim: Math.min(maxDimension, 1600), quality: 0.74 },
   ];
 
-  let lastResult = '';
+  let lastBlob: Blob | null = null;
   for (const attempt of attempts) {
-    lastResult = renderScaledJpeg(img, attempt.maxDim, attempt.quality);
-    if (lastResult.length <= MAX_DATA_URL_LENGTH) {
-      return lastResult;
+    lastBlob = await canvasToStrippedJpegBlob(img, attempt.maxDim, attempt.quality);
+    if (lastBlob.size <= TARGET_OPTIMIZED_BYTES) {
+      return lastBlob;
     }
   }
 
-  if (lastResult.length <= 740_000) {
-    return lastResult;
+  if (lastBlob && lastBlob.size <= MAX_PHOTO_BYTES) {
+    return lastBlob;
   }
 
-  throw new Error('Image is too large even after compression. Please choose a smaller photo.');
+  throw new Error('Optimized photo still exceeds the 10 MB upload limit.');
 }
 
 function generateMediaId(): string {
@@ -164,7 +237,35 @@ function generateMediaId(): string {
   return `med_${Date.now().toString(36)}_${randomPart}`;
 }
 
-export async function uploadRepairPhoto(file: File): Promise<string> {
+function formatStorageError(err: unknown, fallbackMessage: string): Error {
+  const code =
+    typeof err === 'object' && err !== null && 'code' in err
+      ? String((err as { code?: unknown }).code || '')
+      : '';
+
+  if (code === 'storage/unauthorized') {
+    return new Error(
+      'Google Cloud Storage denied this upload. Verify Firebase Storage is enabled and Storage Rules are published for audi-dtc.',
+    );
+  }
+  if (code === 'storage/bucket-not-found' || code === 'storage/project-not-found') {
+    return new Error(
+      'Google Cloud Storage bucket is not initialized yet. Enable Storage in the Firebase Console for audi-dtc.',
+    );
+  }
+  if (code === 'storage/quota-exceeded') {
+    return new Error('Google Cloud Storage quota exceeded for this project.');
+  }
+  if (code === 'storage/canceled') {
+    return new Error('Upload canceled.');
+  }
+  return err instanceof Error ? err : new Error(fallbackMessage);
+}
+
+async function uploadImageBlobToCloud(
+  blob: Blob,
+  folder: 'photos' | 'avatars',
+): Promise<string> {
   const user = auth.currentUser;
   if (!user) {
     throw new Error('Please sign in before uploading photos.');
@@ -172,31 +273,126 @@ export async function uploadRepairPhoto(file: File): Promise<string> {
   if (!user.emailVerified) {
     throw new Error('Please verify your email address before uploading photos.');
   }
-
-  const dataUrl = await compressImageToDataUrl(file);
-  const mediaId = generateMediaId();
-  const mediaRefString = `${MEDIA_PREFIX}${mediaId}`;
-  const path = `media/${mediaId}`;
-
-  try {
-    await setDoc(doc(db, 'media', mediaId), {
-      id: mediaId,
-      ownerId: user.uid,
-      mimeType: 'image/jpeg',
-      dataUrl,
-      createdAt: serverTimestamp(),
-    });
-  } catch (err) {
-    handleFirestoreError(err, OperationType.WRITE, path);
+  if (blob.size === 0 || blob.size > MAX_PHOTO_BYTES) {
+    throw new Error('Photo must be 10 MB or smaller.');
   }
 
-  await writeBrowserCache(mediaRefString, dataUrl);
-  return mediaRefString;
+  const fileName = `${generateMediaId()}.jpg`;
+  const storageRef = ref(storage, `uploads/${folder}/${user.uid}/${fileName}`);
+  try {
+    await uploadBytes(storageRef, blob, {
+      contentType: 'image/jpeg',
+      cacheControl: 'public,max-age=31536000',
+    });
+    return await getDownloadURL(storageRef);
+  } catch (err) {
+    throw formatStorageError(err, 'Failed to upload photo to Google Cloud Storage.');
+  }
 }
 
-const MAX_VIDEO_BYTES = 25 * 1024 * 1024;
-const MAX_VIDEO_DURATION_SEC = 35;
-const ALLOWED_VIDEO_TYPES = ['video/mp4', 'video/webm', 'video/quicktime'];
+export async function uploadRepairPhoto(
+  file: File,
+  options?: { folder?: 'photos' | 'avatars'; maxDimension?: number },
+): Promise<string> {
+  const user = auth.currentUser;
+  if (!user) {
+    throw new Error('Please sign in before uploading photos.');
+  }
+  if (!user.emailVerified) {
+    throw new Error('Please verify your email address before uploading photos.');
+  }
+  if (!ALLOWED_PHOTO_TYPES.includes(file.type)) {
+    throw new Error('Unsupported photo format. Please upload a JPEG, PNG, or WebP image.');
+  }
+  if (file.size === 0 || file.size > MAX_PHOTO_BYTES) {
+    throw new Error('Photo must be 10 MB or smaller.');
+  }
+
+  const img = await loadImageFromFile(file);
+  const optimizedBlob = await optimizeAndStripImage(img, options?.maxDimension ?? 2048);
+  return uploadImageBlobToCloud(optimizedBlob, options?.folder ?? 'photos');
+}
+
+export async function migrateFirestoreMediaToCloud(mediaRef: string): Promise<string> {
+  if (!isMediaRef(mediaRef)) {
+    return mediaRef;
+  }
+  const dataUrl = await resolveMediaUrl(mediaRef);
+  if (!dataUrl) {
+    throw new Error('Stored photo data was not found in Firestore.');
+  }
+  const img = await loadImageFromSrc(dataUrl);
+  const optimizedBlob = await optimizeAndStripImage(img, 2048);
+  const cloudUrl = await uploadImageBlobToCloud(optimizedBlob, 'photos');
+
+  const mediaId = extractMediaId(mediaRef);
+  if (mediaId) {
+    try {
+      await deleteDoc(doc(db, 'media', mediaId));
+    } catch {
+      // Ignore cleanup failures if media doc is owned by another user or already removed
+    }
+    await removeBrowserCache(mediaRef);
+  }
+
+  return cloudUrl;
+}
+
+export async function deleteStoredMedia(url: string | undefined | null): Promise<void> {
+  if (!url) return;
+
+  if (isCloudStorageUrl(url)) {
+    try {
+      await deleteObject(ref(storage, url));
+    } catch {
+      // Best-effort cleanup; ignore missing objects or non-owned legacy files
+    }
+    return;
+  }
+
+  if (isMediaRef(url)) {
+    const mediaId = extractMediaId(url);
+    if (!mediaId) return;
+    try {
+      await deleteDoc(doc(db, 'media', mediaId));
+    } catch {
+      // Best-effort cleanup
+    }
+    await removeBrowserCache(url);
+  }
+}
+
+export async function migrateLegacyUploadFromOrigin(
+  publishedOrigin: string,
+  uploadPath: string,
+): Promise<string> {
+  const user = auth.currentUser;
+  if (!user) {
+    throw new Error('Please sign in before migrating photos.');
+  }
+  if (!user.emailVerified) {
+    throw new Error('Please verify your email address before migrating photos.');
+  }
+
+  const token = await user.getIdToken();
+  const response = await fetch('/api/fetch-legacy-upload', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify({ publishedOrigin, uploadPath }),
+  });
+
+  const payload = (await response.json()) as { dataUrl?: string; error?: string };
+  if (!response.ok || !payload.dataUrl) {
+    throw new Error(payload.error || 'Could not fetch photo from published site.');
+  }
+
+  const img = await loadImageFromSrc(payload.dataUrl);
+  const optimizedBlob = await optimizeAndStripImage(img, 2048);
+  return uploadImageBlobToCloud(optimizedBlob, 'photos');
+}
 
 async function readVideoDurationSec(file: File): Promise<number> {
   return new Promise((resolve) => {
@@ -233,7 +429,7 @@ export async function uploadRepairVideo(
     throw new Error('Unsupported format. Please choose an MP4, WebM, or MOV video clip.');
   }
   if (file.size === 0 || file.size > MAX_VIDEO_BYTES) {
-    throw new Error('Video clip must be under 25 MB.');
+    throw new Error('Video clip must be 25 MB or smaller.');
   }
 
   const durationSec = await readVideoDurationSec(file);
@@ -243,23 +439,20 @@ export async function uploadRepairVideo(
     );
   }
 
-  const token = await user.getIdToken();
-  const response = await fetch('/api/upload-video', {
-    method: 'POST',
-    headers: {
-      'Content-Type': file.type,
-      Authorization: `Bearer ${token}`,
-    },
-    body: file,
-  });
-
-  const payload = (await response.json()) as { url?: string; error?: string };
-  if (!response.ok || !payload.url) {
-    throw new Error(payload.error || 'Video clip upload failed.');
+  const ext = VIDEO_EXT_MAP[file.type] || 'mp4';
+  const fileName = `clip-${generateMediaId()}.${ext}`;
+  const storageRef = ref(storage, `uploads/videos/${user.uid}/${fileName}`);
+  try {
+    await uploadBytes(storageRef, file, {
+      contentType: file.type,
+      cacheControl: 'public,max-age=31536000',
+    });
+    const url = await getDownloadURL(storageRef);
+    return {
+      url,
+      durationSec: durationSec || 15,
+    };
+  } catch (err) {
+    throw formatStorageError(err, 'Video clip upload failed.');
   }
-
-  return {
-    url: payload.url,
-    durationSec: durationSec || 15,
-  };
 }

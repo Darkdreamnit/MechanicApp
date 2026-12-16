@@ -121,6 +121,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         if (adminStatus) {
           const seededNow = await seedStarterCatalogIfNeeded(user.uid);
           if (seededNow) {
+            const refreshed = await ensureUserProfile(user);
+            setProfile(refreshed.publicProfile);
             setCatalogSyncedTick((n) => n + 1);
           }
         }

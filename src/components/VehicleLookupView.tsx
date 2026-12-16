@@ -1,10 +1,11 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowRight,
   Bookmark,
+  Car,
   Check,
-  ChevronRight,
+  ChevronDown,
   DollarSign,
   HelpCircle,
   Plus,
@@ -105,6 +106,28 @@ export function VehicleLookupView({
   const [activeCategory, setActiveCategory] = useState<'All' | ProblemCategory>('All');
   const [activeSymptom, setActiveSymptom] = useState<'All' | SymptomTag>('All');
   const [heroImgFailed, setHeroImgFailed] = useState(false);
+  const [vehicleMenuOpen, setVehicleMenuOpen] = useState(false);
+  const vehicleMenuRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!vehicleMenuOpen) return;
+    function handleOutsideClick(e: MouseEvent) {
+      if (vehicleMenuRef.current && !vehicleMenuRef.current.contains(e.target as Node)) {
+        setVehicleMenuOpen(false);
+      }
+    }
+    function handleEscape(e: KeyboardEvent) {
+      if (e.key === 'Escape') {
+        setVehicleMenuOpen(false);
+      }
+    }
+    document.addEventListener('mousedown', handleOutsideClick);
+    document.addEventListener('keydown', handleEscape);
+    return () => {
+      document.removeEventListener('mousedown', handleOutsideClick);
+      document.removeEventListener('keydown', handleEscape);
+    };
+  }, [vehicleMenuOpen]);
 
   // Add Missing Problem modal state
   const [showAddProblem, setShowAddProblem] = useState(false);
@@ -555,103 +578,158 @@ export function VehicleLookupView({
         </div>
       </section>
 
-      {/* Main Responsive Split: Vehicle Selector List + Active Vehicle Problem Inspector */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        {/* Left Column: Matching Vehicles */}
-        <aside className="lg:col-span-4 space-y-3">
-          <div className="flex items-center justify-between gap-3 px-1">
-            <div>
-              <h2 className="text-base font-semibold text-white">Vehicles</h2>
-              <p className="text-xs text-slate-400 tabular-nums">
-                {filteredVehicles.length} matching models
-              </p>
+      {/* Compact Vehicles Dropdown Selector + Full-Width Problem Inspector */}
+      <div className="space-y-6">
+        <div ref={vehicleMenuRef} className="relative">
+          <div className="bg-[#131720] border border-white/10 rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3.5">
+            <div className="flex items-center gap-3 shrink-0">
+              <div className="w-10 h-10 rounded-xl bg-[#0B0D10] border border-white/10 flex items-center justify-center text-[#F97316] shrink-0">
+                <Car className="w-5 h-5" />
+              </div>
+              <div>
+                <h2 className="text-sm sm:text-base font-semibold text-white">Vehicles</h2>
+                <p className="text-xs text-slate-400 tabular-nums">
+                  {filteredVehicles.length}{' '}
+                  {filteredVehicles.length === 1 ? 'matching model' : 'matching models'}
+                </p>
+              </div>
             </div>
-            {allowCommunityVehicles && (
-              <button
-                type="button"
-                onClick={() => {
-                  if (!isSignedIn) {
-                    onRequireAuth();
-                    return;
-                  }
-                  setShowAddVehicle(true);
-                }}
-                className="inline-flex items-center gap-1.5 min-h-[40px] px-3 rounded-xl bg-[#181D27] hover:bg-[#202735] border border-white/10 text-xs font-medium text-slate-200 whitespace-nowrap shrink-0 transition-colors"
-              >
-                <Plus className="w-3.5 h-3.5 text-[#F97316]" />
-                Add Car
-              </button>
-            )}
-          </div>
 
-          <div className="bg-[#131720] border border-white/10 rounded-2xl divide-y divide-white/10 overflow-hidden">
-            {filteredVehicles.length === 0 ? (
-              <div className="p-6 text-center space-y-3">
-                <p className="text-sm text-slate-300">No catalog vehicles match your filters.</p>
+            <div className="flex flex-1 flex-col sm:flex-row sm:items-center gap-2.5 sm:justify-end min-w-0">
+              {filteredVehicles.length === 0 ? (
+                <div className="flex flex-1 sm:max-w-md items-center justify-between gap-3 px-4 py-2.5 rounded-xl bg-[#0B0D10] border border-white/10">
+                  <span className="text-xs sm:text-sm text-slate-300 truncate">
+                    No catalog vehicles match your filters.
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSearchQuery('');
+                      setFilterYear('');
+                      setFilterMake('');
+                      setFilterModel('');
+                      setFilterEngine('');
+                    }}
+                    className="min-h-[36px] px-3 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer"
+                  >
+                    Reset Filters
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  aria-haspopup="listbox"
+                  aria-expanded={vehicleMenuOpen}
+                  onClick={() => setVehicleMenuOpen((prev) => !prev)}
+                  className={`flex-1 sm:max-w-lg min-h-[48px] px-4 py-2 rounded-xl bg-[#0B0D10] hover:bg-[#10141D] border text-left flex items-center justify-between gap-3 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
+                    vehicleMenuOpen ? 'border-[#F97316]/70' : 'border-white/15'
+                  }`}
+                >
+                  <div className="min-w-0">
+                    <div className="text-sm font-semibold text-white truncate">
+                      {selectedVehicle
+                        ? `${selectedVehicle.year} ${selectedVehicle.make} ${selectedVehicle.model}`
+                        : 'Select a vehicle'}
+                    </div>
+                    {selectedVehicle && (
+                      <div className="text-xs text-slate-400 truncate tabular-nums">
+                        {selectedVehicle.engine || selectedVehicle.bodyStyle}
+                        {' · '}
+                        {problems.filter((p) => p.vehicleId === selectedVehicle.id).length} problems
+                        {' · '}
+                        {selectedVehicle.guideCount} fixes
+                      </div>
+                    )}
+                  </div>
+                  <ChevronDown
+                    className={`w-4 h-4 shrink-0 transition-transform duration-150 ${
+                      vehicleMenuOpen ? 'rotate-180 text-[#F97316]' : 'text-slate-400'
+                    }`}
+                  />
+                </button>
+              )}
+
+              {allowCommunityVehicles && (
                 <button
                   type="button"
                   onClick={() => {
-                    setSearchQuery('');
-                    setFilterYear('');
-                    setFilterMake('');
-                    setFilterModel('');
-                    setFilterEngine('');
+                    setVehicleMenuOpen(false);
+                    if (!isSignedIn) {
+                      onRequireAuth();
+                      return;
+                    }
+                    setShowAddVehicle(true);
                   }}
-                  className="min-h-[44px] px-4 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-medium transition-colors"
+                  className="inline-flex items-center justify-center gap-1.5 min-h-[48px] px-4 rounded-xl bg-[#181D27] hover:bg-[#202735] border border-white/10 text-xs font-semibold text-slate-200 whitespace-nowrap shrink-0 transition-colors cursor-pointer"
                 >
-                  Reset Filters
+                  <Plus className="w-4 h-4 text-[#F97316]" />
+                  Add Car
                 </button>
-              </div>
-            ) : (
-              filteredVehicles.map((vehicle) => {
-                const active = selectedVehicle?.id === vehicle.id;
-                const probCount = problems.filter((p) => p.vehicleId === vehicle.id).length;
-                return (
-                  <button
-                    key={vehicle.id}
-                    type="button"
-                    onClick={() => {
-                      onSelectVehicle(vehicle.id);
-                      setActiveCategory('All');
-                      setActiveSymptom('All');
-                    }}
-                    className={`w-full text-left p-4 min-h-[68px] flex items-center justify-between gap-3 transition-colors cursor-pointer ${
-                      active ? 'bg-[#1A2232]' : 'hover:bg-white/[0.03]'
-                    }`}
-                  >
-                    <div className="min-w-0 space-y-1">
-                      <div className="flex items-center gap-2">
-                        <span className="text-sm font-semibold text-white truncate">
-                          {vehicle.year} {vehicle.make} {vehicle.model}
-                        </span>
-                      </div>
-                      <div className="flex flex-wrap items-center gap-1.5 text-xs text-slate-400">
-                        <span className="font-mono text-slate-300">{vehicle.engine}</span>
-                        {vehicle.trim && (
-                          <>
-                            <span aria-hidden="true">·</span>
-                            <span>{vehicle.trim}</span>
-                          </>
-                        )}
-                      </div>
-                      <div className="text-xs text-slate-400 tabular-nums">
-                        {probCount} common problems · {vehicle.guideCount} fixes
-                      </div>
-                    </div>
-                    <ChevronRight
-                      className={`w-4 h-4 shrink-0 ${
-                        active ? 'text-[#F97316]' : 'text-slate-500'
-                      }`}
-                    />
-                  </button>
-                );
-              })
-            )}
+              )}
+            </div>
           </div>
-        </aside>
 
-        {/* Right Column: Common Problems Organized by Category */}
-        <section className="lg:col-span-8 space-y-5">
+          {vehicleMenuOpen && filteredVehicles.length > 0 && (
+            <div
+              role="listbox"
+              aria-label="Matching vehicles"
+              className="absolute left-0 right-0 top-full mt-2 z-30 bg-[#131720] border border-white/15 rounded-2xl shadow-2xl overflow-hidden"
+            >
+              <div className="px-4 py-2.5 border-b border-white/10 flex items-center justify-between text-xs text-slate-400 bg-[#0F131B]">
+                <span>Choose a vehicle ({filteredVehicles.length} matching models)</span>
+                <span>Select to view common problems</span>
+              </div>
+              <div className="max-h-80 overflow-y-auto divide-y divide-white/10">
+                {filteredVehicles.map((vehicle) => {
+                  const active = selectedVehicle?.id === vehicle.id;
+                  const probCount = problems.filter((p) => p.vehicleId === vehicle.id).length;
+                  return (
+                    <button
+                      key={vehicle.id}
+                      type="button"
+                      role="option"
+                      aria-selected={active}
+                      onClick={() => {
+                        onSelectVehicle(vehicle.id);
+                        setActiveCategory('All');
+                        setActiveSymptom('All');
+                        setVehicleMenuOpen(false);
+                      }}
+                      className={`w-full text-left px-4 py-3.5 min-h-[60px] flex items-center justify-between gap-3 transition-colors cursor-pointer ${
+                        active ? 'bg-[#1A2232]' : 'hover:bg-white/[0.04]'
+                      }`}
+                    >
+                      <div className="min-w-0 space-y-0.5">
+                        <div className="text-sm font-semibold text-white truncate">
+                          {vehicle.year} {vehicle.make} {vehicle.model}
+                        </div>
+                        <div className="flex flex-wrap items-center gap-1.5 text-xs text-slate-400">
+                          {vehicle.engine && (
+                            <span className="font-mono text-slate-300">{vehicle.engine}</span>
+                          )}
+                          {vehicle.trim && (
+                            <>
+                              {vehicle.engine && <span aria-hidden="true">·</span>}
+                              <span>{vehicle.trim}</span>
+                            </>
+                          )}
+                          <span aria-hidden="true">·</span>
+                          <span className="tabular-nums">
+                            {probCount} common problems · {vehicle.guideCount} fixes
+                          </span>
+                        </div>
+                      </div>
+                      {active && <Check className="w-4 h-4 text-[#F97316] shrink-0" />}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Common Problems Organized by Category */}
+        <section className="space-y-5">
           {selectedVehicle ? (
             <>
               {/* Selected Vehicle Summary Header */}

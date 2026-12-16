@@ -23,6 +23,7 @@ import {
   adminDeleteUserRecords,
   adminDeleteVehicle,
   adminFetchDashboardData,
+  adminMigrateGuidePhotos,
   adminRecalculateReputations,
   adminSaveSiteSettings,
   adminSetAdminRole,
@@ -37,6 +38,12 @@ import {
   seedStarterCatalogIfNeeded,
   updateReportStatus,
 } from '../services/firestoreService';
+import {
+  isLegacyLocalUploadUrl,
+  isMediaRef,
+  migrateFirestoreMediaToCloud,
+  migrateLegacyUploadFromOrigin,
+} from '../services/uploadService';
 import {
   type AdminRole,
   type ContentReport,
@@ -126,6 +133,32 @@ export function AdminDashboardView({
 
   // Edit Problem inline
   const [editingProblem, setEditingProblem] = useState<Problem | null>(null);
+
+  // Legacy /uploads/* photo migration from published site into Firestore
+  const [publishedOriginInput, setPublishedOriginInput] = useState(() => {
+    try {
+      return window.localStorage.getItem('torquebay_published_origin') || '';
+    } catch {
+      return '';
+    }
+  });
+  const [migratingPhotos, setMigratingPhotos] = useState(false);
+  const [migratingCloudPhotos, setMigratingCloudPhotos] = useState(false);
+
+  const legacyPhotoGuides = useMemo(
+    () => guides.filter((g) => g.photos.some((p) => isLegacyLocalUploadUrl(p.url))),
+    [guides],
+  );
+
+  const firestorePhotoGuides = useMemo(
+    () => guides.filter((g) => g.photos.some((p) => isMediaRef(p.url))),
+    [guides],
+  );
+
+  const firestoreAvatarUsers = useMemo(
+    () => users.filter((u) => isMediaRef(u.photoUrl)),
+    [users],
+  );
 
   const loadAdminData = useCallback(async () => {
     if (!isAdmin) return;
@@ -259,6 +292,179 @@ export function AdminDashboardView({
       await Promise.all([onRefreshCatalog(), loadAdminData()]);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Vehicle action failed.');
+    }
+  }
+
+  async function handleMigrateLegacyPhotos(e: React.FormEvent) {
+    e.preventDefault();
+    const origin = publishedOriginInput.trim().replace(/\/+$/, '');
+    if (!origin) {
+      setErrorMsg('Enter your published website https:// URL first.');
+      return;
+    }
+    try {
+      window.localStorage.setItem('torquebay_published_origin', origin);
+    } catch {
+      // Ignore storage failures
+    }
+
+    setMigratingPhotos(true);
+    setErrorMsg(null);
+    setStatusMsg(null);
+
+    let migratedCount = 0;
+    let missingCount = 0;
+    let updatedGuides = 0;
+    let lastError = '';
+
+    try {
+      for (const g of legacyPhotoGuides) {
+        let changed = false;
+        const nextPhotos = [];
+        for (const photo of g.photos) {
+          if (!isLegacyLocalUploadUrl(photo.url)) {
+            nextPhotos.push(photo);
+            continue;
+          }
+          try {
+            const mediaRef = await migrateLegacyUploadFromOrigin(origin, photo.url);
+            migratedCount += 1;
+            changed = true;
+            nextPhotos.push({ ...photo, url: mediaRef });
+          } catch (err) {
+            missingCount += 1;
+            lastError = err instanceof Error ? err.message : 'Photo not found.';
+            nextPhotos.push(photo);
+          }
+        }
+        if (changed) {
+          await adminMigrateGuidePhotos(g.id, nextPhotos);
+          updatedGuides += 1;
+        }
+      }
+      await Promise.all([onRefreshCatalog(), loadAdminData()]);
+      if (migratedCount > 0) {
+        setStatusMsg(
+          `Imported ${migratedCount} photo${migratedCount === 1 ? '' : 's'} across ${updatedGuides} guide${updatedGuides === 1 ? '' : 's'} into Google Cloud Storage.${
+            missingCount > 0
+              ? ` ${missingCount} photo${missingCount === 1 ? ' was' : 's were'} not found (404) at that URL.`
+              : ''
+          }`,
+        );
+      } else if (missingCount > 0) {
+        setErrorMsg(
+          `None of the ${missingCount} legacy photo${missingCount === 1 ? '' : 's'} could be found at ${origin} (last error: ${lastError}). Republishing cleared old temporary /uploads files, so use "Remove Unreachable Links" below or open each guide to re-upload the photo.`,
+        );
+      }
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error
+          ? err.message
+          : 'Unable to import legacy photos from that published URL.',
+      );
+    } finally {
+      setMigratingPhotos(false);
+    }
+  }
+
+  async function handleRemoveDeadLegacyLinks() {
+    if (legacyPhotoGuides.length === 0) return;
+    setMigratingPhotos(true);
+    setErrorMsg(null);
+    setStatusMsg(null);
+
+    let removedCount = 0;
+    let updatedGuides = 0;
+
+    try {
+      for (const g of legacyPhotoGuides) {
+        const nextPhotos = [];
+        let changed = false;
+        for (const photo of g.photos) {
+          if (!isLegacyLocalUploadUrl(photo.url)) {
+            nextPhotos.push(photo);
+            continue;
+          }
+          // Keep if the file actually exists on the current server; remove only dead 404 links
+          try {
+            const resp = await fetch(photo.url, { method: 'HEAD' });
+            const ct = resp.headers.get('content-type') || '';
+            if (resp.ok && ct.startsWith('image/')) {
+              nextPhotos.push(photo);
+              continue;
+            }
+          } catch {
+            // Treat network failure as unreachable
+          }
+          removedCount += 1;
+          changed = true;
+        }
+        if (changed) {
+          await adminMigrateGuidePhotos(g.id, nextPhotos);
+          updatedGuides += 1;
+        }
+      }
+      await Promise.all([onRefreshCatalog(), loadAdminData()]);
+      setStatusMsg(
+        `Removed ${removedCount} unreachable legacy photo link${removedCount === 1 ? '' : 's'} across ${updatedGuides} guide${updatedGuides === 1 ? '' : 's'}. You can now re-upload fresh photos directly on each guide.`,
+      );
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Unable to clear legacy photo links.');
+    } finally {
+      setMigratingPhotos(false);
+    }
+  }
+
+  async function handleMigrateFirestoreMediaToCloud() {
+    if (firestorePhotoGuides.length === 0 && firestoreAvatarUsers.length === 0) return;
+    setMigratingCloudPhotos(true);
+    setErrorMsg(null);
+    setStatusMsg(null);
+
+    let migratedCount = 0;
+    let updatedGuides = 0;
+    let updatedAvatars = 0;
+
+    try {
+      for (const g of firestorePhotoGuides) {
+        let changed = false;
+        const nextPhotos = [];
+        for (const photo of g.photos) {
+          if (!isMediaRef(photo.url)) {
+            nextPhotos.push(photo);
+            continue;
+          }
+          const cloudUrl = await migrateFirestoreMediaToCloud(photo.url);
+          migratedCount += 1;
+          changed = true;
+          nextPhotos.push({ ...photo, url: cloudUrl });
+        }
+        if (changed) {
+          await adminMigrateGuidePhotos(g.id, nextPhotos);
+          updatedGuides += 1;
+        }
+      }
+
+      for (const u of firestoreAvatarUsers) {
+        if (!isMediaRef(u.photoUrl)) continue;
+        const cloudUrl = await migrateFirestoreMediaToCloud(u.photoUrl);
+        await adminUpdateUser(u.uid, { photoUrl: cloudUrl });
+        migratedCount += 1;
+        updatedAvatars += 1;
+      }
+
+      await Promise.all([onRefreshCatalog(), loadAdminData()]);
+      setStatusMsg(
+        `Moved ${migratedCount} photo${migratedCount === 1 ? '' : 's'} (${updatedGuides} guide${updatedGuides === 1 ? '' : 's'}, ${updatedAvatars} avatar${updatedAvatars === 1 ? '' : 's'}) from Firestore into Google Cloud Storage.`,
+      );
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error
+          ? err.message
+          : 'Failed to migrate Firestore photos to Google Cloud Storage.',
+      );
+    } finally {
+      setMigratingCloudPhotos(false);
     }
   }
 
@@ -410,6 +616,107 @@ export function AdminDashboardView({
                   </button>
                 </div>
               </div>
+
+              {(firestorePhotoGuides.length > 0 || firestoreAvatarUsers.length > 0) && (
+                <div className="bg-[#131720] border border-blue-500/35 rounded-2xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                  <div className="space-y-1">
+                    <h2 className="text-base font-semibold text-blue-200">
+                      Firestore Photos Ready for Google Cloud (
+                      {firestorePhotoGuides.reduce(
+                        (sum, g) => sum + g.photos.filter((p) => isMediaRef(p.url)).length,
+                        0,
+                      ) + firestoreAvatarUsers.length}
+                      )
+                    </h2>
+                    <p className="text-xs text-slate-300 leading-relaxed">
+                      Move remaining <code className="text-blue-300">media:</code> images out of
+                      Firestore into Google Cloud Storage (optimized &amp; EXIF-stripped) to free
+                      up Firestore database space.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={migratingCloudPhotos}
+                    onClick={handleMigrateFirestoreMediaToCloud}
+                    className="min-h-[44px] px-5 rounded-xl bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white text-xs font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer"
+                  >
+                    {migratingCloudPhotos ? 'Moving to Google Cloud...' : 'Move to Google Cloud'}
+                  </button>
+                </div>
+              )}
+
+              {legacyPhotoGuides.length > 0 && (
+                <form
+                  onSubmit={handleMigrateLegacyPhotos}
+                  className="bg-[#131720] border border-amber-500/35 rounded-2xl p-5 space-y-4"
+                >
+                  <div className="space-y-1">
+                    <h2 className="text-base font-semibold text-amber-200">
+                      Legacy Uploaded Photos ({legacyPhotoGuides.length}{' '}
+                      {legacyPhotoGuides.length === 1 ? 'guide' : 'guides'})
+                    </h2>
+                    <p className="text-xs text-slate-300 leading-relaxed">
+                      These guides still reference <code className="text-amber-300">/uploads/...</code>{' '}
+                      files saved on an earlier container. If the files are still hosted at an older
+                      URL, import them below—or remove dead links and re-upload directly on each guide
+                      so they save permanently in Google Cloud Storage.
+                    </p>
+                  </div>
+
+                  <div className="space-y-2 max-h-48 overflow-y-auto pr-1">
+                    {legacyPhotoGuides.map((g) => {
+                      const legacyCount = g.photos.filter((p) => isLegacyLocalUploadUrl(p.url)).length;
+                      return (
+                        <div
+                          key={g.id}
+                          className="flex items-center justify-between gap-3 px-3 py-2 rounded-xl bg-[#0B0D10] border border-white/10"
+                        >
+                          <div className="min-w-0">
+                            <div className="text-xs font-medium text-white truncate">{g.title}</div>
+                            <div className="text-[11px] text-amber-300/80">
+                              {g.vehicleLabel} · {legacyCount} legacy {legacyCount === 1 ? 'photo' : 'photos'}
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => onOpenGuide(g)}
+                            className="shrink-0 inline-flex items-center gap-1 min-h-[32px] px-2.5 rounded-lg bg-[#1D2432] hover:bg-[#273145] text-[11px] font-medium text-slate-200"
+                          >
+                            <ExternalLink className="w-3 h-3" />
+                            Open Guide
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  <div className="flex flex-col sm:flex-row gap-2.5">
+                    <input
+                      type="url"
+                      required
+                      value={publishedOriginInput}
+                      onChange={(e) => setPublishedOriginInput(e.target.value)}
+                      placeholder="https://your-published-site.run.app"
+                      className="flex-1 min-h-[44px] px-3.5 rounded-xl bg-[#0B0D10] border border-white/10 text-sm text-white placeholder:text-slate-500"
+                    />
+                    <button
+                      type="submit"
+                      disabled={migratingPhotos}
+                      className="min-h-[44px] px-5 rounded-xl bg-[#F97316] hover:bg-orange-400 disabled:opacity-50 text-slate-950 text-xs font-semibold whitespace-nowrap transition-colors"
+                    >
+                      {migratingPhotos ? 'Working...' : 'Import to Google Cloud'}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={migratingPhotos}
+                      onClick={handleRemoveDeadLegacyLinks}
+                      className="min-h-[44px] px-4 rounded-xl bg-[#1D2432] hover:bg-red-500/20 border border-white/10 hover:border-red-500/40 disabled:opacity-50 text-slate-200 hover:text-red-200 text-xs font-semibold whitespace-nowrap transition-colors"
+                    >
+                      Remove Unreachable Links
+                    </button>
+                  </div>
+                </form>
+              )}
 
               {/* Site Configuration */}
               <form

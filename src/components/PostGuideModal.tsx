@@ -847,7 +847,7 @@ export function PostGuideModal({
                   Repair Photos ({photos.length}/10)
                 </span>
                 <span className="text-[11px] text-slate-400">
-                  Upload wiring, part locations, or before-and-after shots.
+                  Max 10 MB per photo (JPEG/PNG/WebP). Automatically optimized &amp; EXIF/GPS stripped.
                 </span>
               </div>
 
@@ -958,7 +958,7 @@ export function PostGuideModal({
                   Quick Video Clips ({videos.length}/4)
                 </span>
                 <span className="text-[11px] text-slate-400">
-                  Short 15–30s clips for engine noises, misfires, or tricky harness latches (MP4/WebM/MOV, max 35s).
+                  Short 15–30s clips for engine noises, misfires, or tricky harness latches (MP4/WebM/MOV, max 25 MB / 35s).
                 </span>
               </div>
 

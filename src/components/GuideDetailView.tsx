@@ -36,7 +36,11 @@ import {
   submitGuideVote,
   submitWalletSaving,
 } from '../services/firestoreService';
-import { uploadRepairPhoto, uploadRepairVideo } from '../services/uploadService';
+import {
+  isLegacyLocalUploadUrl,
+  uploadRepairPhoto,
+  uploadRepairVideo,
+} from '../services/uploadService';
 import { MediaImage } from './MediaImage';
 import {
   ESTIMATED_TIMES,
@@ -1342,7 +1346,9 @@ export function GuideDetailView({
               <h2 className="text-base font-semibold text-white">
                 Reference Photos ({guide.photos.length})
               </h2>
-              <span className="text-xs text-slate-400 print:hidden">Tap any photo to zoom</span>
+              <span className="text-xs text-slate-400 print:hidden">
+                Tap any photo to zoom{isAdmin ? ' · Max 10 MB (auto-optimized)' : ''}
+              </span>
             </div>
 
             {isAdmin && onSaveGuideSections && (
@@ -1384,6 +1390,16 @@ export function GuideDetailView({
               </div>
             )}
           </div>
+
+          {isAdmin && guide.photos.some((p) => isLegacyLocalUploadUrl(p.url)) && (
+            <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 text-xs text-amber-200 leading-relaxed print:hidden">
+              One or more photos on this guide point to legacy{' '}
+              <code className="text-amber-100">/uploads/...</code> files saved on an earlier published
+              server. Use <strong>Replace</strong> below or open{' '}
+              <strong>Admin Dashboard → Legacy Uploaded Photos</strong> to save them permanently in
+              Google Cloud Storage.
+            </div>
+          )}
 
           {guide.photos.length === 0 ? (
             <p className="text-xs text-slate-400">

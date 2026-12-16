@@ -620,7 +620,7 @@ service cloud.firestore {
         isValidId(vehicleId) &&
         isValidVehicle(incoming()) &&
         incoming().id == existing().id &&
-        incoming().createdBy == existing().createdBy &&
+        (incoming().createdBy == existing().createdBy || isAdmin()) &&
         incoming().createdAt == existing().createdAt &&
         incoming().updatedAt == request.time && (
           isAdmin() ||
@@ -667,7 +667,7 @@ service cloud.firestore {
         isValidProblem(incoming()) &&
         incoming().id == existing().id &&
         incoming().vehicleId == existing().vehicleId &&
-        incoming().createdBy == existing().createdBy &&
+        (incoming().createdBy == existing().createdBy || isAdmin()) &&
         incoming().createdAt == existing().createdAt &&
         incoming().updatedAt == request.time && (
           isAdmin() ||
@@ -719,7 +719,7 @@ service cloud.firestore {
         incoming().id == existing().id &&
         incoming().vehicleId == existing().vehicleId &&
         incoming().problemId == existing().problemId &&
-        incoming().authorId == existing().authorId &&
+        (incoming().authorId == existing().authorId || isAdmin()) &&
         incoming().createdAt == existing().createdAt &&
         incoming().updatedAt == request.time && (
           isAdmin() ||
