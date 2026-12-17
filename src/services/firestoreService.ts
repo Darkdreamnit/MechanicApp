@@ -60,6 +60,8 @@ import {
   type ReportReason,
   type ReportStatus,
   type ReportTargetType,
+  type ServiceLog,
+  type ServiceType,
   type SiteSettings,
   type SymptomTag,
   type UserPrivateInfo,
@@ -222,6 +224,35 @@ function mapGarageCar(id: string, data: Record<string, unknown>): GarageCar {
     engine: String(data.engine || ''),
     nickname: String(data.nickname || ''),
     mileage: Number(data.mileage || 0),
+    createdAt: toIsoString(data.createdAt),
+    updatedAt: toIsoString(data.updatedAt),
+  };
+}
+
+const VALID_SERVICE_TYPES = new Set<ServiceType>([
+  'oil_change',
+  'spark_plugs',
+  'brake_fluid',
+  'timing_service',
+  'dsg_service',
+  'other',
+]);
+
+function mapServiceLog(id: string, data: Record<string, unknown>): ServiceLog {
+  const rawType = String(data.serviceType || 'other') as ServiceType;
+  return {
+    id,
+    ownerId: String(data.ownerId || ''),
+    garageCarId: String(data.garageCarId || ''),
+    vehicleId: String(data.vehicleId || 'custom'),
+    serviceType: VALID_SERVICE_TYPES.has(rawType) ? rawType : 'other',
+    title: String(data.title || 'Maintenance Service'),
+    mileage: Number(data.mileage || 0),
+    intervalMiles: Number(data.intervalMiles || 0),
+    intervalMonths: Number(data.intervalMonths || 0),
+    serviceDate: String(data.serviceDate || new Date().toISOString().slice(0, 10)),
+    costDollars: Number(data.costDollars || 0),
+    notes: String(data.notes || ''),
     createdAt: toIsoString(data.createdAt),
     updatedAt: toIsoString(data.updatedAt),
   };
@@ -2469,10 +2500,216 @@ export async function linkGarageCarToCatalogVehicle(
   }
 }
 
-export async function removeCarFromMyGarage(garageCarId: string): Promise<void> {
+export async function updateGarageCarMileage(
+  garageCarId: string,
+  mileage: number,
+): Promise<number> {
+  const cleanMileage = Math.min(2000000, Math.max(0, Math.round(mileage || 0)));
   const path = `garage_cars/${garageCarId}`;
   try {
+    await updateDoc(doc(db, 'garage_cars', garageCarId), {
+      mileage: cleanMileage,
+      updatedAt: serverTimestamp(),
+    });
+    return cleanMileage;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function removeCarFromMyGarage(
+  garageCarId: string,
+  ownerId?: string,
+): Promise<void> {
+  const path = `garage_cars/${garageCarId}`;
+  try {
+    if (ownerId) {
+      const logSnap = await getDocs(
+        query(
+          collection(db, 'service_logs'),
+          where('ownerId', '==', ownerId),
+          where('garageCarId', '==', garageCarId),
+          limit(100),
+        ),
+      );
+      if (!logSnap.empty) {
+        const batch = writeBatch(db);
+        logSnap.docs.forEach((d) => batch.delete(d.ref));
+        batch.delete(doc(db, 'garage_cars', garageCarId));
+        await batch.commit();
+        return;
+      }
+    }
     await deleteDoc(doc(db, 'garage_cars', garageCarId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Living Service Logbook (owner-scoped maintenance logs & interval reminders)
+// ---------------------------------------------------------------------------
+export async function fetchMyServiceLogs(ownerId: string): Promise<ServiceLog[]> {
+  const path = 'service_logs';
+  try {
+    const snap = await getDocs(
+      query(collection(db, 'service_logs'), where('ownerId', '==', ownerId), limit(250)),
+    );
+    return snap.docs
+      .map((d) => mapServiceLog(d.id, d.data() as Record<string, unknown>))
+      .sort((a, b) => {
+        const dateDiff = b.serviceDate.localeCompare(a.serviceDate);
+        if (dateDiff !== 0) return dateDiff;
+        return b.mileage - a.mileage;
+      });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
+  }
+}
+
+function normalizeServiceDate(raw: string): string {
+  const trimmed = raw.trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) return trimmed;
+  return new Date().toISOString().slice(0, 10);
+}
+
+export async function createServiceLog(
+  ownerId: string,
+  car: GarageCar,
+  input: {
+    serviceType: ServiceType;
+    title: string;
+    mileage: number;
+    intervalMiles: number;
+    intervalMonths: number;
+    serviceDate: string;
+    costDollars: number;
+    notes: string;
+  },
+): Promise<ServiceLog> {
+  const cleanTitle = clampStr(input.title, VALIDATION_LIMITS.serviceTitleMax);
+  if (cleanTitle.length < 2) {
+    throw new Error('Please enter a service name (at least 2 characters).');
+  }
+
+  const cleanType: ServiceType = VALID_SERVICE_TYPES.has(input.serviceType)
+    ? input.serviceType
+    : 'other';
+  const cleanMileage = Math.min(2000000, Math.max(0, Math.round(input.mileage || 0)));
+  const cleanIntervalMiles = Math.min(
+    VALIDATION_LIMITS.serviceIntervalMilesMax,
+    Math.max(0, Math.round(input.intervalMiles || 0)),
+  );
+  const cleanIntervalMonths = Math.min(180, Math.max(0, Math.round(input.intervalMonths || 0)));
+  const cleanDate = normalizeServiceDate(input.serviceDate);
+  const cleanCost = Math.min(50000, Math.max(0, Math.round(input.costDollars || 0)));
+  const cleanNotes = clampStr(input.notes || '', VALIDATION_LIMITS.serviceNotesMax);
+
+  const id = makeSafeId('slog');
+  const path = `service_logs/${id}`;
+  const payload = {
+    id,
+    ownerId,
+    garageCarId: car.id,
+    vehicleId: clampStr(car.vehicleId || 'custom', VALIDATION_LIMITS.idMax),
+    serviceType: cleanType,
+    title: cleanTitle,
+    mileage: cleanMileage,
+    intervalMiles: cleanIntervalMiles,
+    intervalMonths: cleanIntervalMonths,
+    serviceDate: cleanDate,
+    costDollars: cleanCost,
+    notes: cleanNotes,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
+
+  try {
+    await setDoc(doc(db, 'service_logs', id), payload);
+    return {
+      ...payload,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function updateServiceLog(
+  serviceLogId: string,
+  input: {
+    serviceType: ServiceType;
+    title: string;
+    mileage: number;
+    intervalMiles: number;
+    intervalMonths: number;
+    serviceDate: string;
+    costDollars: number;
+    notes: string;
+  },
+): Promise<{
+  serviceType: ServiceType;
+  title: string;
+  mileage: number;
+  intervalMiles: number;
+  intervalMonths: number;
+  serviceDate: string;
+  costDollars: number;
+  notes: string;
+  updatedAt: string;
+}> {
+  const cleanTitle = clampStr(input.title, VALIDATION_LIMITS.serviceTitleMax);
+  if (cleanTitle.length < 2) {
+    throw new Error('Please enter a service name (at least 2 characters).');
+  }
+
+  const cleanType: ServiceType = VALID_SERVICE_TYPES.has(input.serviceType)
+    ? input.serviceType
+    : 'other';
+  const cleanMileage = Math.min(2000000, Math.max(0, Math.round(input.mileage || 0)));
+  const cleanIntervalMiles = Math.min(
+    VALIDATION_LIMITS.serviceIntervalMilesMax,
+    Math.max(0, Math.round(input.intervalMiles || 0)),
+  );
+  const cleanIntervalMonths = Math.min(180, Math.max(0, Math.round(input.intervalMonths || 0)));
+  const cleanDate = normalizeServiceDate(input.serviceDate);
+  const cleanCost = Math.min(50000, Math.max(0, Math.round(input.costDollars || 0)));
+  const cleanNotes = clampStr(input.notes || '', VALIDATION_LIMITS.serviceNotesMax);
+
+  const path = `service_logs/${serviceLogId}`;
+  try {
+    await updateDoc(doc(db, 'service_logs', serviceLogId), {
+      serviceType: cleanType,
+      title: cleanTitle,
+      mileage: cleanMileage,
+      intervalMiles: cleanIntervalMiles,
+      intervalMonths: cleanIntervalMonths,
+      serviceDate: cleanDate,
+      costDollars: cleanCost,
+      notes: cleanNotes,
+      updatedAt: serverTimestamp(),
+    });
+    return {
+      serviceType: cleanType,
+      title: cleanTitle,
+      mileage: cleanMileage,
+      intervalMiles: cleanIntervalMiles,
+      intervalMonths: cleanIntervalMonths,
+      serviceDate: cleanDate,
+      costDollars: cleanCost,
+      notes: cleanNotes,
+      updatedAt: new Date().toISOString(),
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteServiceLog(serviceLogId: string): Promise<void> {
+  const path = `service_logs/${serviceLogId}`;
+  try {
+    await deleteDoc(doc(db, 'service_logs', serviceLogId));
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path);
   }

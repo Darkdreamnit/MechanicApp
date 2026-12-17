@@ -99,6 +99,9 @@ export const VALIDATION_LIMITS = {
   answerMax: 1000,
   notificationTitleMax: 140,
   notificationBodyMax: 240,
+  serviceTitleMax: 100,
+  serviceNotesMax: 300,
+  serviceIntervalMilesMax: 250000,
 } as const;
 
 export type SymptomTag =
@@ -458,6 +461,83 @@ export interface ContentReport {
   status: ReportStatus;
   reviewedBy: string;
   reviewedByName: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type ServiceType =
+  | 'oil_change'
+  | 'spark_plugs'
+  | 'brake_fluid'
+  | 'timing_service'
+  | 'dsg_service'
+  | 'other';
+
+export interface ServicePreset {
+  type: Exclude<ServiceType, 'other'>;
+  label: string;
+  shortLabel: string;
+  defaultIntervalMiles: number;
+  defaultIntervalMonths: number;
+  dueSoonMilesWindow: number;
+}
+
+export const SERVICE_INTERVAL_PRESETS: ServicePreset[] = [
+  {
+    type: 'oil_change',
+    label: 'Oil & Filter Change',
+    shortLabel: 'Oil Change',
+    defaultIntervalMiles: 5000,
+    defaultIntervalMonths: 6,
+    dueSoonMilesWindow: 750,
+  },
+  {
+    type: 'spark_plugs',
+    label: 'Spark Plugs & Coils',
+    shortLabel: 'Spark Plugs',
+    defaultIntervalMiles: 40000,
+    defaultIntervalMonths: 48,
+    dueSoonMilesWindow: 2500,
+  },
+  {
+    type: 'brake_fluid',
+    label: 'Brake Fluid Flush',
+    shortLabel: 'Brake Fluid',
+    defaultIntervalMiles: 30000,
+    defaultIntervalMonths: 24,
+    dueSoonMilesWindow: 2000,
+  },
+  {
+    type: 'timing_service',
+    label: 'Timing Belt / Chain Service',
+    shortLabel: 'Timing',
+    defaultIntervalMiles: 90000,
+    defaultIntervalMonths: 84,
+    dueSoonMilesWindow: 5000,
+  },
+  {
+    type: 'dsg_service',
+    label: 'DSG / Transmission Service',
+    shortLabel: 'DSG / Trans',
+    defaultIntervalMiles: 40000,
+    defaultIntervalMonths: 48,
+    dueSoonMilesWindow: 2500,
+  },
+];
+
+export interface ServiceLog {
+  id: string;
+  ownerId: string;
+  garageCarId: string;
+  vehicleId: string;
+  serviceType: ServiceType;
+  title: string;
+  mileage: number;
+  intervalMiles: number;
+  intervalMonths: number;
+  serviceDate: string;
+  costDollars: number;
+  notes: string;
   createdAt: string;
   updatedAt: string;
 }

@@ -23,15 +23,18 @@ import {
   addCarToMyGarage,
   createProblem,
   createRepairGuide,
+  createServiceLog,
   createVehicle,
   deleteNotification,
   deleteRepairGuide,
+  deleteServiceLog,
   DuplicateVehicleError,
   ensureVehicleHasCatalogProblem,
   fetchCatalogData,
   fetchGuideById,
   fetchHelpQuestions,
   fetchMyGarageCars,
+  fetchMyServiceLogs,
   fetchMyVehicleFollows,
   fetchSiteSettings,
   fetchWalletSavingsSummary,
@@ -44,7 +47,9 @@ import {
   subscribeToNotifications,
   syncGarageVehicleFollows,
   unfollowVehicle,
+  updateGarageCarMileage,
   updateOwnRepairGuide,
+  updateServiceLog,
 } from './services/firestoreService';
 import {
   getSavedOfflineGuides,
@@ -70,6 +75,7 @@ import type {
   ProblemCategory,
   ProblemSeverity,
   RepairGuide,
+  ServiceLog,
   SiteSettings,
   SymptomTag,
   Vehicle,
@@ -102,6 +108,7 @@ function WrenchItGuideShell() {
   const [problems, setProblems] = useState<Problem[]>([]);
   const [guides, setGuides] = useState<RepairGuide[]>([]);
   const [garageCars, setGarageCars] = useState<GarageCar[]>([]);
+  const [serviceLogs, setServiceLogs] = useState<ServiceLog[]>([]);
   const [vehicleFollows, setVehicleFollows] = useState<VehicleFollow[]>([]);
   const [notifications, setNotifications] = useState<AppNotification[]>([]);
   const [walletSavingsSummary, setWalletSavingsSummary] =
@@ -213,10 +220,15 @@ function WrenchItGuideShell() {
   const loadGarage = useCallback(async () => {
     if (!authReady || !firebaseUser) {
       setGarageCars([]);
+      setServiceLogs([]);
       return;
     }
-    const cars = await fetchMyGarageCars(firebaseUser.uid);
+    const [cars, logs] = await Promise.all([
+      fetchMyGarageCars(firebaseUser.uid),
+      fetchMyServiceLogs(firebaseUser.uid).catch(() => [] as ServiceLog[]),
+    ]);
     setGarageCars(cars);
+    setServiceLogs(logs);
   }, [authReady, firebaseUser]);
 
   useEffect(() => {
@@ -1095,6 +1107,8 @@ function WrenchItGuideShell() {
             garageCars={garageCars}
             catalogVehicles={vehicles}
             problems={problems}
+            guides={guides}
+            serviceLogs={serviceLogs}
             followedVehicleIds={followedVehicleIds}
             vehicleFollows={vehicleFollows}
             isSignedIn={Boolean(firebaseUser)}
@@ -1108,14 +1122,59 @@ function WrenchItGuideShell() {
               setActiveTab('lookup');
               window.scrollTo({ top: 0, behavior: 'smooth' });
             }}
+            onOpenProblemGuides={(vehicleId, prob) => {
+              setSelectedVehicleId(vehicleId);
+              setSelectedProblem(prob);
+              setActiveGuide(null);
+              setActiveTab('guides');
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
             onOpenPostFix={(vehicle, problem) => handleOpenPostFix(vehicle, problem)}
             onAddCar={handleGarageAddCar}
             onAddExistingVehicleToGarage={handleSaveToGarage}
+            onUpdateCarMileage={async (garageCarId, nextMileage) => {
+              const savedMileage = await updateGarageCarMileage(garageCarId, nextMileage);
+              setGarageCars((prev) =>
+                prev.map((c) => (c.id === garageCarId ? { ...c, mileage: savedMileage } : c)),
+              );
+              notify(`Odometer updated to ${savedMileage.toLocaleString()} mi.`);
+            }}
             onLinkLegacyCar={handleLinkLegacyGarageCar}
             onRemoveCar={async (id) => {
-              await removeCarFromMyGarage(id);
+              await removeCarFromMyGarage(id, firebaseUser?.uid);
               setGarageCars((prev) => prev.filter((c) => c.id !== id));
+              setServiceLogs((prev) => prev.filter((l) => l.garageCarId !== id));
               notify('Vehicle removed from My Garage.');
+            }}
+            onCreateServiceLog={async (car, payload) => {
+              if (!firebaseUser) return;
+              const created = await createServiceLog(firebaseUser.uid, car, payload);
+              setServiceLogs((prev) => [created, ...prev]);
+              if (created.mileage > car.mileage) {
+                const syncedMileage = await updateGarageCarMileage(car.id, created.mileage);
+                setGarageCars((prev) =>
+                  prev.map((c) => (c.id === car.id ? { ...c, mileage: syncedMileage } : c)),
+                );
+              }
+              notify(`Logged "${created.title}" to your service logbook.`);
+            }}
+            onUpdateServiceLog={async (logId, car, payload) => {
+              const updated = await updateServiceLog(logId, payload);
+              setServiceLogs((prev) =>
+                prev.map((l) => (l.id === logId ? { ...l, ...updated } : l)),
+              );
+              if (updated.mileage > car.mileage) {
+                const syncedMileage = await updateGarageCarMileage(car.id, updated.mileage);
+                setGarageCars((prev) =>
+                  prev.map((c) => (c.id === car.id ? { ...c, mileage: syncedMileage } : c)),
+                );
+              }
+              notify(`Updated "${updated.title}" in your service logbook.`);
+            }}
+            onDeleteServiceLog={async (logId) => {
+              await deleteServiceLog(logId);
+              setServiceLogs((prev) => prev.filter((l) => l.id !== logId));
+              notify('Service entry deleted.');
             }}
             onToggleFollowVehicle={handleToggleFollowVehicle}
             onUnfollowById={handleUnfollowById}

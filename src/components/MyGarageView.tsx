@@ -1,14 +1,17 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertCircle,
+  AlertTriangle,
   ArrowRight,
   Bell,
   BellOff,
   BellRing,
+  BookOpen,
   Car,
   Check,
   CheckCircle2,
   Download,
+  Edit3,
   Link2,
   Plus,
   Search,
@@ -31,14 +34,25 @@ import {
   type ProblemCategory,
   type ProblemSeverity,
   type RepairGuide,
+  type ServiceLog,
+  type ServiceType,
   type Vehicle,
   type VehicleFollow,
 } from '../types/repair';
+import {
+  collectDueGarageAlerts,
+  computeCarServiceIntervals,
+} from '../utils/serviceLogbook';
 import {
   findMatchingCatalogVehicles,
   formatVehicleTitle,
   resolveCatalogVehicleForGarageCar,
 } from '../utils/vehicleMatching';
+import {
+  ServiceGuideAction,
+  type ServiceLogFormPayload,
+  ServiceLogbookPanel,
+} from './ServiceLogbookPanel';
 
 export interface GarageAddSubmitInput {
   mode: 'catalog' | 'new';
@@ -65,6 +79,8 @@ interface MyGarageViewProps {
   garageCars: GarageCar[];
   catalogVehicles: Vehicle[];
   problems: Problem[];
+  guides: RepairGuide[];
+  serviceLogs: ServiceLog[];
   followedVehicleIds: Set<string>;
   vehicleFollows: VehicleFollow[];
   isSignedIn: boolean;
@@ -74,17 +90,26 @@ interface MyGarageViewProps {
   onRequireAuth: () => void;
   onOpenProfile: () => void;
   onOpenVehicleProblems: (vehicleId: string) => void;
+  onOpenProblemGuides: (vehicleId: string, problem: Problem) => void;
   onOpenPostFix: (vehicle: Vehicle, problem?: Problem) => void;
   onAddCar: (input: GarageAddSubmitInput) => Promise<void>;
   onAddExistingVehicleToGarage: (
     vehicle: Vehicle,
     options?: { nickname?: string; mileage?: number; openPostFixAfter?: boolean },
   ) => Promise<void>;
+  onUpdateCarMileage: (garageCarId: string, mileage: number) => Promise<void>;
   onLinkLegacyCar: (car: GarageCar) => Promise<void>;
   onRemoveCar: (garageCarId: string) => Promise<void>;
+  onCreateServiceLog: (car: GarageCar, payload: ServiceLogFormPayload) => Promise<void>;
+  onUpdateServiceLog: (
+    logId: string,
+    car: GarageCar,
+    payload: ServiceLogFormPayload,
+  ) => Promise<void>;
+  onDeleteServiceLog: (logId: string) => Promise<void>;
   onToggleFollowVehicle: (vehicle: Vehicle) => Promise<void>;
   onUnfollowById: (vehicleId: string, vehicleLabel: string) => Promise<void>;
-  onOpenGuide?: (guide: RepairGuide) => void;
+  onOpenGuide: (guide: RepairGuide) => void;
 }
 
 function OfflineSavedGuidesShelf({
@@ -172,6 +197,8 @@ export function MyGarageView({
   garageCars,
   catalogVehicles,
   problems,
+  guides,
+  serviceLogs,
   followedVehicleIds,
   vehicleFollows,
   isSignedIn,
@@ -181,11 +208,16 @@ export function MyGarageView({
   onRequireAuth,
   onOpenProfile,
   onOpenVehicleProblems,
+  onOpenProblemGuides,
   onOpenPostFix,
   onAddCar,
   onAddExistingVehicleToGarage,
+  onUpdateCarMileage,
   onLinkLegacyCar,
   onRemoveCar,
+  onCreateServiceLog,
+  onUpdateServiceLog,
+  onDeleteServiceLog,
   onToggleFollowVehicle,
   onUnfollowById,
   onOpenGuide,
@@ -226,6 +258,19 @@ export function MyGarageView({
     getSavedOfflineGuides(),
   );
 
+  // Living Service Logbook state
+  const [selectedLogbookCarId, setSelectedLogbookCarId] = useState<string>(
+    garageCars[0]?.id || '',
+  );
+  const [editingMileageCarId, setEditingMileageCarId] = useState<string | null>(null);
+  const [draftMileage, setDraftMileage] = useState('');
+  const [savingMileageId, setSavingMileageId] = useState<string | null>(null);
+  const [externalModalTrigger, setExternalModalTrigger] = useState<{
+    carId: string;
+    serviceType: ServiceType;
+    nonce: number;
+  } | null>(null);
+
   const canCreateCommunityVehicle = allowCommunityVehicles || isAdmin;
 
   useEffect(() => {
@@ -261,6 +306,24 @@ export function MyGarageView({
       engine: customEngine,
     });
   }, [entryMode, catalogVehicles, customYear, customMake, customModel, customEngine]);
+
+  useEffect(() => {
+    if (!garageCars.some((c) => c.id === selectedLogbookCarId)) {
+      setSelectedLogbookCarId(garageCars[0]?.id || '');
+    }
+  }, [garageCars, selectedLogbookCarId]);
+
+  const dueAlerts = useMemo(
+    () =>
+      collectDueGarageAlerts(
+        garageCars,
+        serviceLogs,
+        catalogVehicles,
+        problems,
+        guides,
+      ),
+    [garageCars, serviceLogs, catalogVehicles, problems, guides],
+  );
 
   const isVehicleAlreadyInGarage = (vehicleId: string) =>
     garageCars.some((g) => g.vehicleId === vehicleId);
@@ -465,7 +528,7 @@ export function MyGarageView({
         <div>
           <h1 className="text-2xl sm:text-3xl font-bold text-white">My Garage</h1>
           <p className="text-sm text-slate-400 mt-1">
-            Save listed vehicles or add new ones linked directly to catalog problems so you can post fixes immediately.
+            Track odometer mileage, log maintenance intervals, and jump straight to matching WrenchItGuide repair guides.
           </p>
         </div>
 
@@ -484,7 +547,7 @@ export function MyGarageView({
           <div className="flex items-start gap-2.5 text-xs sm:text-sm text-amber-200">
             <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-amber-400" />
             <span>
-              Verify your email address before saving new vehicles or posting fixes.
+              Verify your email address before saving vehicles or logging service history.
             </span>
           </div>
           <button
@@ -497,11 +560,87 @@ export function MyGarageView({
         </div>
       )}
 
+      {/* Clean Due Soon & Overdue Alerts Strip (only visible when attention is needed) */}
+      {dueAlerts.length > 0 && (
+        <section className="bg-[#131720] border border-white/10 rounded-2xl p-5 sm:p-6 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <AlertTriangle className="w-4 h-4 text-amber-400" />
+              <h2 className="text-base font-semibold text-white">
+                Service Due Soon
+              </h2>
+              <span className="text-xs text-amber-400 font-medium tabular-nums">
+                · {dueAlerts.length} {dueAlerts.length === 1 ? 'item' : 'items'}
+              </span>
+            </div>
+          </div>
+
+          <div className="rounded-xl bg-[#0B0D10] border border-white/10 divide-y divide-white/10">
+            {dueAlerts.map(({ car, interval }) => {
+              const isOverdue = interval.status === 'overdue';
+              return (
+                <div
+                  key={`${car.id}-${interval.preset.type}`}
+                  className="px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                >
+                  <div className="min-w-0 space-y-0.5">
+                    <div className="flex flex-wrap items-center gap-2 text-sm">
+                      <span className="font-medium text-white">
+                        {car.year} {car.make} {car.model}
+                      </span>
+                      <span className="text-slate-500" aria-hidden="true">·</span>
+                      <span className="text-slate-200">{interval.preset.label}</span>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2 text-xs tabular-nums">
+                      <span className={isOverdue ? 'text-red-400 font-semibold' : 'text-amber-400 font-semibold'}>
+                        {interval.statusSummary}
+                      </span>
+                      {interval.nextDueMileage !== null && (
+                        <>
+                          <span className="text-slate-500" aria-hidden="true">·</span>
+                          <span className="text-slate-400">
+                            Target {interval.nextDueMileage.toLocaleString()} mi (now {car.mileage.toLocaleString()} mi)
+                          </span>
+                        </>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-2 shrink-0">
+                    <ServiceGuideAction
+                      car={car}
+                      catalogVehicles={catalogVehicles}
+                      guideMatch={interval.guideMatch}
+                      onOpenGuide={onOpenGuide}
+                      onOpenProblemGuides={onOpenProblemGuides}
+                      onOpenVehicleProblems={onOpenVehicleProblems}
+                    />
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setExternalModalTrigger({
+                          carId: car.id,
+                          serviceType: interval.preset.type,
+                          nonce: Date.now(),
+                        })
+                      }
+                      className="min-h-[34px] px-3 rounded-lg bg-[#131720] hover:bg-[#1D2432] border border-white/10 text-xs font-medium text-slate-200 transition-colors cursor-pointer whitespace-nowrap"
+                    >
+                      Mark Done
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
+
       {garageCars.length === 0 ? (
         <div className="bg-[#131720] border border-white/10 rounded-2xl p-8 text-center space-y-4">
           <p className="text-base font-medium text-white">Your garage bay is empty.</p>
           <p className="text-sm text-slate-400">
-            Add your car so you can jump straight to its catalog problems and post repair guides anytime.
+            Add your car to track oil changes, spark plugs, brake fluid, timing/DSG intervals, and jump straight to repair guides.
           </p>
           <button
             type="button"
@@ -513,129 +652,269 @@ export function MyGarageView({
           </button>
         </div>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-          {garageCars.map((car) => {
-            const matchedCatalog = resolveCatalogVehicleForGarageCar(car, catalogVehicles);
-            const liveProblems = matchedCatalog
-              ? problems.filter((p) => p.vehicleId === matchedCatalog.id)
-              : [];
+        <>
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+            {garageCars.map((car) => {
+              const matchedCatalog = resolveCatalogVehicleForGarageCar(car, catalogVehicles);
+              const liveProblems = matchedCatalog
+                ? problems.filter((p) => p.vehicleId === matchedCatalog.id)
+                : [];
+              const carLogs = serviceLogs.filter((l) => l.garageCarId === car.id);
+              const carIntervals = computeCarServiceIntervals(
+                car,
+                carLogs,
+                catalogVehicles,
+                problems,
+                guides,
+              );
+              const carAttention = carIntervals.filter(
+                (i) => i.status === 'overdue' || i.status === 'due_soon',
+              );
+              const isEditingMileage = editingMileageCarId === car.id;
+              const isSelectedLogbook = selectedLogbookCarId === car.id;
 
-            return (
-              <div
-                key={car.id}
-                className="bg-[#131720] border border-white/10 rounded-2xl p-5 flex flex-col justify-between gap-4"
-              >
-                <div className="space-y-2">
-                  <div className="flex items-start justify-between gap-3">
-                    <div>
-                      {car.nickname && (
-                        <div className="text-xs font-medium text-[#F97316] mb-0.5">
-                          {car.nickname}
+              return (
+                <div
+                  key={car.id}
+                  className={`bg-[#131720] border rounded-2xl p-5 flex flex-col justify-between gap-4 transition-colors ${
+                    isSelectedLogbook ? 'border-[#F97316]/50' : 'border-white/10'
+                  }`}
+                >
+                  <div className="space-y-2.5">
+                    <div className="flex items-start justify-between gap-3">
+                      <div>
+                        {car.nickname && (
+                          <div className="text-xs font-medium text-[#F97316] mb-0.5">
+                            {car.nickname}
+                          </div>
+                        )}
+                        <h2 className="text-lg font-semibold text-white">
+                          {car.year} {car.make} {car.model}
+                        </h2>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => onRemoveCar(car.id)}
+                        aria-label={`Remove ${car.year} ${car.make} ${car.model}`}
+                        className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-slate-500 hover:text-red-400 hover:bg-red-500/10 transition-colors cursor-pointer"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
+
+                    <div className="text-xs text-slate-400 space-y-1.5">
+                      {car.engine && <div className="font-mono text-slate-300">{car.engine}</div>}
+
+                      {isEditingMileage ? (
+                        <form
+                          onSubmit={async (e) => {
+                            e.preventDefault();
+                            setSavingMileageId(car.id);
+                            try {
+                              await onUpdateCarMileage(car.id, Number(draftMileage) || 0);
+                              setEditingMileageCarId(null);
+                            } finally {
+                              setSavingMileageId(null);
+                            }
+                          }}
+                          className="flex items-center gap-1.5 pt-0.5"
+                        >
+                          <input
+                            type="number"
+                            min={0}
+                            max={2000000}
+                            value={draftMileage}
+                            onChange={(e) => setDraftMileage(e.target.value)}
+                            aria-label="Update current odometer mileage"
+                            autoFocus
+                            className="w-28 min-h-[34px] px-2.5 rounded-lg bg-[#0B0D10] border border-blue-500/40 text-xs text-white tabular-nums"
+                          />
+                          <button
+                            type="submit"
+                            disabled={savingMileageId === car.id}
+                            className="min-h-[34px] px-2.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-xs font-semibold text-white cursor-pointer disabled:opacity-50"
+                          >
+                            {savingMileageId === car.id ? '...' : 'Save'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setEditingMileageCarId(null)}
+                            className="min-h-[34px] px-2 rounded-lg text-xs text-slate-400 hover:text-white cursor-pointer"
+                          >
+                            Cancel
+                          </button>
+                        </form>
+                      ) : (
+                        <div className="flex items-center gap-2 tabular-nums">
+                          <span>Odometer: {car.mileage.toLocaleString()} mi</span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditingMileageCarId(car.id);
+                              setDraftMileage(String(car.mileage));
+                            }}
+                            className="inline-flex items-center gap-1 text-[11px] font-medium text-blue-400 hover:text-blue-300 cursor-pointer"
+                          >
+                            <Edit3 className="w-3 h-3" />
+                            <span>Update</span>
+                          </button>
                         </div>
                       )}
-                      <h2 className="text-lg font-semibold text-white">
-                        {car.year} {car.make} {car.model}
-                      </h2>
+
+                      {/* Quiet single-line service status */}
+                      <div className="pt-0.5 tabular-nums">
+                        {carAttention.length > 0 ? (
+                          <span
+                            className={
+                              carAttention.some((i) => i.status === 'overdue')
+                                ? 'text-red-400 font-medium'
+                                : 'text-amber-400 font-medium'
+                            }
+                          >
+                            {carAttention.length} {carAttention.length === 1 ? 'service due' : 'services due'} ·{' '}
+                            {carAttention[0].preset.shortLabel}
+                          </span>
+                        ) : carLogs.length > 0 ? (
+                          <span className="text-emerald-400">
+                            {carLogs.length} logged {carLogs.length === 1 ? 'service' : 'services'} · Up to date
+                          </span>
+                        ) : (
+                          <span className="text-slate-500">No service history logged yet</span>
+                        )}
+                      </div>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => onRemoveCar(car.id)}
-                      aria-label={`Remove ${car.year} ${car.make} ${car.model}`}
-                      className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-slate-500 hover:text-red-400 hover:bg-red-500/10 transition-colors cursor-pointer"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
                   </div>
 
-                  <div className="text-xs text-slate-400 space-y-1">
-                    {car.engine && <div className="font-mono text-slate-300">{car.engine}</div>}
-                    <div className="tabular-nums">
-                      Odometer: {car.mileage.toLocaleString()} mi
+                  {matchedCatalog ? (
+                    <div className="space-y-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedLogbookCarId(car.id);
+                          document
+                            .getElementById('garage-service-logbook')
+                            ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                        }}
+                        className={`w-full inline-flex items-center justify-center gap-2 min-h-[40px] px-4 rounded-xl text-xs font-semibold transition-colors cursor-pointer ${
+                          isSelectedLogbook
+                            ? 'bg-[#F97316] text-slate-950'
+                            : 'bg-[#1D2432] hover:bg-[#273145] border border-white/10 text-white'
+                        }`}
+                      >
+                        <BookOpen className="w-3.5 h-3.5" />
+                        <span>Service Logbook ({carLogs.length})</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => onOpenVehicleProblems(matchedCatalog.id)}
+                        className="w-full inline-flex items-center justify-center gap-2 min-h-[40px] px-4 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold transition-colors cursor-pointer"
+                      >
+                        <span>Inspect Problems ({liveProblems.length})</span>
+                        <ArrowRight className="w-4 h-4" />
+                      </button>
+
+                      <div className="pt-1 flex items-center justify-between gap-2 text-xs">
+                        <button
+                          type="button"
+                          onClick={() => onOpenPostFix(matchedCatalog, liveProblems[0])}
+                          className="inline-flex items-center gap-1.5 min-h-[34px] px-2 rounded-lg text-[#F97316] hover:text-amber-300 font-medium transition-colors cursor-pointer"
+                        >
+                          <Wrench className="w-3.5 h-3.5" />
+                          <span>Post a Fix</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          disabled={togglingAlertId === matchedCatalog.id}
+                          onClick={async () => {
+                            setTogglingAlertId(matchedCatalog.id);
+                            try {
+                              await onToggleFollowVehicle(matchedCatalog);
+                            } finally {
+                              setTogglingAlertId(null);
+                            }
+                          }}
+                          className={`inline-flex items-center gap-1.5 min-h-[34px] px-2 rounded-lg font-medium transition-colors cursor-pointer disabled:opacity-50 ${
+                            followedVehicleIds.has(matchedCatalog.id)
+                              ? 'text-blue-400 hover:text-blue-300'
+                              : 'text-slate-400 hover:text-slate-200'
+                          }`}
+                        >
+                          {followedVehicleIds.has(matchedCatalog.id) ? (
+                            <>
+                              <BellRing className="w-3.5 h-3.5" />
+                              <span>Alerts On</span>
+                            </>
+                          ) : (
+                            <>
+                              <BellOff className="w-3.5 h-3.5" />
+                              <span>Alerts Muted</span>
+                            </>
+                          )}
+                        </button>
+                      </div>
                     </div>
-                  </div>
+                  ) : (
+                    <div className="pt-2 border-t border-white/10 space-y-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedLogbookCarId(car.id);
+                          document
+                            .getElementById('garage-service-logbook')
+                            ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                        }}
+                        className="w-full inline-flex items-center justify-center gap-2 min-h-[40px] px-4 rounded-xl bg-[#1D2432] hover:bg-[#273145] border border-white/10 text-white text-xs font-semibold transition-colors cursor-pointer"
+                      >
+                        <BookOpen className="w-3.5 h-3.5" />
+                        <span>Service Logbook ({carLogs.length})</span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={linkingId === car.id}
+                        onClick={async () => {
+                          setLinkingId(car.id);
+                          try {
+                            await onLinkLegacyCar(car);
+                          } finally {
+                            setLinkingId(null);
+                          }
+                        }}
+                        className="w-full inline-flex items-center justify-center gap-2 min-h-[40px] px-4 rounded-xl bg-[#F97316] hover:bg-[#EA580C] text-slate-950 text-xs font-semibold disabled:opacity-50 transition-colors cursor-pointer"
+                      >
+                        <Link2 className="w-3.5 h-3.5" />
+                        <span>
+                          {linkingId === car.id
+                            ? 'Linking to Catalog...'
+                            : 'Link to Catalog & Post Fix'}
+                        </span>
+                      </button>
+                    </div>
+                  )}
                 </div>
+              );
+            })}
+          </div>
 
-                {matchedCatalog ? (
-                  <div className="space-y-2">
-                    <button
-                      type="button"
-                      onClick={() => onOpenVehicleProblems(matchedCatalog.id)}
-                      className="w-full inline-flex items-center justify-center gap-2 min-h-[42px] px-4 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold transition-colors cursor-pointer"
-                    >
-                      <span>
-                        Inspect Problems ({liveProblems.length})
-                      </span>
-                      <ArrowRight className="w-4 h-4" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onOpenPostFix(matchedCatalog, liveProblems[0])}
-                      className="w-full inline-flex items-center justify-center gap-2 min-h-[40px] px-4 rounded-xl bg-[#1D2432] hover:bg-[#273145] border border-white/10 text-[#F97316] text-xs font-semibold transition-colors cursor-pointer"
-                    >
-                      <Wrench className="w-3.5 h-3.5" />
-                      <span>Post a Fix for This Vehicle</span>
-                    </button>
-                    <button
-                      type="button"
-                      disabled={togglingAlertId === matchedCatalog.id}
-                      onClick={async () => {
-                        setTogglingAlertId(matchedCatalog.id);
-                        try {
-                          await onToggleFollowVehicle(matchedCatalog);
-                        } finally {
-                          setTogglingAlertId(null);
-                        }
-                      }}
-                      className={`w-full inline-flex items-center justify-center gap-2 min-h-[38px] px-3 rounded-xl border text-xs font-medium transition-colors cursor-pointer disabled:opacity-50 ${
-                        followedVehicleIds.has(matchedCatalog.id)
-                          ? 'bg-blue-500/10 hover:bg-blue-500/20 border-blue-500/30 text-blue-300'
-                          : 'bg-[#0B0D10] hover:bg-white/5 border-white/10 text-slate-400 hover:text-slate-200'
-                      }`}
-                    >
-                      {followedVehicleIds.has(matchedCatalog.id) ? (
-                        <>
-                          <BellRing className="w-3.5 h-3.5 text-blue-400" />
-                          <span>New Fix Alerts On</span>
-                        </>
-                      ) : (
-                        <>
-                          <BellOff className="w-3.5 h-3.5" />
-                          <span>Fix Alerts Muted · Tap to Follow</span>
-                        </>
-                      )}
-                    </button>
-                  </div>
-                ) : (
-                  <div className="pt-2 border-t border-white/10 space-y-2.5">
-                    <p className="text-xs text-amber-300">
-                      Not linked to a catalog problem yet.
-                    </p>
-                    <button
-                      type="button"
-                      disabled={linkingId === car.id}
-                      onClick={async () => {
-                        setLinkingId(car.id);
-                        try {
-                          await onLinkLegacyCar(car);
-                        } finally {
-                          setLinkingId(null);
-                        }
-                      }}
-                      className="w-full inline-flex items-center justify-center gap-2 min-h-[40px] px-4 rounded-xl bg-[#F97316] hover:bg-[#EA580C] text-slate-950 text-xs font-semibold disabled:opacity-50 transition-colors cursor-pointer"
-                    >
-                      <Link2 className="w-3.5 h-3.5" />
-                      <span>
-                        {linkingId === car.id
-                          ? 'Linking to Catalog...'
-                          : 'Link to Catalog & Post Fix'}
-                      </span>
-                    </button>
-                  </div>
-                )}
-              </div>
-            );
-          })}
-        </div>
+          <ServiceLogbookPanel
+            garageCars={garageCars}
+            selectedCarId={selectedLogbookCarId}
+            onSelectCar={setSelectedLogbookCarId}
+            serviceLogs={serviceLogs}
+            catalogVehicles={catalogVehicles}
+            problems={problems}
+            guides={guides}
+            isEmailVerified={isEmailVerified}
+            onCreateLog={onCreateServiceLog}
+            onUpdateLog={onUpdateServiceLog}
+            onDeleteLog={onDeleteServiceLog}
+            onOpenGuide={onOpenGuide}
+            onOpenProblemGuides={onOpenProblemGuides}
+            onOpenVehicleProblems={onOpenVehicleProblems}
+            externalModalTrigger={externalModalTrigger}
+          />
+        </>
       )}
 
       {/* Followed Vehicle Alerts */}

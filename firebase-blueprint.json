@@ -1127,6 +1127,92 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "ServiceLog": {
+      "title": "ServiceLog",
+      "description": "Personal maintenance and interval tracking log entry linked to a user's My Garage vehicle.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "garageCarId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "vehicleId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "serviceType": {
+          "type": "string",
+          "enum": ["oil_change", "spark_plugs", "brake_fluid", "timing_service", "dsg_service", "other"]
+        },
+        "title": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 100
+        },
+        "mileage": {
+          "type": "number"
+        },
+        "intervalMiles": {
+          "type": "number"
+        },
+        "intervalMonths": {
+          "type": "number"
+        },
+        "serviceDate": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "costDollars": {
+          "type": "number"
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "ownerId",
+        "garageCarId",
+        "vehicleId",
+        "serviceType",
+        "title",
+        "mileage",
+        "intervalMiles",
+        "intervalMonths",
+        "serviceDate",
+        "costDollars",
+        "notes",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -1205,6 +1291,10 @@
     "/notifications/{notificationId}": {
       "schema": { "$ref": "#/entities/AppNotification" },
       "description": "Private per-recipient activity notifications for guide comment replies, ratings/helpful votes, Needs Help answers, accepted solutions, and followed vehicle fixes or savings claims."
+    },
+    "/service_logs/{serviceLogId}": {
+      "schema": { "$ref": "#/entities/ServiceLog" },
+      "description": "Private owner-scoped service history and interval reminder logs attached to My Garage vehicles."
     }
   }
 }
