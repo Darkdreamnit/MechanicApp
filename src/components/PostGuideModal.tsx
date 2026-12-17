@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
-import { ArrowDown, ArrowUp, Camera, Film, Plus, RefreshCw, Trash2, Upload, X } from 'lucide-react';
-import { uploadRepairPhoto, uploadRepairVideo } from '../services/uploadService';
+import { ArrowDown, ArrowUp, Camera, Plus, RefreshCw, Trash2, Upload, X } from 'lucide-react';
+import { uploadRepairPhoto } from '../services/uploadService';
 import { MediaImage } from './MediaImage';
 import {
   ESTIMATED_TIMES,
@@ -9,7 +9,6 @@ import {
   type GuideDifficulty,
   type GuidePhoto,
   type GuideStep,
-  type GuideVideo,
   type Problem,
   PROBLEM_CATEGORIES,
   PROBLEM_SEVERITIES,
@@ -51,7 +50,6 @@ interface PostGuideModalProps {
       parts: string[];
       steps: GuideStep[];
       photos: GuidePhoto[];
-      videos: GuideVideo[];
     },
   ) => Promise<void>;
   onSubmitEdit: (
@@ -65,7 +63,6 @@ interface PostGuideModalProps {
       parts: string[];
       steps: GuideStep[];
       photos: GuidePhoto[];
-      videos: GuideVideo[];
       category?: ProblemCategory;
       isVerifiedGuide?: boolean;
     },
@@ -140,9 +137,7 @@ export function PostGuideModal({
   );
 
   const [photos, setPhotos] = useState<GuidePhoto[]>(editingGuide?.photos || []);
-  const [videos, setVideos] = useState<GuideVideo[]>(editingGuide?.videos || []);
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
-  const [uploadingVideo, setUploadingVideo] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -217,39 +212,6 @@ export function PostGuideModal({
     }
   }
 
-  async function handleVideoUpload(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
-    if (!file || uploadingVideo || submitting) return;
-    if (videos.length >= 4) return;
-    setError(null);
-    setUploadingVideo(true);
-    try {
-      const { url, durationSec } = await uploadRepairVideo(file);
-      setVideos((prev) => [...prev, { url, caption: '', durationSec }]);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Video clip upload failed.');
-    } finally {
-      setUploadingVideo(false);
-      e.target.value = '';
-    }
-  }
-
-  async function handleReplaceVideo(idx: number, e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
-    if (!file || uploadingVideo || submitting) return;
-    setError(null);
-    setUploadingVideo(true);
-    try {
-      const { url, durationSec } = await uploadRepairVideo(file);
-      setVideos((prev) => prev.map((v, i) => (i === idx ? { ...v, url, durationSec } : v)));
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Video clip replace failed.');
-    } finally {
-      setUploadingVideo(false);
-      e.target.value = '';
-    }
-  }
-
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
@@ -268,7 +230,6 @@ export function PostGuideModal({
         torqueSpec: (s.torqueSpec || '').trim(),
       })),
       photos,
-      videos,
     };
 
     if (payload.title.trim().length < 5) {
@@ -847,7 +808,7 @@ export function PostGuideModal({
                   Repair Photos ({photos.length}/10)
                 </span>
                 <span className="text-[11px] text-slate-400">
-                  Max 10 MB per photo (JPEG/PNG/WebP). Automatically optimized &amp; EXIF/GPS stripped.
+                  Max 10 MB per photo (JPEG/PNG/WebP). Automatically resized (max 1280px), compressed, &amp; EXIF/GPS stripped.
                 </span>
               </div>
 
@@ -950,122 +911,6 @@ export function PostGuideModal({
             )}
           </div>
 
-          {/* Quick Video Clips Uploader (15–30s MP4/WebM/MOV) */}
-          <div className="space-y-3 pt-2 border-t border-white/10">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <span className="text-xs font-medium text-slate-300 block">
-                  Quick Video Clips ({videos.length}/4)
-                </span>
-                <span className="text-[11px] text-slate-400">
-                  Short 15–30s clips for engine noises, misfires, or tricky harness latches (MP4/WebM/MOV, max 25 MB / 35s).
-                </span>
-              </div>
-
-              <div className="flex items-center gap-2 shrink-0">
-                {videos.length > 0 && (
-                  <button
-                    type="button"
-                    disabled={uploadingVideo || submitting}
-                    onClick={() => setVideos([])}
-                    className="inline-flex items-center gap-1 min-h-[42px] px-3 rounded-xl bg-red-500/10 hover:bg-red-500/20 border border-red-500/25 text-xs font-medium text-red-300 whitespace-nowrap disabled:opacity-50 cursor-pointer"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                    Clear All
-                  </button>
-                )}
-                <label className="inline-flex items-center gap-2 min-h-[42px] px-3.5 rounded-xl bg-[#1D2432] hover:bg-[#273145] border border-white/10 text-white text-xs font-semibold cursor-pointer shrink-0 transition-colors">
-                  {uploadingVideo ? (
-                    <>
-                      <Upload className="w-4 h-4 text-[#F97316]" />
-                      Uploading clip...
-                    </>
-                  ) : (
-                    <>
-                      <Film className="w-4 h-4 text-[#F97316]" />
-                      Add Clip
-                    </>
-                  )}
-                  <input
-                    type="file"
-                    accept="video/mp4,video/webm,video/quicktime"
-                    disabled={uploadingVideo || submitting || videos.length >= 4}
-                    onChange={handleVideoUpload}
-                    className="hidden"
-                  />
-                </label>
-              </div>
-            </div>
-
-            {videos.length > 0 && (
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                {videos.map((clip, idx) => (
-                  <div
-                    key={`${clip.url}-${idx}`}
-                    className="bg-[#0B0D10] border border-white/10 rounded-xl overflow-hidden"
-                  >
-                    <div className="relative aspect-video bg-black">
-                      <video
-                        src={clip.url}
-                        controls
-                        playsInline
-                        preload="metadata"
-                        className="w-full h-full object-contain"
-                      />
-                      <div className="absolute top-2 right-2 flex items-center gap-1.5">
-                        <label
-                          className="h-8 px-2.5 rounded-lg bg-black/80 hover:bg-blue-600 text-white text-[11px] font-medium inline-flex items-center gap-1 cursor-pointer transition-colors"
-                          aria-label={`Replace video clip ${idx + 1}`}
-                        >
-                          <RefreshCw className="w-3.5 h-3.5" />
-                          Replace
-                          <input
-                            type="file"
-                            accept="video/mp4,video/webm,video/quicktime"
-                            disabled={uploadingVideo || submitting}
-                            onChange={(e) => handleReplaceVideo(idx, e)}
-                            className="hidden"
-                          />
-                        </label>
-                        <button
-                          type="button"
-                          disabled={uploadingVideo || submitting}
-                          onClick={() =>
-                            setVideos((prev) => prev.filter((_, i) => i !== idx))
-                          }
-                          aria-label="Remove video clip"
-                          className="w-8 h-8 rounded-lg bg-black/80 text-white flex items-center justify-center hover:bg-red-600 transition-colors disabled:opacity-50"
-                        >
-                          <X className="w-4 h-4" />
-                        </button>
-                      </div>
-                    </div>
-                    <div className="p-2.5 border-t border-white/10 space-y-1.5">
-                      {clip.durationSec ? (
-                        <div className="text-[11px] font-mono text-[#F97316]">
-                          Duration: {clip.durationSec}s
-                        </div>
-                      ) : null}
-                      <input
-                        type="text"
-                        maxLength={200}
-                        value={clip.caption}
-                        onChange={(e) => {
-                          const cap = e.target.value;
-                          setVideos((prev) =>
-                            prev.map((v, i) => (i === idx ? { ...v, caption: cap } : v)),
-                          );
-                        }}
-                        placeholder="Describe what to listen or look for..."
-                        className="w-full min-h-[38px] px-2.5 rounded-lg bg-[#131720] border border-white/10 text-xs text-white placeholder:text-slate-500"
-                      />
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-
           <div className="pt-2 flex justify-end gap-3 border-t border-white/10">
             <button
               type="button"
@@ -1076,7 +921,7 @@ export function PostGuideModal({
             </button>
             <button
               type="submit"
-              disabled={submitting || uploadingPhoto || uploadingVideo || (!editingGuide && !vehicleId)}
+              disabled={submitting || uploadingPhoto || (!editingGuide && !vehicleId)}
               className="min-h-[46px] px-6 rounded-xl bg-[#F97316] hover:bg-[#EA580C] text-slate-950 text-sm font-semibold disabled:opacity-50"
             >
               {submitting

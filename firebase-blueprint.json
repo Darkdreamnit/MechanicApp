@@ -450,9 +450,6 @@
         "photos": {
           "type": "array"
         },
-        "videos": {
-          "type": "array"
-        },
         "ratingSum": {
           "type": "number"
         },
@@ -587,6 +584,18 @@
         },
         "isQuestion": {
           "type": "boolean"
+        },
+        "parentCommentId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "replyToAuthorId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "replyToAuthorName": {
+          "type": "string",
+          "maxLength": 50
         },
         "createdAt": {
           "type": "string",
@@ -999,6 +1008,125 @@
         }
       },
       "required": ["id", "ownerId", "mimeType", "dataUrl", "createdAt"]
+    },
+    "VehicleFollow": {
+      "title": "VehicleFollow",
+      "description": "Subscription linking a verified user to receive notifications when new repair guides are published for a vehicle.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 260,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "vehicleId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "followerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "vehicleLabel": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 120
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "vehicleId", "followerId", "vehicleLabel", "createdAt"]
+    },
+    "AppNotification": {
+      "title": "AppNotification",
+      "description": "Private user notification for guide comment replies, ratings/helpful votes, Needs Help answers, accepted solutions, and followed vehicle fixes or savings claims.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "recipientId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "actorId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "actorName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 50
+        },
+        "type": {
+          "type": "string",
+          "enum": ["comment_reply", "guide_comment", "help_answer", "answer_accepted", "new_guide", "guide_vote", "wallet_saved"]
+        },
+        "title": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 140
+        },
+        "body": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 240
+        },
+        "targetType": {
+          "type": "string",
+          "enum": ["guide", "help_question", "vehicle"]
+        },
+        "targetId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "vehicleLabel": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "isRead": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "recipientId",
+        "actorId",
+        "actorName",
+        "type",
+        "title",
+        "body",
+        "targetType",
+        "targetId",
+        "vehicleLabel",
+        "isRead",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -1032,7 +1160,7 @@
     },
     "/guides/{guideId}": {
       "schema": { "$ref": "#/entities/Guide" },
-      "description": "Step-by-step repair guides with tools, parts, steps, captioned photos, and short video clips."
+      "description": "Step-by-step repair guides with tools, parts, steps, and captioned photos."
     },
     "/guide_votes/{voteId}": {
       "schema": { "$ref": "#/entities/GuideVote" },
@@ -1069,6 +1197,14 @@
     "/media/{mediaId}": {
       "schema": { "$ref": "#/entities/MediaAsset" },
       "description": "Persistent compressed image assets referenced by repair guides and profiles via media:<id>."
+    },
+    "/vehicle_follows/{followId}": {
+      "schema": { "$ref": "#/entities/VehicleFollow" },
+      "description": "Deterministic composite subscriptions (${vehicleId}_${followerId}) tracking users following a vehicle for new repair guide alerts."
+    },
+    "/notifications/{notificationId}": {
+      "schema": { "$ref": "#/entities/AppNotification" },
+      "description": "Private per-recipient activity notifications for guide comment replies, ratings/helpful votes, Needs Help answers, accepted solutions, and followed vehicle fixes or savings claims."
     }
   }
 }

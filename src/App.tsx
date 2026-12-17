@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { AlertCircle } from 'lucide-react';
 import { AdminDashboardView } from './components/AdminDashboardView';
 import { AuthModal } from './components/AuthModal';
@@ -12,9 +12,11 @@ import { ModeratorDashboardView } from './components/ModeratorDashboardView';
 import { MyGarageView, type GarageAddSubmitInput } from './components/MyGarageView';
 import { NeedsHelpView } from './components/NeedsHelpView';
 import { ObdCodeLookupView } from './components/ObdCodeLookupView';
+import { OfflineIndicator } from './components/OfflineIndicator';
 import { OnboardingTourModal } from './components/OnboardingTourModal';
 import { PostGuideModal } from './components/PostGuideModal';
 import { ProfileView } from './components/ProfileView';
+import { PWAInstallButton } from './components/PWAInstallButton';
 import { VehicleLookupView } from './components/VehicleLookupView';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import {
@@ -22,31 +24,47 @@ import {
   createProblem,
   createRepairGuide,
   createVehicle,
+  deleteNotification,
   deleteRepairGuide,
   DuplicateVehicleError,
   ensureVehicleHasCatalogProblem,
   fetchCatalogData,
+  fetchGuideById,
   fetchHelpQuestions,
   fetchMyGarageCars,
+  fetchMyVehicleFollows,
   fetchSiteSettings,
   fetchWalletSavingsSummary,
   findExistingVehicleInFirestore,
+  followVehicle,
   linkGarageCarToCatalogVehicle,
+  markAllNotificationsRead,
+  markNotificationRead,
   removeCarFromMyGarage,
+  subscribeToNotifications,
+  syncGarageVehicleFollows,
+  unfollowVehicle,
   updateOwnRepairGuide,
 } from './services/firestoreService';
+import {
+  getSavedOfflineGuides,
+  loadCatalogOfflineSnapshot,
+  removeGuideOffline,
+  saveCatalogOfflineSnapshot,
+  syncSavedOfflineGuideIfPresent,
+} from './services/offlineGuidesService';
 import {
   findMatchingCatalogVehicles,
   formatVehicleTitle,
   resolveCatalogVehicleForGarageCar,
 } from './utils/vehicleMatching';
 import type {
+  AppNotification,
   EstimatedTime,
   GarageCar,
   GuideDifficulty,
   GuidePhoto,
   GuideStep,
-  GuideVideo,
   HelpQuestion,
   Problem,
   ProblemCategory,
@@ -55,6 +73,7 @@ import type {
   SiteSettings,
   SymptomTag,
   Vehicle,
+  VehicleFollow,
   WalletSavingsSummary,
 } from './types/repair';
 
@@ -65,7 +84,7 @@ const EMPTY_WALLET_SUMMARY: WalletSavingsSummary = {
   byGuideCount: {},
 };
 
-function TorqueBayShell() {
+function WrenchItGuideShell() {
   const {
     firebaseUser,
     profile,
@@ -83,6 +102,8 @@ function TorqueBayShell() {
   const [problems, setProblems] = useState<Problem[]>([]);
   const [guides, setGuides] = useState<RepairGuide[]>([]);
   const [garageCars, setGarageCars] = useState<GarageCar[]>([]);
+  const [vehicleFollows, setVehicleFollows] = useState<VehicleFollow[]>([]);
+  const [notifications, setNotifications] = useState<AppNotification[]>([]);
   const [walletSavingsSummary, setWalletSavingsSummary] =
     useState<WalletSavingsSummary>(EMPTY_WALLET_SUMMARY);
   const [helpQuestions, setHelpQuestions] = useState<HelpQuestion[]>([]);
@@ -92,15 +113,26 @@ function TorqueBayShell() {
   const [selectedVehicleId, setSelectedVehicleId] = useState<string | null>(null);
   const [selectedProblem, setSelectedProblem] = useState<Problem | null>(null);
   const [activeGuide, setActiveGuide] = useState<RepairGuide | null>(null);
+  const [focusedHelpQuestionId, setFocusedHelpQuestionId] = useState<string | null>(null);
   const [viewingProfileUid, setViewingProfileUid] = useState<string | null>(null);
 
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [manualTourOpen, setManualTourOpen] = useState(false);
+  const [guestTourOpen, setGuestTourOpen] = useState(false);
   const [postModalOpen, setPostModalOpen] = useState(false);
   const [postModalVehicle, setPostModalVehicle] = useState<Vehicle | null>(null);
   const [postModalProblem, setPostModalProblem] = useState<Problem | null>(null);
   const [editingGuide, setEditingGuide] = useState<RepairGuide | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+
+  const followedVehicleIds = useMemo(
+    () => new Set(vehicleFollows.map((f) => f.vehicleId)),
+    [vehicleFollows],
+  );
+  const unreadNotificationCount = useMemo(
+    () => notifications.filter((n) => !n.isRead).length,
+    [notifications],
+  );
 
   const loadCatalog = useCallback(async () => {
     setLoadingCatalog(true);
@@ -109,6 +141,14 @@ function TorqueBayShell() {
       setVehicles(data.vehicles);
       setProblems(data.problems);
       setGuides(data.guides);
+      saveCatalogOfflineSnapshot({
+        vehicles: data.vehicles,
+        problems: data.problems,
+        guides: data.guides,
+      });
+      for (const guide of data.guides) {
+        syncSavedOfflineGuideIfPresent(guide);
+      }
       setActiveGuide((prev) =>
         prev ? data.guides.find((g) => g.id === prev.id) || prev : null,
       );
@@ -119,6 +159,30 @@ function TorqueBayShell() {
           data.vehicles[0]?.id ||
           null,
       );
+    } catch {
+      const snapshot = loadCatalogOfflineSnapshot();
+      const offlineSaved = getSavedOfflineGuides().map((item) => item.guide);
+      if (snapshot || offlineSaved.length > 0) {
+        const mergedMap = new Map<string, RepairGuide>();
+        for (const g of snapshot?.guides || []) {
+          mergedMap.set(g.id, g);
+        }
+        for (const g of offlineSaved) {
+          mergedMap.set(g.id, g);
+        }
+        const fallbackGuides = Array.from(mergedMap.values());
+        const fallbackVehicles = snapshot?.vehicles || [];
+        setVehicles(fallbackVehicles);
+        setProblems(snapshot?.problems || []);
+        setGuides(fallbackGuides);
+        setSelectedVehicleId(
+          (prev) =>
+            prev ||
+            fallbackVehicles.find((v) => v.id === MAIN_VEHICLE_ID)?.id ||
+            fallbackVehicles[0]?.id ||
+            null,
+        );
+      }
     } finally {
       setLoadingCatalog(false);
     }
@@ -188,6 +252,64 @@ function TorqueBayShell() {
   useEffect(() => {
     loadGarage();
   }, [loadGarage]);
+
+  useEffect(() => {
+    if (!authReady || !firebaseUser) {
+      setNotifications([]);
+      return;
+    }
+    const unsub = subscribeToNotifications(firebaseUser.uid, setNotifications);
+    return () => unsub();
+  }, [authReady, firebaseUser]);
+
+  useEffect(() => {
+    if (!authReady || !firebaseUser) {
+      setVehicleFollows([]);
+      return;
+    }
+    let active = true;
+    fetchMyVehicleFollows(firebaseUser.uid)
+      .then(async (existing) => {
+        if (!active) return;
+        setVehicleFollows(existing);
+        if (
+          firebaseUser.emailVerified &&
+          !profile?.isSuspended &&
+          garageCars.length > 0 &&
+          vehicles.length > 0
+        ) {
+          const synced = await syncGarageVehicleFollows(
+            garageCars,
+            vehicles,
+            firebaseUser.uid,
+            existing,
+          );
+          if (active) setVehicleFollows(synced);
+        }
+      })
+      .catch(() => {
+        // Non-fatal if follows fetch fails offline
+      });
+    return () => {
+      active = false;
+    };
+  }, [authReady, firebaseUser, profile?.isSuspended, garageCars, vehicles]);
+
+  useEffect(() => {
+    if (!authReady) return;
+    if (firebaseUser) {
+      setGuestTourOpen(false);
+      return;
+    }
+    try {
+      const seen = window.localStorage.getItem('torquebay_guest_tour_seen_v1');
+      if (!seen) {
+        setGuestTourOpen(true);
+      }
+    } catch {
+      setGuestTourOpen(true);
+    }
+  }, [authReady, firebaseUser]);
 
   function notify(msg: string) {
     setToastMessage(msg);
@@ -300,10 +422,103 @@ function TorqueBayShell() {
       }
     }
 
+    try {
+      const follow = await followVehicle(vehicle, firebaseUser.uid);
+      setVehicleFollows((prev) =>
+        prev.some((f) => f.id === follow.id) ? prev : [follow, ...prev],
+      );
+    } catch {
+      // Non-fatal if follow write encounters transient issues
+    }
+
     notify(`Saved ${vehicle.year} ${vehicle.make} ${vehicle.model} to My Garage.`);
     if (options?.openPostFixAfter) {
       handleOpenPostFix(vehicle, linkedProblem);
     }
+  }
+
+  async function handleToggleFollowVehicle(vehicle: Vehicle) {
+    if (!firebaseUser || !profile) {
+      setAuthModalOpen(true);
+      return;
+    }
+    if (!firebaseUser.emailVerified) {
+      setActiveTab('profile');
+      notify('Please verify your email address before following vehicles.');
+      return;
+    }
+    if (profile.isSuspended) {
+      notify('Your account is currently suspended.');
+      return;
+    }
+
+    const label = formatVehicleTitle(vehicle);
+    if (followedVehicleIds.has(vehicle.id)) {
+      await unfollowVehicle(vehicle.id, firebaseUser.uid, true);
+      setVehicleFollows((prev) => prev.filter((f) => f.vehicleId !== vehicle.id));
+      notify(`Muted alerts for ${label}.`);
+    } else {
+      const created = await followVehicle(vehicle, firebaseUser.uid);
+      setVehicleFollows((prev) =>
+        prev.some((f) => f.id === created.id) ? prev : [created, ...prev],
+      );
+      notify(`Following ${label} — you'll get alerts when new fixes are posted.`);
+    }
+  }
+
+  async function handleUnfollowById(vehicleId: string, vehicleLabel: string) {
+    if (!firebaseUser) return;
+    await unfollowVehicle(vehicleId, firebaseUser.uid, true);
+    setVehicleFollows((prev) => prev.filter((f) => f.vehicleId !== vehicleId));
+    notify(`Unfollowed ${vehicleLabel}.`);
+  }
+
+  async function handleNotificationClick(item: AppNotification) {
+    if (!item.isRead) {
+      setNotifications((prev) =>
+        prev.map((n) => (n.id === item.id ? { ...n, isRead: true } : n)),
+      );
+      void markNotificationRead(item.id).catch(() => {});
+    }
+
+    if (item.targetType === 'guide') {
+      const localGuide = guides.find((g) => g.id === item.targetId);
+      if (localGuide) {
+        setActiveGuide(localGuide);
+        setActiveTab('guides');
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+        return;
+      }
+      try {
+        const fetched = await fetchGuideById(item.targetId);
+        if (fetched) {
+          setGuides((prev) =>
+            prev.some((g) => g.id === fetched.id) ? prev : [fetched, ...prev],
+          );
+          setActiveGuide(fetched);
+          setActiveTab('guides');
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+          return;
+        }
+      } catch {
+        // Fall through to unavailable message
+      }
+      notify('That repair guide is no longer available.');
+      return;
+    }
+
+    if (item.targetType === 'help_question') {
+      setActiveGuide(null);
+      setFocusedHelpQuestionId(item.targetId);
+      setActiveTab('needs-help');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
+
+    setActiveGuide(null);
+    setSelectedVehicleId(item.targetId);
+    setActiveTab('lookup');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
   async function handleAddProblem(
@@ -405,6 +620,14 @@ function TorqueBayShell() {
         mileage: 60000,
       });
       setGarageCars((prev) => [addedGarage, ...prev]);
+      try {
+        const follow = await followVehicle(updatedVehicle, firebaseUser.uid);
+        setVehicleFollows((prev) =>
+          prev.some((f) => f.id === follow.id) ? prev : [follow, ...prev],
+        );
+      } catch {
+        // Non-fatal follow error
+      }
     }
 
     notify(
@@ -495,6 +718,15 @@ function TorqueBayShell() {
     setGarageCars((prev) => [addedGarage, ...prev]);
     setSelectedVehicleId(updatedVeh.id);
 
+    try {
+      const follow = await followVehicle(updatedVeh, firebaseUser.uid);
+      setVehicleFollows((prev) =>
+        prev.some((f) => f.id === follow.id) ? prev : [follow, ...prev],
+      );
+    } catch {
+      // Non-fatal follow error
+    }
+
     notify(
       `Saved ${updatedVeh.year} ${updatedVeh.make} ${updatedVeh.model} to My Garage & linked to "${linkedProblem.title}".`,
     );
@@ -567,6 +799,15 @@ function TorqueBayShell() {
           : gc,
       ),
     );
+    try {
+      const follow = await followVehicle(updatedTarget, firebaseUser.uid);
+      setVehicleFollows((prev) =>
+        prev.some((f) => f.id === follow.id) ? prev : [follow, ...prev],
+      );
+    } catch {
+      // Non-fatal follow error
+    }
+
     notify(
       `Linked ${updatedTarget.year} ${updatedTarget.make} ${updatedTarget.model} to catalog & ready for fixes.`,
     );
@@ -584,7 +825,6 @@ function TorqueBayShell() {
       parts: string[];
       steps: GuideStep[];
       photos: GuidePhoto[];
-      videos: GuideVideo[];
     },
   ) {
     if (!profile) return;
@@ -615,7 +855,6 @@ function TorqueBayShell() {
       parts: string[];
       steps: GuideStep[];
       photos: GuidePhoto[];
-      videos: GuideVideo[];
       category?: ProblemCategory;
       isVerifiedGuide?: boolean;
     },
@@ -632,16 +871,24 @@ function TorqueBayShell() {
     });
     const nowIso = new Date().toISOString();
     setGuides((prev) =>
-      prev.map((g) => (g.id === guideId ? { ...g, ...updatedFields, updatedAt: nowIso } : g)),
+      prev.map((g) => {
+        if (g.id !== guideId) return g;
+        const merged = { ...g, ...updatedFields, updatedAt: nowIso };
+        syncSavedOfflineGuideIfPresent(merged);
+        return merged;
+      }),
     );
     if (activeGuide && activeGuide.id === guideId) {
-      setActiveGuide({ ...activeGuide, ...updatedFields, updatedAt: nowIso });
+      const updatedActive = { ...activeGuide, ...updatedFields, updatedAt: nowIso };
+      setActiveGuide(updatedActive);
+      syncSavedOfflineGuideIfPresent(updatedActive);
     }
     notify('Repair guide updated.');
   }
 
   async function handleDeleteGuide(guide: RepairGuide) {
     await deleteRepairGuide(guide);
+    removeGuideOffline(guide.id);
     setGuides((prev) => prev.filter((g) => g.id !== guide.id));
     setProblems((prev) =>
       prev.map((p) =>
@@ -672,6 +919,19 @@ function TorqueBayShell() {
         isSignedIn={Boolean(firebaseUser)}
         isAdmin={isAdmin}
         isModerator={isModerator}
+        notifications={notifications}
+        unreadNotificationCount={unreadNotificationCount}
+        followedVehicleCount={vehicleFollows.length}
+        onNotificationClick={handleNotificationClick}
+        onMarkAllNotificationsRead={() => {
+          setNotifications((prev) => prev.map((n) => ({ ...n, isRead: true })));
+          void markAllNotificationsRead(notifications).catch(() => {});
+        }}
+        onDeleteNotification={(id) => {
+          setNotifications((prev) => prev.filter((n) => n.id !== id));
+          void deleteNotification(id).catch(() => {});
+        }}
+        onManageFollowed={() => handleNavigate('garage')}
       />
 
       {/* Optional Admin Announcement Banner */}
@@ -708,6 +968,7 @@ function TorqueBayShell() {
             vehicles={vehicles}
             problems={problems}
             garageCars={garageCars}
+            followedVehicleIds={followedVehicleIds}
             selectedVehicleId={selectedVehicleId}
             walletSavingsSummary={walletSavingsSummary}
             openQuestionsCount={helpQuestions.filter((q) => q.status === 'open').length}
@@ -722,6 +983,7 @@ function TorqueBayShell() {
               window.scrollTo({ top: 0, behavior: 'smooth' });
             }}
             onSaveToGarage={handleSaveToGarage}
+            onToggleFollowVehicle={handleToggleFollowVehicle}
             onAddProblem={handleAddProblem}
             onAddVehicle={handleAddVehicle}
             onOpenPostFix={handleOpenPostFix}
@@ -764,6 +1026,7 @@ function TorqueBayShell() {
               onBack={() => setActiveGuide(null)}
               onGuideUpdated={(updated) => {
                 setActiveGuide(updated);
+                syncSavedOfflineGuideIfPresent(updated);
                 setGuides((prev) =>
                   prev.map((g) => (g.id === updated.id ? updated : g)),
                 );
@@ -809,6 +1072,8 @@ function TorqueBayShell() {
             questions={helpQuestions}
             vehicles={vehicles}
             selectedVehicle={selectedVehicleObj}
+            focusedQuestionId={focusedHelpQuestionId}
+            onClearFocusedQuestion={() => setFocusedHelpQuestionId(null)}
             currentUser={profile}
             isEmailVerified={Boolean(firebaseUser?.emailVerified)}
             isAdmin={isAdmin}
@@ -830,6 +1095,8 @@ function TorqueBayShell() {
             garageCars={garageCars}
             catalogVehicles={vehicles}
             problems={problems}
+            followedVehicleIds={followedVehicleIds}
+            vehicleFollows={vehicleFollows}
             isSignedIn={Boolean(firebaseUser)}
             isEmailVerified={Boolean(firebaseUser?.emailVerified)}
             allowCommunityVehicles={siteSettings?.allowCommunityVehicles ?? true}
@@ -849,6 +1116,13 @@ function TorqueBayShell() {
               await removeCarFromMyGarage(id);
               setGarageCars((prev) => prev.filter((c) => c.id !== id));
               notify('Vehicle removed from My Garage.');
+            }}
+            onToggleFollowVehicle={handleToggleFollowVehicle}
+            onUnfollowById={handleUnfollowById}
+            onOpenGuide={(g) => {
+              setActiveGuide(g);
+              setActiveTab('guides');
+              window.scrollTo({ top: 0, behavior: 'smooth' });
             }}
           />
         ) : activeTab === 'profile' ? (
@@ -906,7 +1180,7 @@ function TorqueBayShell() {
 
       <footer className="border-t border-white/10 mt-auto py-6 px-4 md:px-6 text-xs text-slate-500 print:hidden">
         <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-3">
-          <span>TorqueBay · Community Vehicle Diagnostics &amp; Photo Repair Guides</span>
+          <span>WrenchItGuide · Community Vehicle Diagnostics &amp; Photo Repair Guides</span>
           <div className="flex items-center gap-4">
             <button
               type="button"
@@ -936,9 +1210,19 @@ function TorqueBayShell() {
             >
               My Garage
             </button>
+            <button
+              type="button"
+              onClick={() => setManualTourOpen(true)}
+              className="text-[#F97316] hover:text-amber-300 font-medium transition-colors cursor-pointer"
+            >
+              Quick Tutorial
+            </button>
+            <PWAInstallButton variant="footer" />
           </div>
         </div>
       </footer>
+
+      <OfflineIndicator />
 
       <MobileNav
         activeTab={activeTab}
@@ -950,15 +1234,26 @@ function TorqueBayShell() {
       <AuthModal open={authModalOpen} onClose={() => setAuthModalOpen(false)} />
 
       <OnboardingTourModal
-        open={Boolean(firebaseUser && (justSignedUp || manualTourOpen) && !authModalOpen)}
+        open={Boolean(
+          !authModalOpen &&
+            (manualTourOpen || (authReady && (firebaseUser ? justSignedUp : guestTourOpen))),
+        )}
+        isSignedIn={Boolean(firebaseUser)}
         username={profile?.username || firebaseUser?.displayName || 'Mechanic'}
         isEmailVerified={Boolean(firebaseUser?.emailVerified)}
         onClose={() => {
+          try {
+            window.localStorage.setItem('torquebay_guest_tour_seen_v1', '1');
+          } catch {
+            // Ignore storage failures
+          }
+          setGuestTourOpen(false);
           dismissWelcomeTour();
           setManualTourOpen(false);
         }}
         onNavigateTab={handleNavigate}
         onOpenPostFix={() => handleOpenPostFix()}
+        onOpenAuth={() => setAuthModalOpen(true)}
       />
 
       {postModalOpen && (
@@ -988,7 +1283,7 @@ export default function App() {
   return (
     <ErrorBoundary>
       <AuthProvider>
-        <TorqueBayShell />
+        <WrenchItGuideShell />
       </AuthProvider>
     </ErrorBoundary>
   );

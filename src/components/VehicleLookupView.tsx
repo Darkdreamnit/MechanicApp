@@ -2,6 +2,8 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowRight,
+  Bell,
+  BellRing,
   Bookmark,
   Car,
   Check,
@@ -39,12 +41,14 @@ interface VehicleLookupViewProps {
   vehicles: Vehicle[];
   problems: Problem[];
   garageCars: GarageCar[];
+  followedVehicleIds: Set<string>;
   selectedVehicleId: string | null;
   walletSavingsSummary: WalletSavingsSummary;
   openQuestionsCount: number;
   onSelectVehicle: (vehicleId: string) => void;
   onSelectProblem: (problem: Problem) => void;
   onSaveToGarage: (vehicle: Vehicle) => Promise<void>;
+  onToggleFollowVehicle: (vehicle: Vehicle) => Promise<void>;
   onAddProblem: (
     vehicle: Vehicle,
     input: {
@@ -84,12 +88,14 @@ export function VehicleLookupView({
   vehicles,
   problems,
   garageCars,
+  followedVehicleIds,
   selectedVehicleId,
   walletSavingsSummary,
   openQuestionsCount,
   onSelectVehicle,
   onSelectProblem,
   onSaveToGarage,
+  onToggleFollowVehicle,
   onAddProblem,
   onAddVehicle,
   onOpenPostFix,
@@ -158,6 +164,7 @@ export function VehicleLookupView({
   const [vehError, setVehError] = useState<string | null>(null);
 
   const [savingGarageId, setSavingGarageId] = useState<string | null>(null);
+  const [togglingFollowId, setTogglingFollowId] = useState<string | null>(null);
 
   const years = useMemo(
     () => Array.from(new Set(vehicles.map((v) => v.year))).sort((a, b) => b - a),
@@ -274,6 +281,11 @@ export function VehicleLookupView({
     if (!selectedVehicle) return false;
     return garageCars.some((g) => g.vehicleId === selectedVehicle.id);
   }, [garageCars, selectedVehicle]);
+
+  const isFollowingSelected = useMemo(() => {
+    if (!selectedVehicle) return false;
+    return followedVehicleIds.has(selectedVehicle.id);
+  }, [followedVehicleIds, selectedVehicle]);
 
   async function handleAddProblemSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -783,6 +795,45 @@ export function VehicleLookupView({
                       <>
                         <Bookmark className="w-4 h-4 text-blue-400" />
                         Save to My Garage
+                      </>
+                    )}
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={togglingFollowId === selectedVehicle.id}
+                    title={
+                      isFollowingSelected
+                        ? 'You receive notifications when new fixes are posted — click to unfollow'
+                        : 'Get notified when new repair guides are published for this vehicle'
+                    }
+                    onClick={async () => {
+                      if (!isSignedIn) {
+                        onRequireAuth();
+                        return;
+                      }
+                      setTogglingFollowId(selectedVehicle.id);
+                      try {
+                        await onToggleFollowVehicle(selectedVehicle);
+                      } finally {
+                        setTogglingFollowId(null);
+                      }
+                    }}
+                    className={`inline-flex items-center gap-2 min-h-[44px] px-4 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 transition-colors border cursor-pointer disabled:opacity-50 ${
+                      isFollowingSelected
+                        ? 'bg-blue-500/15 hover:bg-blue-500/25 border-blue-500/40 text-blue-200'
+                        : 'bg-[#191F2C] hover:bg-[#222A3B] border-white/10 text-slate-200'
+                    }`}
+                  >
+                    {isFollowingSelected ? (
+                      <>
+                        <BellRing className="w-4 h-4 text-blue-400" />
+                        Following
+                      </>
+                    ) : (
+                      <>
+                        <Bell className="w-4 h-4 text-[#F97316]" />
+                        Follow Vehicle
                       </>
                     )}
                   </button>

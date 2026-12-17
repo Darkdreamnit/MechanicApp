@@ -132,14 +132,14 @@ export function AuthModal({ open, onClose }: AuthModalProps) {
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4"
       role="dialog"
       aria-modal="true"
-      aria-label="Sign in to TorqueBay"
+      aria-label="Sign in to WrenchItGuide"
     >
       <div className="w-full max-w-md max-h-[90vh] overflow-y-auto bg-[#131720] border border-white/10 rounded-2xl p-6 space-y-5 shadow-2xl">
         <div className="flex items-start justify-between gap-4">
           <div>
             <h2 className="text-xl font-semibold text-white">
               {mode === 'signin'
-                ? 'Sign in to TorqueBay'
+                ? 'Sign in to WrenchItGuide'
                 : mode === 'signup'
                   ? 'Create your shop account'
                   : 'Reset password'}
@@ -331,7 +331,7 @@ export function AuthModal({ open, onClose }: AuthModalProps) {
               d="M12 23c3.2 0 6-1.1 8-3l-3.7-2.9c-1.1.7-2.5 1.2-4.3 1.2-3.1 0-5.8-2.1-6.7-5l-3.7 2.8C3.5 20.4 7.4 23 12 23z"
             />
           </svg>
-          {mode === 'signup' ? 'Sign up for TorqueBay with Google' : 'Continue to TorqueBay with Google'}
+          {mode === 'signup' ? 'Sign up for WrenchItGuide with Google' : 'Continue to WrenchItGuide with Google'}
         </button>
 
         <div className="flex items-center gap-3 text-xs text-slate-500">

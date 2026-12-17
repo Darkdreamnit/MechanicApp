@@ -282,7 +282,8 @@ service cloud.firestore {
         ]) &&
         data.keys().hasOnly([
           'id', 'guideId', 'authorId', 'authorName', 'authorVerified',
-          'body', 'isQuestion', 'createdAt', 'updatedAt'
+          'body', 'isQuestion', 'parentCommentId', 'replyToAuthorId', 'replyToAuthorName',
+          'createdAt', 'updatedAt'
         ]) &&
         isValidId(data.id) &&
         isValidId(data.guideId) &&
@@ -291,6 +292,9 @@ service cloud.firestore {
         data.authorVerified is bool &&
         data.body is string && data.body.size() >= 2 && data.body.size() <= 600 &&
         data.isQuestion is bool &&
+        (!('parentCommentId' in data) || isValidId(data.parentCommentId)) &&
+        (!('replyToAuthorId' in data) || isValidId(data.replyToAuthorId)) &&
+        (!('replyToAuthorName' in data) || (data.replyToAuthorName is string && data.replyToAuthorName.size() >= 1 && data.replyToAuthorName.size() <= 50)) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
     }
@@ -431,6 +435,54 @@ service cloud.firestore {
         data.dataUrl.size() <= 750000 &&
         data.dataUrl.matches('^data:image/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$') &&
         data.createdAt is timestamp;
+    }
+
+    function isValidVehicleFollow(data) {
+      return data.keys().hasAll(['id', 'vehicleId', 'followerId', 'vehicleLabel', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'vehicleId', 'followerId', 'vehicleLabel', 'createdAt']) &&
+        isValidVoteId(data.id) &&
+        isValidId(data.vehicleId) &&
+        isValidId(data.followerId) &&
+        data.vehicleLabel is string && data.vehicleLabel.size() >= 2 && data.vehicleLabel.size() <= 120 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidNotificationType(t) {
+      return t in [
+        'comment_reply',
+        'guide_comment',
+        'help_answer',
+        'answer_accepted',
+        'new_guide',
+        'guide_vote',
+        'wallet_saved'
+      ];
+    }
+
+    function isValidAppNotification(data) {
+      return data.keys().hasAll([
+          'id', 'recipientId', 'actorId', 'actorName', 'type',
+          'title', 'body', 'targetType', 'targetId', 'vehicleLabel',
+          'isRead', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'recipientId', 'actorId', 'actorName', 'type',
+          'title', 'body', 'targetType', 'targetId', 'vehicleLabel',
+          'isRead', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidId(data.recipientId) &&
+        isValidId(data.actorId) &&
+        data.actorName is string && data.actorName.size() >= 1 && data.actorName.size() <= 50 &&
+        isValidNotificationType(data.type) &&
+        data.title is string && data.title.size() >= 3 && data.title.size() <= 140 &&
+        data.body is string && data.body.size() >= 3 && data.body.size() <= 240 &&
+        data.targetType in ['guide', 'help_question', 'vehicle'] &&
+        isValidId(data.targetId) &&
+        data.vehicleLabel is string && data.vehicleLabel.size() <= 120 &&
+        data.isRead is bool &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
     }
 
     // -------------------------------------------------------------------------
@@ -733,7 +785,7 @@ service cloud.firestore {
             existing().authorId == request.auth.uid &&
             isNotSuspended() &&
             incoming().diff(existing()).affectedKeys().hasOnly([
-              'title', 'summary', 'difficulty', 'estimatedTime', 'tools', 'parts', 'steps', 'photos', 'videos', 'updatedAt'
+              'title', 'summary', 'difficulty', 'estimatedTime', 'tools', 'parts', 'steps', 'photos', 'updatedAt'
             ])
           ) ||
           (
@@ -1043,6 +1095,92 @@ service cloud.firestore {
 
       allow delete: if isValidId(mediaId) &&
         (isStaff() || (isVerifiedUser() && existing().ownerId == request.auth.uid && isNotSuspended()));
+    }
+
+    // 17. Vehicle Follow Subscriptions (deterministic composite ID: vehicleId_followerId)
+    match /vehicle_follows/{followId} {
+      allow get: if isSignedIn() && isValidVoteId(followId);
+      allow list: if isSignedIn();
+
+      allow create: if isVerifiedUser() &&
+        isNotSuspended() &&
+        isValidVoteId(followId) &&
+        isValidVehicleFollow(incoming()) &&
+        incoming().id == followId &&
+        incoming().followerId == request.auth.uid &&
+        followId == (incoming().vehicleId + '_' + request.auth.uid) &&
+        incoming().createdAt == request.time &&
+        exists(/databases/$(database)/documents/vehicles/$(incoming().vehicleId));
+
+      allow update: if false;
+
+      allow delete: if isValidVoteId(followId) &&
+        (isAdmin() || (isVerifiedUser() && existing().followerId == request.auth.uid && isNotSuspended()));
+    }
+
+    // 18. Private In-App Notifications (recipient-scoped reads, marks read, and deletes)
+    match /notifications/{notificationId} {
+      allow get: if isSignedIn() && isValidId(notificationId) &&
+        (resource == null || existing().recipientId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() &&
+        (existing().recipientId == request.auth.uid || isAdmin());
+
+      allow create: if isVerifiedUser() &&
+        isNotSuspended() &&
+        isValidId(notificationId) &&
+        isValidAppNotification(incoming()) &&
+        incoming().id == notificationId &&
+        incoming().actorId == request.auth.uid &&
+        incoming().recipientId != request.auth.uid &&
+        incoming().isRead == false &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        exists(/databases/$(database)/documents/users/$(incoming().recipientId)) && (
+          (
+            incoming().targetType == 'guide' &&
+            existsAfter(/databases/$(database)/documents/guides/$(incoming().targetId)) && (
+              incoming().type in ['comment_reply', 'guide_comment', 'new_guide'] ||
+              (
+                incoming().type == 'guide_vote' &&
+                exists(/databases/$(database)/documents/guides/$(incoming().targetId)) &&
+                get(/databases/$(database)/documents/guides/$(incoming().targetId)).data.authorId == incoming().recipientId &&
+                exists(/databases/$(database)/documents/guide_votes/$(incoming().targetId + '_' + request.auth.uid))
+              ) ||
+              (
+                incoming().type == 'wallet_saved' &&
+                exists(/databases/$(database)/documents/guides/$(incoming().targetId)) &&
+                exists(/databases/$(database)/documents/wallet_savings/$(incoming().targetId + '_' + request.auth.uid)) &&
+                exists(/databases/$(database)/documents/vehicle_follows/$(get(/databases/$(database)/documents/guides/$(incoming().targetId)).data.vehicleId + '_' + incoming().recipientId))
+              )
+            )
+          ) ||
+          (
+            incoming().targetType == 'help_question' &&
+            incoming().type in ['help_answer', 'answer_accepted'] &&
+            existsAfter(/databases/$(database)/documents/help_questions/$(incoming().targetId))
+          )
+        );
+
+      allow update: if isSignedIn() &&
+        isValidId(notificationId) &&
+        isValidAppNotification(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().recipientId == existing().recipientId &&
+        incoming().actorId == existing().actorId &&
+        incoming().actorName == existing().actorName &&
+        incoming().type == existing().type &&
+        incoming().title == existing().title &&
+        incoming().body == existing().body &&
+        incoming().targetType == existing().targetType &&
+        incoming().targetId == existing().targetId &&
+        incoming().vehicleLabel == existing().vehicleLabel &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (existing().recipientId == request.auth.uid || isAdmin()) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['isRead', 'updatedAt']);
+
+      allow delete: if isSignedIn() && isValidId(notificationId) &&
+        (existing().recipientId == request.auth.uid || isAdmin());
     }
   }
 }

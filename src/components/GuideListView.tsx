@@ -1,17 +1,22 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeft,
   ArrowUpRight,
+  CheckCircle2,
   Clock,
   DollarSign,
+  Download,
   Edit3,
-  Film,
   MessageSquare,
   ShieldCheck,
   Star,
   ThumbsUp,
   Wrench,
 } from 'lucide-react';
+import {
+  getSavedOfflineGuides,
+  OFFLINE_GUIDES_EVENT,
+} from '../services/offlineGuidesService';
 import {
   type GuideDifficulty,
   type Problem,
@@ -53,12 +58,29 @@ export function GuideListView({
   const [sortBy, setSortBy] = useState<SortOption>('highest_rated');
   const [difficultyFilter, setDifficultyFilter] = useState<'All' | GuideDifficulty>('All');
   const [categoryFilter, setCategoryFilter] = useState<'All' | ProblemCategory>('All');
+  const [offlineOnly, setOfflineOnly] = useState(false);
   const [searchText, setSearchText] = useState('');
+  const [savedOfflineIds, setSavedOfflineIds] = useState<Set<string>>(
+    () => new Set(getSavedOfflineGuides().map((item) => item.guide.id)),
+  );
+
+  useEffect(() => {
+    const refreshSaved = () => {
+      setSavedOfflineIds(new Set(getSavedOfflineGuides().map((item) => item.guide.id)));
+    };
+    window.addEventListener(OFFLINE_GUIDES_EVENT, refreshSaved);
+    window.addEventListener('storage', refreshSaved);
+    return () => {
+      window.removeEventListener(OFFLINE_GUIDES_EVENT, refreshSaved);
+      window.removeEventListener('storage', refreshSaved);
+    };
+  }, []);
 
   const filteredAndSorted = useMemo(() => {
     const q = searchText.trim().toLowerCase();
     const list = guides.filter((g) => {
       if (selectedProblem && g.problemId !== selectedProblem.id) return false;
+      if (offlineOnly && !savedOfflineIds.has(g.id)) return false;
       if (difficultyFilter !== 'All' && g.difficulty !== difficultyFilter) return false;
       if (!selectedProblem && categoryFilter !== 'All' && g.category !== categoryFilter) {
         return false;
@@ -86,7 +108,16 @@ export function GuideListView({
       if (b.helpfulCount !== a.helpfulCount) return b.helpfulCount - a.helpfulCount;
       return b.ratingCount - a.ratingCount;
     });
-  }, [guides, selectedProblem, difficultyFilter, categoryFilter, searchText, sortBy]);
+  }, [
+    guides,
+    selectedProblem,
+    offlineOnly,
+    savedOfflineIds,
+    difficultyFilter,
+    categoryFilter,
+    searchText,
+    sortBy,
+  ]);
 
   return (
     <div className="space-y-6 pb-12">
@@ -150,6 +181,18 @@ export function GuideListView({
                 {opt.label}
               </button>
             ))}
+            <button
+              type="button"
+              onClick={() => setOfflineOnly((prev) => !prev)}
+              className={`inline-flex items-center gap-1.5 min-h-[40px] px-3.5 rounded-xl text-xs font-medium whitespace-nowrap transition-colors cursor-pointer ${
+                offlineOnly
+                  ? 'bg-emerald-600 text-white'
+                  : 'bg-[#0B0D10] text-slate-300 hover:text-white border border-white/10'
+              }`}
+            >
+              <Download className="w-3.5 h-3.5" />
+              Offline Saved{savedOfflineIds.size > 0 ? ` (${savedOfflineIds.size})` : ''}
+            </button>
           </div>
 
           <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
@@ -242,7 +285,15 @@ export function GuideListView({
                         </>
                       )}
                     </div>
-                    <span className="tabular-nums">{dateLabel}</span>
+                    <div className="flex items-center gap-2.5 tabular-nums">
+                      {savedOfflineIds.has(guide.id) && (
+                        <span className="inline-flex items-center gap-1 text-emerald-400 font-medium">
+                          <CheckCircle2 className="w-3.5 h-3.5" />
+                          Offline
+                        </span>
+                      )}
+                      <span>{dateLabel}</span>
+                    </div>
                   </div>
 
                   {/* Guide Title */}
@@ -296,15 +347,6 @@ export function GuideListView({
                     </span>
                     <span aria-hidden="true">·</span>
                     <span>{guide.steps.length} steps</span>
-                    {(guide.videos?.length || 0) > 0 && (
-                      <>
-                        <span aria-hidden="true">·</span>
-                        <span className="inline-flex items-center gap-1 text-slate-200">
-                          <Film className="w-3.5 h-3.5 text-[#F97316]" />
-                          {guide.videos?.length} {guide.videos?.length === 1 ? 'clip' : 'clips'}
-                        </span>
-                      </>
-                    )}
                     {(walletSavingsSummary?.byGuideDollars[guide.id] || 0) > 0 && (
                       <>
                         <span aria-hidden="true">·</span>

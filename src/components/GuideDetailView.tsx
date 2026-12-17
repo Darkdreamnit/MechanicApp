@@ -8,20 +8,20 @@ import {
   CheckCircle2,
   Clock,
   DollarSign,
+  Download,
   Edit3,
-  Film,
   Flag,
   Gauge,
   MessageSquare,
   Plus,
   Printer,
   RefreshCw,
+  Reply,
   Send,
   ShieldCheck,
   Star,
   ThumbsUp,
   Trash2,
-  Upload,
   Wallet,
   Wrench,
   X,
@@ -37,9 +37,14 @@ import {
   submitWalletSaving,
 } from '../services/firestoreService';
 import {
+  isGuideSavedOffline,
+  OFFLINE_GUIDES_EVENT,
+  removeGuideOffline,
+  saveGuideOffline,
+} from '../services/offlineGuidesService';
+import {
   isLegacyLocalUploadUrl,
   uploadRepairPhoto,
-  uploadRepairVideo,
 } from '../services/uploadService';
 import { MediaImage } from './MediaImage';
 import {
@@ -50,7 +55,6 @@ import {
   type GuideDifficulty,
   type GuidePhoto,
   type GuideStep,
-  type GuideVideo,
   type GuideVote,
   PROBLEM_CATEGORIES,
   type ProblemCategory,
@@ -73,7 +77,6 @@ export interface GuideSectionSavePayload {
   parts: string[];
   steps: GuideStep[];
   photos: GuidePhoto[];
-  videos: GuideVideo[];
   category?: ProblemCategory;
   isVerifiedGuide?: boolean;
 }
@@ -124,11 +127,16 @@ export function GuideDetailView({
   const [comments, setComments] = useState<GuideComment[]>([]);
   const [commentBody, setCommentBody] = useState('');
   const [isQuestion, setIsQuestion] = useState(true);
+  const [replyingTo, setReplyingTo] = useState<GuideComment | null>(null);
   const [commentBusy, setCommentBusy] = useState(false);
   const [commentError, setCommentError] = useState<string | null>(null);
+  const commentTextareaRef = React.useRef<HTMLTextAreaElement | null>(null);
 
   const [lightboxUrl, setLightboxUrl] = useState<{ url: string; caption: string } | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [savedOffline, setSavedOffline] = useState<boolean>(() => isGuideSavedOffline(guide.id));
+  const [savingOffline, setSavingOffline] = useState(false);
+  const [offlineNotice, setOfflineNotice] = useState<string | null>(null);
 
   // Admin inline section edit / replace / delete state
   const [adminBusyKey, setAdminBusyKey] = useState<string | null>(null);
@@ -153,9 +161,6 @@ export function GuideDetailView({
 
   const [editingPhotoIdx, setEditingPhotoIdx] = useState<number | null>(null);
   const [draftPhotoCaption, setDraftPhotoCaption] = useState('');
-
-  const [editingVideoIdx, setEditingVideoIdx] = useState<number | null>(null);
-  const [draftVideoCaption, setDraftVideoCaption] = useState('');
 
   const [editingStepIdx, setEditingStepIdx] = useState<number | null>(null);
   const [draftSingleStep, setDraftSingleStep] = useState<GuideStep>({
@@ -190,7 +195,6 @@ export function GuideDetailView({
   const canManage = isOwnGuide || isStaff;
 
   const torqueSpecs = guide.steps.filter((s) => Boolean(s.torqueSpec && s.torqueSpec.trim()));
-  const guideVideos = guide.videos || [];
   const guideSavedDollars = walletSavingsSummary.byGuideDollars[guide.id] || 0;
   const guideSavedCount = walletSavingsSummary.byGuideCount[guide.id] || 0;
 
@@ -246,13 +250,25 @@ export function GuideDetailView({
     setEditingTools(false);
     setEditingParts(false);
     setEditingPhotoIdx(null);
-    setEditingVideoIdx(null);
     setEditingStepIdx(null);
     setAddingStep(false);
     setEditingAllSteps(false);
     setConfirmSectionDelete(null);
     setAdminError(null);
+    setReplyingTo(null);
+    setSavedOffline(isGuideSavedOffline(guide.id));
+    setOfflineNotice(null);
   }, [guide]);
+
+  useEffect(() => {
+    const syncSavedState = () => setSavedOffline(isGuideSavedOffline(guide.id));
+    window.addEventListener(OFFLINE_GUIDES_EVENT, syncSavedState);
+    window.addEventListener('storage', syncSavedState);
+    return () => {
+      window.removeEventListener(OFFLINE_GUIDES_EVENT, syncSavedState);
+      window.removeEventListener('storage', syncSavedState);
+    };
+  }, [guide.id]);
 
   async function saveSectionsPatch(
     busyKey: string,
@@ -271,7 +287,6 @@ export function GuideDetailView({
         parts: patch.parts ?? guide.parts,
         steps: patch.steps ?? guide.steps,
         photos: patch.photos ?? guide.photos,
-        videos: patch.videos ?? guideVideos,
         category: patch.category ?? guide.category,
         isVerifiedGuide:
           typeof patch.isVerifiedGuide === 'boolean'
@@ -329,43 +344,6 @@ export function GuideDetailView({
     }
   }
 
-  async function handleAdminAddVideo(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
-    if (!file || guideVideos.length >= VALIDATION_LIMITS.videosMax) return;
-    setAdminError(null);
-    setAdminBusyKey('videos-add');
-    try {
-      const { url, durationSec } = await uploadRepairVideo(file);
-      await saveSectionsPatch('videos-add', {
-        videos: [...guideVideos, { url, caption: '', durationSec }],
-      });
-    } catch (err) {
-      setAdminError(err instanceof Error ? err.message : 'Video clip upload failed.');
-    } finally {
-      setAdminBusyKey(null);
-      e.target.value = '';
-    }
-  }
-
-  async function handleAdminReplaceVideo(idx: number, e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    setAdminError(null);
-    setAdminBusyKey(`video-replace-${idx}`);
-    try {
-      const { url, durationSec } = await uploadRepairVideo(file);
-      const nextVideos = guideVideos.map((v, i) =>
-        i === idx ? { ...v, url, durationSec } : v,
-      );
-      await saveSectionsPatch(`video-replace-${idx}`, { videos: nextVideos });
-    } catch (err) {
-      setAdminError(err instanceof Error ? err.message : 'Failed to replace video clip.');
-    } finally {
-      setAdminBusyKey(null);
-      e.target.value = '';
-    }
-  }
-
   function toggleStep(stepNumber: number) {
     setCheckedSteps((prev) => ({ ...prev, [stepNumber]: !prev[stepNumber] }));
   }
@@ -407,7 +385,7 @@ export function GuideDetailView({
       });
       setReportTarget(null);
       setReportDetails('');
-      setReportSuccess('Report submitted to the moderation queue. Thank you for keeping TorqueBay safe.');
+      setReportSuccess('Report submitted to the moderation queue. Thank you for keeping WrenchItGuide safe.');
     } catch (err) {
       setReportError(err instanceof Error ? err.message : 'Unable to submit report.');
     } finally {
@@ -431,7 +409,13 @@ export function GuideDetailView({
     }
     setVoteBusy(true);
     try {
-      const result = await submitGuideVote(guide, currentUser.uid, nextStars, nextHelpful);
+      const result = await submitGuideVote(
+        guide,
+        currentUser.uid,
+        nextStars,
+        nextHelpful,
+        currentUser.username,
+      );
       setUserVote(result.vote);
       onGuideUpdated(result.guide);
       setVoteFeedback('Rating saved.');
@@ -455,7 +439,12 @@ export function GuideDetailView({
     }
     setWalletBusy(true);
     try {
-      const saved = await submitWalletSaving(guide, currentUser.uid, walletAmount);
+      const saved = await submitWalletSaving(
+        guide,
+        currentUser.uid,
+        walletAmount,
+        currentUser.username,
+      );
       setUserWalletSaving(saved);
       await onWalletSavingLogged();
       setWalletFeedback(`Logged $${saved.amountSaved.toLocaleString()} saved to the community wallet counter!`);
@@ -479,10 +468,24 @@ export function GuideDetailView({
     }
     setCommentBusy(true);
     try {
-      const created = await createGuideComment(guide, currentUser, commentBody, isQuestion);
+      const replyPayload = replyingTo
+        ? {
+            commentId: replyingTo.id,
+            authorId: replyingTo.authorId,
+            authorName: replyingTo.authorName,
+          }
+        : undefined;
+      const created = await createGuideComment(
+        guide,
+        currentUser,
+        commentBody,
+        isQuestion,
+        replyPayload,
+      );
       setComments((prev) => [created, ...prev]);
       onGuideUpdated({ ...guide, commentCount: guide.commentCount + 1 });
       setCommentBody('');
+      setReplyingTo(null);
     } catch (err) {
       setCommentError(err instanceof Error ? err.message : 'Failed to post comment.');
     } finally {
@@ -497,6 +500,29 @@ export function GuideDetailView({
       onGuideUpdated({ ...guide, commentCount: Math.max(0, guide.commentCount - 1) });
     } catch (err) {
       setCommentError(err instanceof Error ? err.message : 'Unable to delete comment.');
+    }
+  }
+
+  async function handleToggleSaveOffline() {
+    setOfflineNotice(null);
+    if (savedOffline) {
+      removeGuideOffline(guide.id);
+      setSavedOffline(false);
+      setOfflineNotice('Removed from offline saved guides.');
+      return;
+    }
+
+    setSavingOffline(true);
+    try {
+      const { cachedPhotos } = await saveGuideOffline(guide);
+      setSavedOffline(true);
+      const photoNote =
+        cachedPhotos > 0
+          ? ` (${cachedPhotos} ${cachedPhotos === 1 ? 'photo' : 'photos'} cached)`
+          : '';
+      setOfflineNotice(`Saved for offline garage access without cell service${photoNote}.`);
+    } finally {
+      setSavingOffline(false);
     }
   }
 
@@ -516,6 +542,29 @@ export function GuideDetailView({
         </button>
 
         <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            disabled={savingOffline}
+            onClick={handleToggleSaveOffline}
+            className={`inline-flex items-center gap-1.5 min-h-[44px] px-3.5 rounded-xl border text-xs font-medium whitespace-nowrap transition-colors cursor-pointer disabled:opacity-60 ${
+              savedOffline
+                ? 'bg-emerald-500/15 hover:bg-emerald-500/25 border-emerald-500/35 text-emerald-300'
+                : 'bg-[#131720] hover:bg-[#1D2330] border-white/10 text-slate-200'
+            }`}
+          >
+            {savedOffline ? (
+              <>
+                <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+                {savingOffline ? 'Updating...' : 'Saved Offline'}
+              </>
+            ) : (
+              <>
+                <Download className="w-4 h-4 text-blue-400" />
+                {savingOffline ? 'Saving...' : 'Save Offline'}
+              </>
+            )}
+          </button>
+
           <button
             type="button"
             onClick={() => window.print()}
@@ -577,6 +626,23 @@ export function GuideDetailView({
         </div>
       </div>
 
+      {offlineNotice && (
+        <div className="flex items-center justify-between gap-3 p-3.5 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-xs text-emerald-200 print:hidden">
+          <div className="flex items-center gap-2">
+            <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+            <span>{offlineNotice}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setOfflineNotice(null)}
+            aria-label="Dismiss offline status"
+            className="text-slate-400 hover:text-white p-1"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
+
       {reportSuccess && (
         <div className="flex items-center justify-between gap-3 p-3.5 rounded-xl bg-blue-500/10 border border-blue-500/30 text-xs text-blue-200 print:hidden">
           <div className="flex items-center gap-2">
@@ -610,7 +676,7 @@ export function GuideDetailView({
 
       {/* Printable Shop Sheet Header (Print-only brand label) */}
       <div className="hidden print:flex items-center justify-between border-b border-slate-300 pb-2 text-xs text-slate-600">
-        <span className="font-bold text-slate-900">TorqueBay · Printable Garage Shop Sheet</span>
+        <span className="font-bold text-slate-900">WrenchItGuide · Printable Garage Shop Sheet</span>
         <span>
           Printed{' '}
           {new Date().toLocaleDateString('en-US', {
@@ -1171,173 +1237,6 @@ export function GuideDetailView({
         </section>
       )}
 
-      {/* Quick Video Clips */}
-      {(guideVideos.length > 0 || isAdmin) && (
-        <section className="bg-[#131720] border border-white/10 rounded-2xl p-5 sm:p-6 space-y-4 print:hidden">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h2 className="text-base font-semibold text-white inline-flex items-center gap-2">
-                <Film className="w-4 h-4 text-[#F97316]" />
-                Quick Video Clips ({guideVideos.length})
-              </h2>
-              <p className="text-xs text-slate-400 mt-0.5">
-                15–30s audio &amp; clip walkthroughs
-              </p>
-            </div>
-
-            {isAdmin && onSaveGuideSections && (
-              <div className="flex flex-wrap items-center gap-2">
-                <label className="inline-flex items-center gap-1.5 min-h-[36px] px-3 rounded-lg bg-[#1D2432] hover:bg-[#273145] border border-white/10 text-xs font-semibold text-white cursor-pointer">
-                  <Upload className="w-3.5 h-3.5 text-[#F97316]" />
-                  {adminBusyKey === 'videos-add' ? 'Uploading...' : 'Add Clip'}
-                  <input
-                    type="file"
-                    accept="video/mp4,video/webm,video/quicktime"
-                    disabled={Boolean(adminBusyKey) || guideVideos.length >= VALIDATION_LIMITS.videosMax}
-                    onChange={handleAdminAddVideo}
-                    className="hidden"
-                  />
-                </label>
-
-                {guideVideos.length > 0 && (
-                  confirmSectionDelete === 'videos' ? (
-                    <button
-                      type="button"
-                      disabled={adminBusyKey === 'videos-clear'}
-                      onClick={() => saveSectionsPatch('videos-clear', { videos: [] })}
-                      className="min-h-[36px] px-3 rounded-lg bg-red-600 hover:bg-red-500 text-xs font-semibold text-white cursor-pointer"
-                    >
-                      Confirm Delete All
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => setConfirmSectionDelete('videos')}
-                      className="inline-flex items-center gap-1.5 min-h-[36px] px-3 rounded-lg bg-red-500/10 hover:bg-red-500/20 border border-red-500/25 text-xs font-medium text-red-300 cursor-pointer"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                      Delete Clips Section
-                    </button>
-                  )
-                )}
-              </div>
-            )}
-          </div>
-
-          {guideVideos.length === 0 ? (
-            <p className="text-xs text-slate-400">
-              No video clips attached to this fix yet. Use Add Clip to upload one.
-            </p>
-          ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              {guideVideos.map((clip, idx) => (
-                <figure
-                  key={`${clip.url}-${idx}`}
-                  className="bg-[#0B0D10] border border-white/10 rounded-xl overflow-hidden flex flex-col"
-                >
-                  <div className="aspect-video bg-black">
-                    <video
-                      src={clip.url}
-                      controls
-                      playsInline
-                      preload="metadata"
-                      className="w-full h-full object-contain"
-                    />
-                  </div>
-                  {(clip.caption || clip.durationSec || editingVideoIdx === idx) && (
-                    <figcaption className="p-3 text-xs sm:text-sm text-slate-300 leading-relaxed border-t border-white/10 space-y-2">
-                      {clip.durationSec ? (
-                        <div className="text-[11px] font-mono text-[#F97316]">
-                          {clip.durationSec}s clip
-                        </div>
-                      ) : null}
-                      {editingVideoIdx === idx ? (
-                        <div className="flex gap-2">
-                          <input
-                            type="text"
-                            maxLength={200}
-                            value={draftVideoCaption}
-                            onChange={(e) => setDraftVideoCaption(e.target.value)}
-                            placeholder="Video clip caption..."
-                            className="flex-1 min-h-[34px] px-2.5 rounded-lg bg-[#131720] border border-white/10 text-xs text-white"
-                          />
-                          <button
-                            type="button"
-                            onClick={async () => {
-                              const nextVideos = guideVideos.map((v, i) =>
-                                i === idx ? { ...v, caption: draftVideoCaption } : v,
-                              );
-                              const ok = await saveSectionsPatch(`video-cap-${idx}`, {
-                                videos: nextVideos,
-                              });
-                              if (ok) setEditingVideoIdx(null);
-                            }}
-                            className="min-h-[34px] px-3 rounded-lg bg-[#F97316] text-slate-950 text-xs font-semibold"
-                          >
-                            Save
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setEditingVideoIdx(null)}
-                            className="min-h-[34px] px-2.5 rounded-lg bg-[#1D2432] text-xs text-slate-300"
-                          >
-                            Cancel
-                          </button>
-                        </div>
-                      ) : (
-                        clip.caption && <div>{clip.caption}</div>
-                      )}
-                    </figcaption>
-                  )}
-
-                  {isAdmin && onSaveGuideSections && (
-                    <div className="px-3 py-2.5 border-t border-white/10 bg-[#11151E] flex flex-wrap items-center justify-between gap-2">
-                      <label className="inline-flex items-center gap-1.5 min-h-[32px] px-2.5 rounded-lg bg-[#1D2432] hover:bg-[#273145] text-xs font-medium text-blue-300 cursor-pointer">
-                        <RefreshCw className="w-3 h-3" />
-                        {adminBusyKey === `video-replace-${idx}` ? 'Replacing...' : 'Replace Clip'}
-                        <input
-                          type="file"
-                          accept="video/mp4,video/webm,video/quicktime"
-                          disabled={Boolean(adminBusyKey)}
-                          onChange={(e) => handleAdminReplaceVideo(idx, e)}
-                          className="hidden"
-                        />
-                      </label>
-
-                      <div className="flex items-center gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setDraftVideoCaption(clip.caption);
-                            setEditingVideoIdx(idx);
-                          }}
-                          className="min-h-[32px] px-2.5 rounded-lg bg-[#0B0D10] border border-white/10 text-xs text-slate-300 hover:text-white cursor-pointer"
-                        >
-                          Caption
-                        </button>
-                        <button
-                          type="button"
-                          disabled={Boolean(adminBusyKey)}
-                          onClick={() =>
-                            saveSectionsPatch(`video-del-${idx}`, {
-                              videos: guideVideos.filter((_, i) => i !== idx),
-                            })
-                          }
-                          className="inline-flex items-center gap-1 min-h-[32px] px-2.5 rounded-lg bg-red-500/10 hover:bg-red-500/20 border border-red-500/25 text-xs font-medium text-red-300 cursor-pointer"
-                        >
-                          <Trash2 className="w-3 h-3" />
-                          Delete
-                        </button>
-                      </div>
-                    </div>
-                  )}
-                </figure>
-              ))}
-            </div>
-          )}
-        </section>
-      )}
-
       {/* Repair Photos with Captions */}
       {(guide.photos.length > 0 || isAdmin) && (
         <section className="bg-[#131720] border border-white/10 rounded-2xl p-5 sm:p-6 space-y-4">
@@ -1347,7 +1246,7 @@ export function GuideDetailView({
                 Reference Photos ({guide.photos.length})
               </h2>
               <span className="text-xs text-slate-400 print:hidden">
-                Tap any photo to zoom{isAdmin ? ' · Max 10 MB (auto-optimized)' : ''}
+                Tap any photo to zoom{isAdmin ? ' · Auto-resized & compressed (max 1280px)' : ''}
               </span>
             </div>
 
@@ -2127,21 +2026,43 @@ export function GuideDetailView({
             </button>
           </div>
 
+          {replyingTo && (
+            <div className="flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl bg-blue-500/10 border border-blue-500/30 text-xs text-blue-200">
+              <div className="flex items-center gap-2 min-w-0">
+                <Reply className="w-3.5 h-3.5 text-blue-400 shrink-0" />
+                <span className="truncate">
+                  Replying to <span className="font-semibold text-white">{replyingTo.authorName}</span>
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setReplyingTo(null)}
+                aria-label="Cancel reply"
+                className="text-slate-400 hover:text-white p-1 shrink-0 cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          )}
+
           {commentError && (
             <p className="text-xs text-red-300">{commentError}</p>
           )}
 
           <div className="flex flex-col sm:flex-row gap-2.5">
             <textarea
+              ref={commentTextareaRef}
               rows={2}
               maxLength={600}
               value={commentBody}
               onChange={(e) => setCommentBody(e.target.value)}
               placeholder={
                 currentUser
-                  ? isQuestion
-                    ? 'Ask about torque specs, tool clearance, or symptoms...'
-                    : 'Add a helpful note or confirmation from your own repair...'
+                  ? replyingTo
+                    ? `Write your reply to ${replyingTo.authorName}...`
+                    : isQuestion
+                      ? 'Ask about torque specs, tool clearance, or symptoms...'
+                      : 'Add a helpful note or confirmation from your own repair...'
                   : 'Sign in to ask a question or share a tip...'
               }
               className="flex-1 p-3.5 rounded-xl bg-[#0B0D10] border border-white/10 text-sm text-white placeholder:text-slate-500 focus:outline-none focus:border-blue-500"
@@ -2149,10 +2070,10 @@ export function GuideDetailView({
             <button
               type="submit"
               disabled={commentBusy || !commentBody.trim()}
-              className="inline-flex items-center justify-center gap-2 min-h-[48px] px-5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-sm font-semibold whitespace-nowrap shrink-0 disabled:opacity-50 transition-colors"
+              className="inline-flex items-center justify-center gap-2 min-h-[48px] px-5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-sm font-semibold whitespace-nowrap shrink-0 disabled:opacity-50 transition-colors cursor-pointer"
             >
               <Send className="w-4 h-4" />
-              Post
+              {replyingTo ? 'Reply' : 'Post'}
             </button>
           </div>
         </form>
@@ -2167,14 +2088,25 @@ export function GuideDetailView({
               const isOwnCmt = Boolean(currentUser && currentUser.uid === cmt.authorId);
               const canDeleteCmt = isStaff || isOwnCmt;
               return (
-                <div key={cmt.id} className="py-4 space-y-1.5">
+                <div
+                  key={cmt.id}
+                  className={`py-4 space-y-1.5 ${
+                    cmt.parentCommentId ? 'pl-4 border-l-2 border-blue-500/30 ml-1' : ''
+                  }`}
+                >
                   <div className="flex items-center justify-between gap-3 text-xs text-slate-400">
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                       <span className="font-semibold text-white">{cmt.authorName}</span>
                       {cmt.authorVerified && (
                         <span className="inline-flex items-center gap-1 text-blue-400 font-semibold">
                           <ShieldCheck className="w-3.5 h-3.5" />
                           Verified Mechanic
+                        </span>
+                      )}
+                      {cmt.replyToAuthorName && (
+                        <span className="inline-flex items-center gap-1 text-blue-300">
+                          <Reply className="w-3 h-3" />
+                          <span>to {cmt.replyToAuthorName}</span>
                         </span>
                       )}
                       <span aria-hidden="true">·</span>
@@ -2191,6 +2123,24 @@ export function GuideDetailView({
                     </div>
 
                     <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (!currentUser) {
+                            onRequireAuth();
+                            return;
+                          }
+                          setReplyingTo(cmt);
+                          setIsQuestion(false);
+                          setTimeout(() => {
+                            commentTextareaRef.current?.focus();
+                          }, 20);
+                        }}
+                        className="inline-flex items-center gap-1 text-slate-400 hover:text-blue-300 px-2 py-1 rounded-lg text-xs font-medium transition-colors cursor-pointer"
+                      >
+                        <Reply className="w-3.5 h-3.5" />
+                        <span>Reply</span>
+                      </button>
                       {!isOwnCmt && (
                         <button
                           type="button"

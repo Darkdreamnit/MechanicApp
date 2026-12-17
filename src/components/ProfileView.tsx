@@ -153,7 +153,7 @@ export function ProfileView({
     setAvatarUploading(true);
     setMessage(null);
     try {
-      const url = await uploadRepairPhoto(file, { folder: 'avatars', maxDimension: 720 });
+      const url = await uploadRepairPhoto(file, { folder: 'avatars', maxDimension: 512 });
       setPhotoUrl(url);
     } catch (err) {
       setMessage(err instanceof Error ? err.message : 'Could not upload avatar.');
@@ -433,6 +433,9 @@ export function ProfileView({
                     />
                   </label>
                 </div>
+                <p className="text-[11px] text-slate-400">
+                  Auto-resized (max 512px), compressed, &amp; EXIF/GPS stripped.
+                </p>
               </div>
             </div>
 

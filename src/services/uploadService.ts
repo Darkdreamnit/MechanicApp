@@ -3,18 +3,12 @@ import { deleteObject, getDownloadURL, ref, uploadBytes } from 'firebase/storage
 import firebaseConfig from '../../firebase-applet-config.json';
 import { auth, db, storage } from '../lib/firebase';
 
-const MAX_PHOTO_BYTES = 10 * 1024 * 1024;
-const TARGET_OPTIMIZED_BYTES = 1_500_000;
+const MAX_PHOTO_INPUT_BYTES = 10 * 1024 * 1024;
+const MAX_COMPRESSED_PHOTO_BYTES = 2 * 1024 * 1024;
+const TARGET_OPTIMIZED_BYTES = 350_000;
+const DEFAULT_PHOTO_MAX_DIMENSION = 1280;
+const DEFAULT_AVATAR_MAX_DIMENSION = 512;
 const ALLOWED_PHOTO_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
-
-const MAX_VIDEO_BYTES = 25 * 1024 * 1024;
-const MAX_VIDEO_DURATION_SEC = 35;
-const ALLOWED_VIDEO_TYPES = ['video/mp4', 'video/webm', 'video/quicktime'];
-const VIDEO_EXT_MAP: Record<string, string> = {
-  'video/mp4': 'mp4',
-  'video/webm': 'webm',
-  'video/quicktime': 'mov',
-};
 
 const MEDIA_CACHE_NAME = 'torquebay-media-v1';
 const MEDIA_PREFIX = 'media:';
@@ -185,6 +179,8 @@ function canvasToStrippedJpegBlob(
   }
 
   // Drawing onto a fresh canvas strips all EXIF, GPS location, and camera metadata.
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
   ctx.fillStyle = '#FFFFFF';
   ctx.fillRect(0, 0, width, height);
   ctx.drawImage(img, 0, 0, width, height);
@@ -206,27 +202,32 @@ function canvasToStrippedJpegBlob(
 
 async function optimizeAndStripImage(
   img: HTMLImageElement,
-  maxDimension = 2048,
+  maxDimension = DEFAULT_PHOTO_MAX_DIMENSION,
 ): Promise<Blob> {
+  const clampedMaxDim = Math.max(128, Math.min(maxDimension, DEFAULT_PHOTO_MAX_DIMENSION));
   const attempts: Array<{ maxDim: number; quality: number }> = [
-    { maxDim: maxDimension, quality: 0.86 },
-    { maxDim: maxDimension, quality: 0.78 },
-    { maxDim: Math.min(maxDimension, 1600), quality: 0.74 },
+    { maxDim: clampedMaxDim, quality: 0.78 },
+    { maxDim: Math.min(clampedMaxDim, 1120), quality: 0.70 },
+    { maxDim: Math.min(clampedMaxDim, 960), quality: 0.64 },
+    { maxDim: Math.min(clampedMaxDim, 800), quality: 0.56 },
   ];
 
-  let lastBlob: Blob | null = null;
+  let smallestBlob: Blob | null = null;
   for (const attempt of attempts) {
-    lastBlob = await canvasToStrippedJpegBlob(img, attempt.maxDim, attempt.quality);
-    if (lastBlob.size <= TARGET_OPTIMIZED_BYTES) {
-      return lastBlob;
+    const blob = await canvasToStrippedJpegBlob(img, attempt.maxDim, attempt.quality);
+    if (!smallestBlob || blob.size < smallestBlob.size) {
+      smallestBlob = blob;
+    }
+    if (blob.size <= TARGET_OPTIMIZED_BYTES) {
+      return blob;
     }
   }
 
-  if (lastBlob && lastBlob.size <= MAX_PHOTO_BYTES) {
-    return lastBlob;
+  if (smallestBlob && smallestBlob.size <= MAX_COMPRESSED_PHOTO_BYTES) {
+    return smallestBlob;
   }
 
-  throw new Error('Optimized photo still exceeds the 10 MB upload limit.');
+  throw new Error('Compressed photo still exceeds the 2 MB storage limit. Please try a simpler image.');
 }
 
 function generateMediaId(): string {
@@ -273,8 +274,8 @@ async function uploadImageBlobToCloud(
   if (!user.emailVerified) {
     throw new Error('Please verify your email address before uploading photos.');
   }
-  if (blob.size === 0 || blob.size > MAX_PHOTO_BYTES) {
-    throw new Error('Photo must be 10 MB or smaller.');
+  if (blob.size === 0 || blob.size > MAX_COMPRESSED_PHOTO_BYTES) {
+    throw new Error('Compressed photo must be 2 MB or smaller.');
   }
 
   const fileName = `${generateMediaId()}.jpg`;
@@ -304,13 +305,16 @@ export async function uploadRepairPhoto(
   if (!ALLOWED_PHOTO_TYPES.includes(file.type)) {
     throw new Error('Unsupported photo format. Please upload a JPEG, PNG, or WebP image.');
   }
-  if (file.size === 0 || file.size > MAX_PHOTO_BYTES) {
-    throw new Error('Photo must be 10 MB or smaller.');
+  if (file.size === 0 || file.size > MAX_PHOTO_INPUT_BYTES) {
+    throw new Error('Photo must be 10 MB or smaller before compression.');
   }
 
+  const folder = options?.folder ?? 'photos';
+  const defaultDim =
+    folder === 'avatars' ? DEFAULT_AVATAR_MAX_DIMENSION : DEFAULT_PHOTO_MAX_DIMENSION;
   const img = await loadImageFromFile(file);
-  const optimizedBlob = await optimizeAndStripImage(img, options?.maxDimension ?? 2048);
-  return uploadImageBlobToCloud(optimizedBlob, options?.folder ?? 'photos');
+  const optimizedBlob = await optimizeAndStripImage(img, options?.maxDimension ?? defaultDim);
+  return uploadImageBlobToCloud(optimizedBlob, folder);
 }
 
 export async function migrateFirestoreMediaToCloud(mediaRef: string): Promise<string> {
@@ -322,7 +326,7 @@ export async function migrateFirestoreMediaToCloud(mediaRef: string): Promise<st
     throw new Error('Stored photo data was not found in Firestore.');
   }
   const img = await loadImageFromSrc(dataUrl);
-  const optimizedBlob = await optimizeAndStripImage(img, 2048);
+  const optimizedBlob = await optimizeAndStripImage(img, DEFAULT_PHOTO_MAX_DIMENSION);
   const cloudUrl = await uploadImageBlobToCloud(optimizedBlob, 'photos');
 
   const mediaId = extractMediaId(mediaRef);
@@ -390,69 +394,6 @@ export async function migrateLegacyUploadFromOrigin(
   }
 
   const img = await loadImageFromSrc(payload.dataUrl);
-  const optimizedBlob = await optimizeAndStripImage(img, 2048);
+  const optimizedBlob = await optimizeAndStripImage(img, DEFAULT_PHOTO_MAX_DIMENSION);
   return uploadImageBlobToCloud(optimizedBlob, 'photos');
-}
-
-async function readVideoDurationSec(file: File): Promise<number> {
-  return new Promise((resolve) => {
-    const url = URL.createObjectURL(file);
-    const video = document.createElement('video');
-    video.preload = 'metadata';
-    const cleanup = () => {
-      URL.revokeObjectURL(url);
-    };
-    video.onloadedmetadata = () => {
-      const duration = Number.isFinite(video.duration) ? Math.round(video.duration) : 0;
-      cleanup();
-      resolve(duration);
-    };
-    video.onerror = () => {
-      cleanup();
-      resolve(0);
-    };
-    video.src = url;
-  });
-}
-
-export async function uploadRepairVideo(
-  file: File,
-): Promise<{ url: string; durationSec: number }> {
-  const user = auth.currentUser;
-  if (!user) {
-    throw new Error('Please sign in before uploading video clips.');
-  }
-  if (!user.emailVerified) {
-    throw new Error('Please verify your email address before uploading video clips.');
-  }
-  if (!ALLOWED_VIDEO_TYPES.includes(file.type)) {
-    throw new Error('Unsupported format. Please choose an MP4, WebM, or MOV video clip.');
-  }
-  if (file.size === 0 || file.size > MAX_VIDEO_BYTES) {
-    throw new Error('Video clip must be 25 MB or smaller.');
-  }
-
-  const durationSec = await readVideoDurationSec(file);
-  if (durationSec > MAX_VIDEO_DURATION_SEC) {
-    throw new Error(
-      `Clip is ${durationSec}s long. Keep diagnostic video clips quick (30 seconds or under).`,
-    );
-  }
-
-  const ext = VIDEO_EXT_MAP[file.type] || 'mp4';
-  const fileName = `clip-${generateMediaId()}.${ext}`;
-  const storageRef = ref(storage, `uploads/videos/${user.uid}/${fileName}`);
-  try {
-    await uploadBytes(storageRef, file, {
-      contentType: file.type,
-      cacheControl: 'public,max-age=31536000',
-    });
-    const url = await getDownloadURL(storageRef);
-    return {
-      url,
-      durationSec: durationSec || 15,
-    };
-  } catch (err) {
-    throw formatStorageError(err, 'Video clip upload failed.');
-  }
 }

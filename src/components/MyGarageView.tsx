@@ -2,8 +2,13 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertCircle,
   ArrowRight,
+  Bell,
+  BellOff,
+  BellRing,
   Car,
   Check,
+  CheckCircle2,
+  Download,
   Link2,
   Plus,
   Search,
@@ -13,13 +18,21 @@ import {
 } from 'lucide-react';
 import { DuplicateVehicleError } from '../services/firestoreService';
 import {
+  getSavedOfflineGuides,
+  OFFLINE_GUIDES_EVENT,
+  removeGuideOffline,
+  type SavedOfflineGuide,
+} from '../services/offlineGuidesService';
+import {
   type GarageCar,
   type Problem,
   PROBLEM_CATEGORIES,
   PROBLEM_SEVERITIES,
   type ProblemCategory,
   type ProblemSeverity,
+  type RepairGuide,
   type Vehicle,
+  type VehicleFollow,
 } from '../types/repair';
 import {
   findMatchingCatalogVehicles,
@@ -52,6 +65,8 @@ interface MyGarageViewProps {
   garageCars: GarageCar[];
   catalogVehicles: Vehicle[];
   problems: Problem[];
+  followedVehicleIds: Set<string>;
+  vehicleFollows: VehicleFollow[];
   isSignedIn: boolean;
   isEmailVerified: boolean;
   allowCommunityVehicles: boolean;
@@ -67,12 +82,98 @@ interface MyGarageViewProps {
   ) => Promise<void>;
   onLinkLegacyCar: (car: GarageCar) => Promise<void>;
   onRemoveCar: (garageCarId: string) => Promise<void>;
+  onToggleFollowVehicle: (vehicle: Vehicle) => Promise<void>;
+  onUnfollowById: (vehicleId: string, vehicleLabel: string) => Promise<void>;
+  onOpenGuide?: (guide: RepairGuide) => void;
+}
+
+function OfflineSavedGuidesShelf({
+  savedGuides,
+  onOpenGuide,
+  onRemoveOffline,
+}: {
+  savedGuides: SavedOfflineGuide[];
+  onOpenGuide?: (guide: RepairGuide) => void;
+  onRemoveOffline: (guideId: string) => void;
+}) {
+  return (
+    <section className="bg-[#131720] border border-white/10 rounded-2xl p-5 sm:p-6 space-y-4">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+        <div>
+          <h2 className="text-lg font-semibold text-white inline-flex items-center gap-2">
+            <Download className="w-4 h-4 text-emerald-400" />
+            Offline Saved Guides ({savedGuides.length})
+          </h2>
+          <p className="text-xs text-slate-400 mt-0.5">
+            Cached on this device for zero-signal garages—includes steps, torque specs, and saved photos.
+          </p>
+        </div>
+      </div>
+
+      {savedGuides.length === 0 ? (
+        <div className="p-4 rounded-xl bg-[#0B0D10] border border-white/10 text-xs text-slate-400">
+          No guides cached offline yet. Open any repair guide and tap <span className="text-white font-medium">Save Offline</span> to keep it in your pocket.
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+          {savedGuides.map(({ guide, savedAt }) => (
+            <div
+              key={guide.id}
+              className="p-4 rounded-xl bg-[#0B0D10] border border-white/10 flex flex-col justify-between gap-3"
+            >
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between gap-2 text-[11px] text-slate-400">
+                  <span className="text-blue-400 font-medium truncate">{guide.vehicleLabel}</span>
+                  <span className="inline-flex items-center gap-1 text-emerald-400 font-medium shrink-0">
+                    <CheckCircle2 className="w-3 h-3" />
+                    Cached
+                  </span>
+                </div>
+                <h3 className="text-sm font-semibold text-white leading-snug line-clamp-2">
+                  {guide.title}
+                </h3>
+                <div className="text-[11px] text-slate-400 tabular-nums">
+                  {guide.steps.length} steps · {guide.photos.length} photos · {guide.estimatedTime}
+                </div>
+                <div className="text-[11px] text-slate-500 tabular-nums">
+                  Saved {new Date(savedAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2 pt-1">
+                {onOpenGuide && (
+                  <button
+                    type="button"
+                    onClick={() => onOpenGuide(guide)}
+                    className="flex-1 inline-flex items-center justify-center gap-1.5 min-h-[38px] px-3 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold transition-colors cursor-pointer"
+                  >
+                    <span>Open Guide</span>
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => onRemoveOffline(guide.id)}
+                  aria-label={`Remove ${guide.title} from offline cache`}
+                  className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-lg bg-[#131720] hover:bg-red-500/15 border border-white/10 text-slate-400 hover:text-red-300 transition-colors cursor-pointer"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+    </section>
+  );
 }
 
 export function MyGarageView({
   garageCars,
   catalogVehicles,
   problems,
+  followedVehicleIds,
+  vehicleFollows,
   isSignedIn,
   isEmailVerified,
   allowCommunityVehicles,
@@ -85,6 +186,9 @@ export function MyGarageView({
   onAddExistingVehicleToGarage,
   onLinkLegacyCar,
   onRemoveCar,
+  onToggleFollowVehicle,
+  onUnfollowById,
+  onOpenGuide,
 }: MyGarageViewProps) {
   const [showAdd, setShowAdd] = useState(false);
   const [entryMode, setEntryMode] = useState<'catalog' | 'new'>(
@@ -115,10 +219,24 @@ export function MyGarageView({
   const [mileage, setMileage] = useState('65000');
   const [busy, setBusy] = useState(false);
   const [linkingId, setLinkingId] = useState<string | null>(null);
+  const [togglingAlertId, setTogglingAlertId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [duplicateSuggestion, setDuplicateSuggestion] = useState<Vehicle | null>(null);
+  const [savedOfflineGuides, setSavedOfflineGuides] = useState<SavedOfflineGuide[]>(() =>
+    getSavedOfflineGuides(),
+  );
 
   const canCreateCommunityVehicle = allowCommunityVehicles || isAdmin;
+
+  useEffect(() => {
+    const syncSaved = () => setSavedOfflineGuides(getSavedOfflineGuides());
+    window.addEventListener(OFFLINE_GUIDES_EVENT, syncSaved);
+    window.addEventListener('storage', syncSaved);
+    return () => {
+      window.removeEventListener(OFFLINE_GUIDES_EVENT, syncSaved);
+      window.removeEventListener('storage', syncSaved);
+    };
+  }, []);
 
   useEffect(() => {
     if (!selectedCatalogId && catalogVehicles.length > 0) {
@@ -149,23 +267,31 @@ export function MyGarageView({
 
   if (!isSignedIn) {
     return (
-      <div className="max-w-xl mx-auto py-12">
-        <div className="bg-[#131720] border border-white/10 rounded-2xl p-8 text-center space-y-4">
-          <div className="w-12 h-12 rounded-2xl bg-blue-500/10 border border-blue-500/20 flex items-center justify-center mx-auto text-blue-400">
-            <Car className="w-6 h-6" />
+      <div className="space-y-6 pb-12">
+        <div className="max-w-xl mx-auto pt-4">
+          <div className="bg-[#131720] border border-white/10 rounded-2xl p-8 text-center space-y-4">
+            <div className="w-12 h-12 rounded-2xl bg-blue-500/10 border border-blue-500/20 flex items-center justify-center mx-auto text-blue-400">
+              <Car className="w-6 h-6" />
+            </div>
+            <h1 className="text-2xl font-bold text-white">Your Personal Garage</h1>
+            <p className="text-sm text-slate-400 leading-relaxed">
+              Sign in to save your daily drivers and project cars for one-click access to common failures, OBD-II fixes, and part numbers.
+            </p>
+            <button
+              type="button"
+              onClick={onRequireAuth}
+              className="min-h-[48px] px-6 rounded-xl bg-[#F97316] hover:bg-[#EA580C] text-slate-950 font-semibold text-sm transition-colors"
+            >
+              Sign In to Open My Garage
+            </button>
           </div>
-          <h1 className="text-2xl font-bold text-white">Your Personal Garage</h1>
-          <p className="text-sm text-slate-400 leading-relaxed">
-            Sign in to save your daily drivers and project cars for one-click access to common failures, OBD-II fixes, and part numbers.
-          </p>
-          <button
-            type="button"
-            onClick={onRequireAuth}
-            className="min-h-[48px] px-6 rounded-xl bg-[#F97316] hover:bg-[#EA580C] text-slate-950 font-semibold text-sm transition-colors"
-          >
-            Sign In to Open My Garage
-          </button>
         </div>
+
+        <OfflineSavedGuidesShelf
+          savedGuides={savedOfflineGuides}
+          onOpenGuide={onOpenGuide}
+          onRemoveOffline={(id) => removeGuideOffline(id)}
+        />
       </div>
     );
   }
@@ -449,6 +575,35 @@ export function MyGarageView({
                       <Wrench className="w-3.5 h-3.5" />
                       <span>Post a Fix for This Vehicle</span>
                     </button>
+                    <button
+                      type="button"
+                      disabled={togglingAlertId === matchedCatalog.id}
+                      onClick={async () => {
+                        setTogglingAlertId(matchedCatalog.id);
+                        try {
+                          await onToggleFollowVehicle(matchedCatalog);
+                        } finally {
+                          setTogglingAlertId(null);
+                        }
+                      }}
+                      className={`w-full inline-flex items-center justify-center gap-2 min-h-[38px] px-3 rounded-xl border text-xs font-medium transition-colors cursor-pointer disabled:opacity-50 ${
+                        followedVehicleIds.has(matchedCatalog.id)
+                          ? 'bg-blue-500/10 hover:bg-blue-500/20 border-blue-500/30 text-blue-300'
+                          : 'bg-[#0B0D10] hover:bg-white/5 border-white/10 text-slate-400 hover:text-slate-200'
+                      }`}
+                    >
+                      {followedVehicleIds.has(matchedCatalog.id) ? (
+                        <>
+                          <BellRing className="w-3.5 h-3.5 text-blue-400" />
+                          <span>New Fix Alerts On</span>
+                        </>
+                      ) : (
+                        <>
+                          <BellOff className="w-3.5 h-3.5" />
+                          <span>Fix Alerts Muted · Tap to Follow</span>
+                        </>
+                      )}
+                    </button>
                   </div>
                 ) : (
                   <div className="pt-2 border-t border-white/10 space-y-2.5">
@@ -482,6 +637,75 @@ export function MyGarageView({
           })}
         </div>
       )}
+
+      {/* Followed Vehicle Alerts */}
+      <section className="bg-[#131720] border border-white/10 rounded-2xl p-5 sm:p-6 space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div>
+            <h2 className="text-lg font-semibold text-white inline-flex items-center gap-2">
+              <Bell className="w-4 h-4 text-[#F97316]" />
+              Followed Vehicle Alerts ({vehicleFollows.length})
+            </h2>
+            <p className="text-xs text-slate-400 mt-0.5">
+              You receive an in-app notification whenever a member publishes a new repair guide or logs money saved on a guide for any of these vehicles.
+            </p>
+          </div>
+        </div>
+
+        {vehicleFollows.length === 0 ? (
+          <div className="p-4 rounded-xl bg-[#0B0D10] border border-white/10 text-xs text-slate-400">
+            Not following any vehicles yet. Save a car to My Garage or tap{' '}
+            <span className="text-white font-medium">Follow Vehicle</span> on any vehicle lookup page.
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+            {vehicleFollows.map((follow) => {
+              const inGarage = garageCars.some((c) => c.vehicleId === follow.vehicleId);
+              return (
+                <div
+                  key={follow.id}
+                  className="p-3.5 rounded-xl bg-[#0B0D10] border border-white/10 flex items-center justify-between gap-3"
+                >
+                  <button
+                    type="button"
+                    onClick={() => onOpenVehicleProblems(follow.vehicleId)}
+                    className="min-w-0 text-left space-y-0.5 group cursor-pointer"
+                  >
+                    <div className="text-xs font-semibold text-white group-hover:text-blue-400 truncate transition-colors">
+                      {follow.vehicleLabel}
+                    </div>
+                    <div className="text-[11px] text-slate-400">
+                      {inGarage ? 'In My Garage · Alerts Active' : 'Followed · Alerts Active'}
+                    </div>
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={togglingAlertId === follow.vehicleId}
+                    onClick={async () => {
+                      setTogglingAlertId(follow.vehicleId);
+                      try {
+                        await onUnfollowById(follow.vehicleId, follow.vehicleLabel);
+                      } finally {
+                        setTogglingAlertId(null);
+                      }
+                    }}
+                    className="min-h-[34px] px-3 rounded-lg bg-[#131720] hover:bg-red-500/15 border border-white/10 text-xs font-medium text-slate-300 hover:text-red-300 whitespace-nowrap shrink-0 transition-colors cursor-pointer disabled:opacity-50"
+                  >
+                    Unfollow
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </section>
+
+      <OfflineSavedGuidesShelf
+        savedGuides={savedOfflineGuides}
+        onOpenGuide={onOpenGuide}
+        onRemoveOffline={(id) => removeGuideOffline(id)}
+      />
 
       {showAdd && (
         <div

@@ -90,8 +90,6 @@ export const VALIDATION_LIMITS = {
   announcementMax: 240,
   torqueSpecMax: 80,
   reportDetailsMax: 400,
-  videosMax: 4,
-  videoDurationMaxSec: 35,
   walletSavingMin: 10,
   walletSavingMax: 5000,
   questionTitleMin: 8,
@@ -99,6 +97,8 @@ export const VALIDATION_LIMITS = {
   questionDetailsMax: 1000,
   answerMin: 5,
   answerMax: 1000,
+  notificationTitleMax: 140,
+  notificationBodyMax: 240,
 } as const;
 
 export type SymptomTag =
@@ -278,12 +278,6 @@ export interface GuidePhoto {
   caption: string;
 }
 
-export interface GuideVideo {
-  url: string;
-  caption: string;
-  durationSec?: number;
-}
-
 export interface RepairGuide {
   id: string;
   vehicleId: string;
@@ -304,7 +298,6 @@ export interface RepairGuide {
   parts: string[];
   steps: GuideStep[];
   photos: GuidePhoto[];
-  videos?: GuideVideo[];
   ratingSum: number;
   ratingCount: number;
   averageRating: number;
@@ -385,6 +378,44 @@ export interface GuideComment {
   authorVerified: boolean;
   body: string;
   isQuestion: boolean;
+  parentCommentId?: string;
+  replyToAuthorId?: string;
+  replyToAuthorName?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface VehicleFollow {
+  id: string;
+  vehicleId: string;
+  followerId: string;
+  vehicleLabel: string;
+  createdAt: string;
+}
+
+export type NotificationType =
+  | 'comment_reply'
+  | 'guide_comment'
+  | 'help_answer'
+  | 'answer_accepted'
+  | 'new_guide'
+  | 'guide_vote'
+  | 'wallet_saved';
+
+export type NotificationTargetType = 'guide' | 'help_question' | 'vehicle';
+
+export interface AppNotification {
+  id: string;
+  recipientId: string;
+  actorId: string;
+  actorName: string;
+  type: NotificationType;
+  title: string;
+  body: string;
+  targetType: NotificationTargetType;
+  targetId: string;
+  vehicleLabel: string;
+  isRead: boolean;
   createdAt: string;
   updatedAt: string;
 }

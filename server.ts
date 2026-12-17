@@ -1,5 +1,6 @@
 import express from 'express';
 import fs from 'fs';
+import http from 'http';
 import path from 'path';
 import net from 'net';
 import { createServer as createViteServer } from 'vite';
@@ -110,7 +111,7 @@ async function startServer() {
   const app = express();
   app.use(express.json({ limit: '5mb' }));
 
-  // Serve uploaded repair guide images and short video clips safely
+  // Serve legacy uploaded repair guide images safely
   app.use(
     '/uploads',
     express.static(UPLOADS_DIR, {
@@ -201,6 +202,8 @@ async function startServer() {
     }
   });
 
+  const httpServer = http.createServer(app);
+
   if (isProduction) {
     const distDir = path.resolve(ROOT_DIR, 'dist');
     app.use(express.static(distDir));
@@ -209,14 +212,17 @@ async function startServer() {
     });
   } else {
     const vite = await createViteServer({
-      server: { middlewareMode: true },
+      server: {
+        middlewareMode: true,
+        ws: { server: httpServer },
+      },
       appType: 'spa',
     });
     app.use(vite.middlewares);
   }
 
-  app.listen(PORT, '0.0.0.0', () => {
-    console.log(`TorqueBay server listening on http://0.0.0.0:${PORT}`);
+  httpServer.listen(PORT, '0.0.0.0', () => {
+    console.log(`WrenchItGuide server listening on http://0.0.0.0:${PORT}`);
   });
 }
 

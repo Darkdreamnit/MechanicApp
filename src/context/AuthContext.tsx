@@ -110,8 +110,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         setIsModerator(modStatus && !publicProfile.isSuspended);
         if (isNewUser) {
           try {
-            const seen = window.localStorage.getItem(`torquebay_tour_seen_${user.uid}`);
-            if (!seen) {
+            const seenUser = window.localStorage.getItem(`torquebay_tour_seen_${user.uid}`);
+            const seenGuest = window.localStorage.getItem('torquebay_guest_tour_seen_v1');
+            if (!seenUser && (!seenGuest || !user.emailVerified)) {
               setJustSignedUp(true);
             }
           } catch {
@@ -232,12 +233,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const dismissWelcomeTour = useCallback(() => {
     setJustSignedUp(false);
-    if (firebaseUser) {
-      try {
+    try {
+      window.localStorage.setItem('torquebay_guest_tour_seen_v1', '1');
+      if (firebaseUser) {
         window.localStorage.setItem(`torquebay_tour_seen_${firebaseUser.uid}`, '1');
-      } catch {
-        // Ignore storage errors
       }
+    } catch {
+      // Ignore storage errors
     }
   }, [firebaseUser]);
 

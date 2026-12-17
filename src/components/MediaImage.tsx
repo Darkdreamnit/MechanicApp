@@ -17,10 +17,13 @@ export function MediaImage({
 }: MediaImageProps) {
   const [resolvedSrc, setResolvedSrc] = useState<string | null>(() => getCachedMediaUrl(src));
   const [failed, setFailed] = useState(false);
+  const [triedCacheFallback, setTriedCacheFallback] = useState(false);
 
   useEffect(() => {
     let active = true;
+    let objectUrlToRevoke: string | null = null;
     setFailed(false);
+    setTriedCacheFallback(false);
 
     if (!src) {
       setResolvedSrc(null);
@@ -31,9 +34,30 @@ export function MediaImage({
     }
 
     if (!isMediaRef(src)) {
-      setResolvedSrc(src);
+      if (typeof navigator !== 'undefined' && !navigator.onLine && src.startsWith('http') && 'caches' in window) {
+        setResolvedSrc(src);
+        window.caches
+          .open('wrenchit-cloud-media')
+          .then((cache) => cache.match(src))
+          .then((resp) => (resp && resp.type !== 'opaque' ? resp.blob() : null))
+          .then((blob) => {
+            if (!active || !blob || blob.size === 0) return;
+            objectUrlToRevoke = URL.createObjectURL(blob);
+            setTriedCacheFallback(true);
+            setResolvedSrc(objectUrlToRevoke);
+          })
+          .catch(() => {
+            // Keep remote src and let SW/img handle it
+          });
+      } else {
+        setResolvedSrc(src);
+      }
+
       return () => {
         active = false;
+        if (objectUrlToRevoke) {
+          URL.revokeObjectURL(objectUrlToRevoke);
+        }
       };
     }
 
@@ -57,8 +81,19 @@ export function MediaImage({
 
     return () => {
       active = false;
+      if (objectUrlToRevoke) {
+        URL.revokeObjectURL(objectUrlToRevoke);
+      }
     };
   }, [src]);
+
+  useEffect(() => {
+    return () => {
+      if (resolvedSrc && resolvedSrc.startsWith('blob:')) {
+        URL.revokeObjectURL(resolvedSrc);
+      }
+    };
+  }, [resolvedSrc]);
 
   if (failed) {
     if (fallback !== undefined) {
@@ -90,6 +125,26 @@ export function MediaImage({
       alt={alt}
       className={className}
       onError={(e) => {
+        if (!triedCacheFallback && src.startsWith('http') && typeof window !== 'undefined' && 'caches' in window) {
+          setTriedCacheFallback(true);
+          window.caches
+            .open('wrenchit-cloud-media')
+            .then((cache) => cache.match(src))
+            .then((resp) => (resp && resp.type !== 'opaque' ? resp.blob() : null))
+            .then((blob) => {
+              if (blob && blob.size > 0) {
+                setResolvedSrc(URL.createObjectURL(blob));
+              } else {
+                setFailed(true);
+                if (onError) onError(e);
+              }
+            })
+            .catch(() => {
+              setFailed(true);
+              if (onError) onError(e);
+            });
+          return;
+        }
         setFailed(true);
         if (onError) onError(e);
       }}

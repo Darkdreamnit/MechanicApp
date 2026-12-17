@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Award,
   CheckCircle2,
@@ -39,6 +39,8 @@ interface NeedsHelpViewProps {
   questions: HelpQuestion[];
   vehicles: Vehicle[];
   selectedVehicle: Vehicle | null;
+  focusedQuestionId?: string | null;
+  onClearFocusedQuestion?: () => void;
   currentUser: UserPublicProfile | null;
   isEmailVerified: boolean;
   isAdmin: boolean;
@@ -54,6 +56,8 @@ export function NeedsHelpView({
   questions,
   vehicles,
   selectedVehicle,
+  focusedQuestionId,
+  onClearFocusedQuestion,
   currentUser,
   isEmailVerified,
   isAdmin,
@@ -88,6 +92,29 @@ export function NeedsHelpView({
   const [askError, setAskError] = useState<string | null>(null);
 
   const isStaff = isAdmin || isModerator;
+
+  useEffect(() => {
+    if (!focusedQuestionId) return;
+    const target = questions.find((q) => q.id === focusedQuestionId);
+    if (!target) return;
+
+    setFilterMode(target.status === 'solved' ? 'solved' : 'open');
+    setCategoryFilter('All');
+    setSearchQuery('');
+    setExpandedId(target.id);
+    setLoadingAnswersFor(target.id);
+    fetchAnswersForQuestion(target.id)
+      .then((list) => {
+        setAnswersByQ((prev) => ({ ...prev, [target.id]: list }));
+      })
+      .catch(() => {
+        // Ignore transient fetch errors
+      })
+      .finally(() => {
+        setLoadingAnswersFor(null);
+      });
+    onClearFocusedQuestion?.();
+  }, [focusedQuestionId, questions, onClearFocusedQuestion]);
 
   const counts = useMemo(() => {
     let unanswered = 0;
@@ -245,7 +272,7 @@ export function NeedsHelpView({
     setThreadError(null);
     setAcceptBusyId(ans.id);
     try {
-      const result = await acceptHelpAnswer(q, ans, currentUser.uid);
+      const result = await acceptHelpAnswer(q, ans, currentUser.uid, currentUser.username);
       setAnswersByQ((prev) => ({
         ...prev,
         [q.id]: (prev[q.id] || []).map((a) => (a.id === ans.id ? result.answer : a)),

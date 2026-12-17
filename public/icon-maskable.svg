@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <linearGradient id="accentGradM" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FB923C" />
+      <stop offset="100%" stop-color="#EA580C" />
+    </linearGradient>
+  </defs>
+  <!-- Full-bleed background for Android maskable cropping -->
+  <rect width="512" height="512" fill="#0B0D10" />
+  <!-- Scaled down to 74% safe zone centered at 256,256 -->
+  <g transform="translate(256 256) scale(0.72) translate(-256 -256)">
+    <polygon
+      points="256,88 398,170 398,342 256,424 114,342 114,170"
+      fill="#19202E"
+      stroke="#F97316"
+      stroke-opacity="0.55"
+      stroke-width="12"
+    />
+    <g transform="translate(256 256) rotate(-45) translate(-256 -256)">
+      <rect x="234" y="186" width="44" height="176" rx="22" fill="url(#accentGradM)" />
+      <path
+        d="M256 106 C214 106 184 136 184 176 C184 205 202 228 228 238 L228 192 L244 172 L268 172 L284 192 L284 238 C310 228 328 205 328 176 C328 136 298 106 256 106 Z"
+        fill="#F8FAFC"
+      />
+      <circle cx="256" cy="336" r="11" fill="#0B0D10" />
+    </g>
+  </g>
+</svg>

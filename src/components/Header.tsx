@@ -1,5 +1,8 @@
 import React from 'react';
 import { Wrench } from 'lucide-react';
+import { type AppNotification } from '../types/repair';
+import { NotificationsBell } from './NotificationsBell';
+import { PWAInstallButton } from './PWAInstallButton';
 
 export type ActiveTab =
   | 'lookup'
@@ -18,6 +21,13 @@ interface HeaderProps {
   isSignedIn: boolean;
   isAdmin: boolean;
   isModerator: boolean;
+  notifications: AppNotification[];
+  unreadNotificationCount: number;
+  followedVehicleCount: number;
+  onNotificationClick: (notification: AppNotification) => void;
+  onMarkAllNotificationsRead: () => void;
+  onDeleteNotification: (notificationId: string) => void;
+  onManageFollowed: () => void;
 }
 
 export function Header({
@@ -27,6 +37,13 @@ export function Header({
   isSignedIn,
   isAdmin,
   isModerator,
+  notifications,
+  unreadNotificationCount,
+  followedVehicleCount,
+  onNotificationClick,
+  onMarkAllNotificationsRead,
+  onDeleteNotification,
+  onManageFollowed,
 }: HeaderProps) {
   const navItems: Array<{ id: ActiveTab; label: string }> = [
     { id: 'lookup', label: 'Lookup' },
@@ -45,14 +62,14 @@ export function Header({
 
   return (
     <header className="sticky top-0 z-30 h-[52px] md:h-16 bg-[#0B0D10]/95 backdrop-blur-md border-b border-white/10 print:hidden">
-      <div className="max-w-7xl mx-auto h-full px-4 md:px-6 flex items-center justify-between gap-8">
+      <div className="max-w-7xl mx-auto h-full px-4 md:px-6 flex items-center justify-between gap-4 md:gap-8">
         {/* Zone 1: Brand wordmark (single text element) */}
         <button
           type="button"
           onClick={() => onNavigate('lookup')}
           className="text-lg md:text-xl font-bold tracking-tight text-white whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded-md px-1"
         >
-          TorqueBay
+          WrenchItGuide
         </button>
 
         {/* Zone 2: 4-5 concise single-line nav links */}
@@ -76,12 +93,24 @@ export function Header({
           })}
         </nav>
 
-        {/* Zone 3: 1 Primary Action CTA */}
-        <div className="shrink-0">
+        {/* Zone 3: Install App + Notifications Bell (when signed in) + Primary Action CTA */}
+        <div className="flex items-center gap-2 shrink-0">
+          <PWAInstallButton variant="header" />
+          {isSignedIn && (
+            <NotificationsBell
+              notifications={notifications}
+              unreadCount={unreadNotificationCount}
+              followedVehicleCount={followedVehicleCount}
+              onNotificationClick={onNotificationClick}
+              onMarkAllRead={onMarkAllNotificationsRead}
+              onDeleteNotification={onDeleteNotification}
+              onManageFollowed={onManageFollowed}
+            />
+          )}
           <button
             type="button"
             onClick={onPrimaryAction}
-            className="inline-flex items-center gap-2 min-h-[40px] md:min-h-[44px] px-4 py-2 rounded-xl bg-[#F97316] hover:bg-[#EA580C] text-slate-950 font-semibold text-xs md:text-sm whitespace-nowrap shrink-0 transition-colors cursor-pointer"
+            className="inline-flex items-center gap-2 min-h-[40px] md:min-h-[44px] px-3.5 md:px-4 py-2 rounded-xl bg-[#F97316] hover:bg-[#EA580C] text-slate-950 font-semibold text-xs md:text-sm whitespace-nowrap shrink-0 transition-colors cursor-pointer"
           >
             <Wrench className="w-4 h-4 shrink-0" />
             <span>{isSignedIn ? 'Post a Fix' : 'Sign In'}</span>

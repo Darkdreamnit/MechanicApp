@@ -230,7 +230,7 @@ export function AdminDashboardView({
           <Shield className="w-10 h-10 text-red-400 mx-auto" />
           <h1 className="text-xl font-bold text-white">Administrator Access Required</h1>
           <p className="text-sm text-slate-400">
-            This dashboard is restricted strictly to verified TorqueBay administrators.
+            This dashboard is restricted strictly to verified WrenchItGuide administrators.
           </p>
         </div>
       </div>

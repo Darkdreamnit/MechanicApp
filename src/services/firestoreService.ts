@@ -7,11 +7,13 @@ import {
   getDoc,
   getDocs,
   limit,
+  onSnapshot,
   orderBy,
   query,
   serverTimestamp,
   setDoc,
   Timestamp,
+  type Unsubscribe,
   updateDoc,
   where,
   writeBatch,
@@ -37,6 +39,7 @@ import { deleteStoredMedia } from './uploadService';
 import {
   type AccountType,
   type AdminRole,
+  type AppNotification,
   type ContentReport,
   type EstimatedTime,
   type GarageCar,
@@ -44,11 +47,12 @@ import {
   type GuideDifficulty,
   type GuidePhoto,
   type GuideStep,
-  type GuideVideo,
   type GuideVote,
   type HelpAnswer,
   type HelpQuestion,
   type ModeratorRole,
+  type NotificationTargetType,
+  type NotificationType,
   type Problem,
   type ProblemCategory,
   type ProblemSeverity,
@@ -62,6 +66,7 @@ import {
   type UserPublicProfile,
   VALIDATION_LIMITS,
   type Vehicle,
+  type VehicleFollow,
   type WalletSaving,
   type WalletSavingsSummary,
 } from '../types/repair';
@@ -168,13 +173,6 @@ function mapGuide(id: string, data: Record<string, unknown>): RepairGuide {
           }))
           .filter((p) => Boolean(p.url) && !isLegacySamplePhotoUrl(p.url))
       : [],
-    videos: Array.isArray(data.videos)
-      ? data.videos.map((v: Record<string, unknown>) => ({
-          url: String(v.url || ''),
-          caption: String(v.caption || ''),
-          durationSec: Number(v.durationSec || 0),
-        }))
-      : [],
     ratingSum: Number(data.ratingSum || 0),
     ratingCount: Number(data.ratingCount || 0),
     averageRating: Number(data.averageRating || 0),
@@ -238,6 +236,43 @@ function mapComment(id: string, data: Record<string, unknown>): GuideComment {
     authorVerified: Boolean(data.authorVerified),
     body: String(data.body || ''),
     isQuestion: Boolean(data.isQuestion),
+    ...(typeof data.parentCommentId === 'string' && data.parentCommentId
+      ? { parentCommentId: data.parentCommentId }
+      : {}),
+    ...(typeof data.replyToAuthorId === 'string' && data.replyToAuthorId
+      ? { replyToAuthorId: data.replyToAuthorId }
+      : {}),
+    ...(typeof data.replyToAuthorName === 'string' && data.replyToAuthorName
+      ? { replyToAuthorName: data.replyToAuthorName }
+      : {}),
+    createdAt: toIsoString(data.createdAt),
+    updatedAt: toIsoString(data.updatedAt),
+  };
+}
+
+function mapVehicleFollow(id: string, data: Record<string, unknown>): VehicleFollow {
+  return {
+    id,
+    vehicleId: String(data.vehicleId || ''),
+    followerId: String(data.followerId || ''),
+    vehicleLabel: String(data.vehicleLabel || ''),
+    createdAt: toIsoString(data.createdAt),
+  };
+}
+
+function mapAppNotification(id: string, data: Record<string, unknown>): AppNotification {
+  return {
+    id,
+    recipientId: String(data.recipientId || ''),
+    actorId: String(data.actorId || ''),
+    actorName: String(data.actorName || 'Member'),
+    type: (data.type as NotificationType) || 'new_guide',
+    title: String(data.title || ''),
+    body: String(data.body || ''),
+    targetType: (data.targetType as NotificationTargetType) || 'guide',
+    targetId: String(data.targetId || ''),
+    vehicleLabel: String(data.vehicleLabel || ''),
+    isRead: Boolean(data.isRead),
     createdAt: toIsoString(data.createdAt),
     updatedAt: toIsoString(data.updatedAt),
   };
@@ -1015,7 +1050,6 @@ export async function seedStarterCatalogIfNeeded(adminUid: string, force = false
           parts: g.parts,
           steps: g.steps,
           photos: g.photos,
-          videos: g.videos || [],
           ratingSum: g.ratingSum,
           ratingCount: g.ratingCount,
           averageRating: g.averageRating,
@@ -1036,15 +1070,6 @@ export async function seedStarterCatalogIfNeeded(adminUid: string, force = false
               }))
               .filter((p) => Boolean(p.url) && !isLegacySamplePhotoUrl(p.url))
           : [];
-        const existingVideos = Array.isArray(existingData.videos)
-          ? existingData.videos
-              .map((v: unknown) => ({
-                url: String((v as Record<string, unknown>)?.url || ''),
-                caption: String((v as Record<string, unknown>)?.caption || ''),
-                durationSec: Number((v as Record<string, unknown>)?.durationSec || 0),
-              }))
-              .filter((v) => Boolean(v.url))
-          : [];
 
         batchGuides.update(ref, {
           vehicleLabel: g.vehicleLabel,
@@ -1062,7 +1087,6 @@ export async function seedStarterCatalogIfNeeded(adminUid: string, force = false
           parts: g.parts,
           steps: g.steps,
           photos: existingPhotos.length > 0 ? existingPhotos : g.photos,
-          videos: existingVideos.length > 0 ? existingVideos : g.videos || [],
           updatedAt: serverTimestamp(),
         });
         batchGuidesCount += 1;
@@ -1585,7 +1609,6 @@ export async function createRepairGuide(
     parts: string[];
     steps: GuideStep[];
     photos: GuidePhoto[];
-    videos?: GuideVideo[];
   },
   author: UserPublicProfile,
 ): Promise<RepairGuide> {
@@ -1630,15 +1653,6 @@ export async function createRepairGuide(
       caption: clampStr(p.caption, 200),
     }));
 
-  const cleanVideos = (input.videos || [])
-    .filter((v) => v.url.trim().length > 0 && !v.url.startsWith('data:'))
-    .slice(0, VALIDATION_LIMITS.videosMax)
-    .map((v) => ({
-      url: clampStr(v.url, VALIDATION_LIMITS.photoUrlMax),
-      caption: clampStr(v.caption, 200),
-      durationSec: Math.min(35, Math.max(0, Math.round(v.durationSec || 0))),
-    }));
-
   const vehicleLabel = clampStr(
     `${vehicle.year} ${vehicle.make} ${vehicle.model}${vehicle.engine ? ` · ${vehicle.engine}` : ''}`,
     120,
@@ -1667,7 +1681,6 @@ export async function createRepairGuide(
     parts: cleanParts,
     steps: cleanSteps,
     photos: cleanPhotos,
-    videos: cleanVideos,
     ratingSum: 0,
     ratingCount: 0,
     averageRating: 0,
@@ -1708,6 +1721,16 @@ export async function createRepairGuide(
     }
 
     await batch.commit();
+
+    void notifyVehicleFollowersOfNewGuide({
+      vehicleId: vehicle.id,
+      vehicleLabel,
+      guideId: id,
+      guideTitle: cleanTitle,
+      authorId: author.uid,
+      authorName: safeAuthorName,
+    });
+
     return {
       id,
       vehicleId: vehicle.id,
@@ -1728,7 +1751,6 @@ export async function createRepairGuide(
       parts: cleanParts,
       steps: cleanSteps,
       photos: cleanPhotos,
-      videos: cleanVideos,
       ratingSum: 0,
       ratingCount: 0,
       averageRating: 0,
@@ -1754,7 +1776,6 @@ export async function updateOwnRepairGuide(
     parts: string[];
     steps: GuideStep[];
     photos: GuidePhoto[];
-    videos?: GuideVideo[];
     category?: ProblemCategory;
     isVerifiedGuide?: boolean;
   },
@@ -1772,7 +1793,6 @@ export async function updateOwnRepairGuide(
   parts: string[];
   steps: GuideStep[];
   photos: GuidePhoto[];
-  videos: GuideVideo[];
   category?: ProblemCategory;
   isVerifiedGuide?: boolean;
 }> {
@@ -1813,15 +1833,6 @@ export async function updateOwnRepairGuide(
       caption: clampStr(p.caption, 200),
     }));
 
-  const cleanVideos = (input.videos || [])
-    .filter((v) => v.url.trim().length > 0 && !v.url.startsWith('data:'))
-    .slice(0, VALIDATION_LIMITS.videosMax)
-    .map((v) => ({
-      url: clampStr(v.url, VALIDATION_LIMITS.photoUrlMax),
-      caption: clampStr(v.caption, 200),
-      durationSec: Math.min(35, Math.max(0, Math.round(v.durationSec || 0))),
-    }));
-
   try {
     const guideRef = doc(db, 'guides', guideId);
     const snap = await getDoc(guideRef);
@@ -1831,15 +1842,10 @@ export async function updateOwnRepairGuide(
     if (snap.exists()) {
       const prevData = snap.data() as Record<string, unknown>;
       const prevPhotos = Array.isArray(prevData.photos) ? (prevData.photos as Array<{ url?: string }>) : [];
-      const prevVideos = Array.isArray(prevData.videos) ? (prevData.videos as Array<{ url?: string }>) : [];
-      const nextUrls = new Set([
-        ...cleanPhotos.map((p) => p.url),
-        ...cleanVideos.map((v) => v.url),
-      ]);
-      removedMediaUrls = [
-        ...prevPhotos.map((p) => (typeof p?.url === 'string' ? p.url : '')),
-        ...prevVideos.map((v) => (typeof v?.url === 'string' ? v.url : '')),
-      ].filter((u) => u.length > 0 && !nextUrls.has(u));
+      const nextUrls = new Set(cleanPhotos.map((p) => p.url));
+      removedMediaUrls = prevPhotos
+        .map((p) => (typeof p?.url === 'string' ? p.url : ''))
+        .filter((u) => u.length > 0 && !nextUrls.has(u));
 
       const payload: Record<string, unknown> = {
         title: cleanTitle,
@@ -1850,7 +1856,6 @@ export async function updateOwnRepairGuide(
         parts: cleanParts,
         steps: cleanSteps,
         photos: cleanPhotos,
-        videos: cleanVideos,
         updatedAt: serverTimestamp(),
       };
       if (input.category !== undefined) {
@@ -1923,7 +1928,6 @@ export async function updateOwnRepairGuide(
         parts: cleanParts,
         steps: cleanSteps,
         photos: cleanPhotos,
-        videos: cleanVideos,
         ratingSum: fb.ratingSum,
         ratingCount: fb.ratingCount,
         averageRating: fb.averageRating,
@@ -1949,7 +1953,6 @@ export async function updateOwnRepairGuide(
       parts: cleanParts,
       steps: cleanSteps,
       photos: cleanPhotos,
-      videos: cleanVideos,
       ...(input.category !== undefined ? { category: input.category } : {}),
       ...(typeof input.isVerifiedGuide === 'boolean'
         ? { isVerifiedGuide: input.isVerifiedGuide }
@@ -1990,7 +1993,8 @@ export async function deleteRepairGuide(guide: RepairGuide): Promise<void> {
     const batch = writeBatch(db);
     batch.delete(doc(db, 'guides', guide.id));
 
-    const [pSnap, vSnap, uSnap] = await Promise.all([
+    const [gSnap, pSnap, vSnap, uSnap] = await Promise.all([
+      getDoc(doc(db, 'guides', guide.id)),
       getDoc(doc(db, 'problems', guide.problemId)),
       getDoc(doc(db, 'vehicles', guide.vehicleId)),
       getDoc(doc(db, 'users', guide.authorId)),
@@ -2020,10 +2024,15 @@ export async function deleteRepairGuide(guide: RepairGuide): Promise<void> {
 
     await batch.commit();
 
-    const mediaUrlsToDelete = [
-      ...guide.photos.map((p) => p.url),
-      ...(guide.videos || []).map((v) => v.url),
-    ].filter((u) => u.trim().length > 0);
+    const legacyVideos =
+      gSnap.exists() && Array.isArray((gSnap.data() as Record<string, unknown>).videos)
+        ? ((gSnap.data() as Record<string, unknown>).videos as Array<{ url?: string }>)
+            .map((v) => (typeof v?.url === 'string' ? v.url : ''))
+            .filter(Boolean)
+        : [];
+    const mediaUrlsToDelete = [...guide.photos.map((p) => p.url), ...legacyVideos].filter(
+      (u) => u.trim().length > 0,
+    );
     if (mediaUrlsToDelete.length > 0) {
       void Promise.all(mediaUrlsToDelete.map((url) => deleteStoredMedia(url)));
     }
@@ -2064,6 +2073,7 @@ export async function submitGuideVote(
   voterId: string,
   stars: number,
   helpful: boolean,
+  voterName?: string,
 ): Promise<{ guide: RepairGuide; vote: GuideVote }> {
   if (guide.authorId === voterId) {
     throw new Error('You cannot rate or upvote your own repair guide.');
@@ -2143,6 +2153,33 @@ export async function submitGuideVote(
 
     await batch.commit();
 
+    const addedHelpful = !prevHelpful && helpful;
+    const changedStars = cleanStars > 0 && cleanStars !== prevStars;
+    if (guide.authorId && guide.authorId !== voterId && (addedHelpful || changedStars)) {
+      const cleanActorName = clampStr(voterName || 'A community member', 50) || 'A community member';
+      let title: string;
+      if (addedHelpful && changedStars) {
+        title = `${cleanActorName} rated ${cleanStars}★ & marked Helpful`;
+      } else if (addedHelpful) {
+        title = `${cleanActorName} marked your guide Helpful`;
+      } else {
+        title = `${cleanActorName} rated your guide ${cleanStars}★`;
+      }
+      void safeSendNotifications([
+        {
+          recipientId: guide.authorId,
+          actorId: voterId,
+          actorName: cleanActorName,
+          type: 'guide_vote',
+          title,
+          body: `"${guide.title}"`,
+          targetType: 'guide',
+          targetId: guide.id,
+          vehicleLabel: guide.vehicleLabel,
+        },
+      ]);
+    }
+
     const nowIso = new Date().toISOString();
     return {
       guide: {
@@ -2194,6 +2231,11 @@ export async function createGuideComment(
   author: UserPublicProfile,
   body: string,
   isQuestion: boolean,
+  replyTo?: {
+    commentId: string;
+    authorId: string;
+    authorName: string;
+  },
 ): Promise<GuideComment> {
   const cleanBody = clampStr(body, VALIDATION_LIMITS.commentMax);
   if (cleanBody.length < VALIDATION_LIMITS.commentMin) {
@@ -2202,6 +2244,19 @@ export async function createGuideComment(
 
   const id = makeSafeId('cmt');
   const path = `guide_comments/${id}`;
+  const cleanAuthorName = clampStr(author.username, 50) || 'Member';
+  const hasReplyTarget = Boolean(
+    replyTo &&
+      replyTo.commentId &&
+      VALIDATION_LIMITS.idPattern.test(replyTo.commentId) &&
+      replyTo.authorId &&
+      VALIDATION_LIMITS.idPattern.test(replyTo.authorId) &&
+      replyTo.authorName.trim(),
+  );
+  const cleanReplyAuthorName = hasReplyTarget
+    ? clampStr(replyTo!.authorName, 50)
+    : undefined;
+
   try {
     const guideSnap = await getDoc(doc(db, 'guides', guide.id));
     if (!guideSnap.exists()) {
@@ -2212,10 +2267,17 @@ export async function createGuideComment(
       id,
       guideId: guide.id,
       authorId: author.uid,
-      authorName: clampStr(author.username, 50),
+      authorName: cleanAuthorName,
       authorVerified: author.isVerifiedMechanic,
       body: cleanBody,
       isQuestion,
+      ...(hasReplyTarget
+        ? {
+            parentCommentId: replyTo!.commentId,
+            replyToAuthorId: replyTo!.authorId,
+            replyToAuthorName: cleanReplyAuthorName,
+          }
+        : {}),
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
@@ -2226,14 +2288,52 @@ export async function createGuideComment(
     });
     await batch.commit();
 
+    const notificationsToSend: PendingNotificationInput[] = [];
+    if (hasReplyTarget && replyTo!.authorId !== author.uid) {
+      notificationsToSend.push({
+        recipientId: replyTo!.authorId,
+        actorId: author.uid,
+        actorName: cleanAuthorName,
+        type: 'comment_reply',
+        title: `${cleanAuthorName} replied to your comment`,
+        body: `"${cleanBody}" on ${guide.title}`,
+        targetType: 'guide',
+        targetId: guide.id,
+        vehicleLabel: guide.vehicleLabel,
+      });
+    }
+    if (guide.authorId && guide.authorId !== author.uid && guide.authorId !== replyTo?.authorId) {
+      notificationsToSend.push({
+        recipientId: guide.authorId,
+        actorId: author.uid,
+        actorName: cleanAuthorName,
+        type: 'guide_comment',
+        title: `${isQuestion ? 'New question' : 'New comment'} on ${guide.title}`,
+        body: `${cleanAuthorName}: "${cleanBody}"`,
+        targetType: 'guide',
+        targetId: guide.id,
+        vehicleLabel: guide.vehicleLabel,
+      });
+    }
+    if (notificationsToSend.length > 0) {
+      void safeSendNotifications(notificationsToSend);
+    }
+
     return {
       id,
       guideId: guide.id,
       authorId: author.uid,
-      authorName: clampStr(author.username, 50),
+      authorName: cleanAuthorName,
       authorVerified: author.isVerifiedMechanic,
       body: cleanBody,
       isQuestion,
+      ...(hasReplyTarget
+        ? {
+            parentCommentId: replyTo!.commentId,
+            replyToAuthorId: replyTo!.authorId,
+            replyToAuthorName: cleanReplyAuthorName,
+          }
+        : {}),
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
     };
@@ -2946,6 +3046,7 @@ export async function submitWalletSaving(
   guide: RepairGuide,
   uid: string,
   amountSaved: number,
+  actorName?: string,
 ): Promise<WalletSaving> {
   const cleanAmount = Math.round(amountSaved);
   if (
@@ -2972,12 +3073,28 @@ export async function submitWalletSaving(
     }
 
     const nowIso = new Date().toISOString();
+    const vehicleLabel = clampStr(guide.vehicleLabel, 120) || 'Vehicle';
+    const guideTitle = clampStr(guide.title, VALIDATION_LIMITS.guideTitleMax) || 'Repair Guide';
+    const cleanActorName = clampStr(actorName || 'A community member', 50) || 'A community member';
+
     if (existingSnap.exists()) {
+      const existingData = existingSnap.data() as Record<string, unknown>;
+      const prevAmount = Number(existingData.amountSaved || 0);
       await updateDoc(doc(db, 'wallet_savings', savingId), {
         amountSaved: cleanAmount,
         updatedAt: serverTimestamp(),
       });
-      const existingData = existingSnap.data() as Record<string, unknown>;
+      if (prevAmount !== cleanAmount && guide.vehicleId) {
+        void notifyVehicleFollowersOfWalletSaving({
+          vehicleId: guide.vehicleId,
+          vehicleLabel: String(existingData.vehicleLabel || vehicleLabel),
+          guideId: guide.id,
+          guideTitle: String(existingData.guideTitle || guideTitle),
+          actorId: uid,
+          actorName: cleanActorName,
+          amountSaved: cleanAmount,
+        });
+      }
       return {
         id: savingId,
         guideId: guide.id,
@@ -2990,8 +3107,6 @@ export async function submitWalletSaving(
       };
     }
 
-    const vehicleLabel = clampStr(guide.vehicleLabel, 120) || 'Vehicle';
-    const guideTitle = clampStr(guide.title, VALIDATION_LIMITS.guideTitleMax) || 'Repair Guide';
     await setDoc(doc(db, 'wallet_savings', savingId), {
       id: savingId,
       guideId: guide.id,
@@ -3002,6 +3117,18 @@ export async function submitWalletSaving(
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
+
+    if (guide.vehicleId) {
+      void notifyVehicleFollowersOfWalletSaving({
+        vehicleId: guide.vehicleId,
+        vehicleLabel,
+        guideId: guide.id,
+        guideTitle,
+        actorId: uid,
+        actorName: cleanActorName,
+        amountSaved: cleanAmount,
+      });
+    }
 
     return {
       id: savingId,
@@ -3183,6 +3310,22 @@ export async function createHelpAnswer(
     });
     await batch.commit();
 
+    if (question.authorId && question.authorId !== author.uid) {
+      void safeSendNotifications([
+        {
+          recipientId: question.authorId,
+          actorId: author.uid,
+          actorName: cleanAuthorName,
+          type: 'help_answer',
+          title: `${cleanAuthorName} answered your Needs Help post`,
+          body: `"${cleanBody}" on ${question.title}`,
+          targetType: 'help_question',
+          targetId: question.id,
+          vehicleLabel: question.vehicleLabel,
+        },
+      ]);
+    }
+
     const nowIso = new Date().toISOString();
     return {
       id,
@@ -3208,6 +3351,7 @@ export async function acceptHelpAnswer(
   question: HelpQuestion,
   answer: HelpAnswer,
   actingUid: string,
+  actingName?: string,
 ): Promise<{ question: HelpQuestion; answer: HelpAnswer; awardedRep: boolean }> {
   if (answer.authorId === question.authorId || answer.authorId === actingUid) {
     throw new Error('You cannot accept your own reply to award reputation points.');
@@ -3248,6 +3392,23 @@ export async function acceptHelpAnswer(
     }
 
     await batch.commit();
+
+    if (answer.authorId && answer.authorId !== actingUid) {
+      void safeSendNotifications([
+        {
+          recipientId: answer.authorId,
+          actorId: actingUid,
+          actorName: clampStr(actingName || question.authorName || 'Member', 50) || 'Member',
+          type: 'answer_accepted',
+          title: 'Your answer was marked Accepted!',
+          body: `+25 reputation earned on "${question.title}"`,
+          targetType: 'help_question',
+          targetId: question.id,
+          vehicleLabel: question.vehicleLabel,
+        },
+      ]);
+    }
+
     const nowIso = new Date().toISOString();
     return {
       question: {
@@ -3293,6 +3454,358 @@ export async function deleteHelpAnswer(answer: HelpAnswer): Promise<void> {
       });
     }
     await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Follow This Vehicle & In-App Notifications
+// ---------------------------------------------------------------------------
+interface PendingNotificationInput {
+  recipientId: string;
+  actorId: string;
+  actorName: string;
+  type: NotificationType;
+  title: string;
+  body: string;
+  targetType: NotificationTargetType;
+  targetId: string;
+  vehicleLabel: string;
+}
+
+async function safeSendNotifications(items: PendingNotificationInput[]): Promise<void> {
+  try {
+    const deduped = new Map<string, PendingNotificationInput>();
+    for (const item of items) {
+      if (!item.recipientId || item.recipientId === item.actorId) continue;
+      if (!VALIDATION_LIMITS.idPattern.test(item.recipientId)) continue;
+      if (!VALIDATION_LIMITS.idPattern.test(item.targetId)) continue;
+      if (!deduped.has(item.recipientId)) {
+        deduped.set(item.recipientId, item);
+      }
+    }
+    if (deduped.size === 0) return;
+
+    const entries = Array.from(deduped.values());
+    const recipientSnaps = await Promise.all(
+      entries.map((entry) => getDoc(doc(db, 'users', entry.recipientId))),
+    );
+
+    const validEntries = entries.filter((_, idx) => recipientSnaps[idx]?.exists());
+    if (validEntries.length === 0) return;
+
+    for (let i = 0; i < validEntries.length; i += 6) {
+      const chunk = validEntries.slice(i, i + 6);
+      const batch = writeBatch(db);
+      for (const entry of chunk) {
+        const id = makeSafeId('ntf');
+        const title = clampStr(entry.title, VALIDATION_LIMITS.notificationTitleMax) || 'New update';
+        const body = clampStr(entry.body, VALIDATION_LIMITS.notificationBodyMax) || 'Tap to view update.';
+        batch.set(doc(db, 'notifications', id), {
+          id,
+          recipientId: entry.recipientId,
+          actorId: entry.actorId,
+          actorName: clampStr(entry.actorName || 'Member', 50) || 'Member',
+          type: entry.type,
+          title: title.length >= 3 ? title : 'New update',
+          body: body.length >= 3 ? body : 'Tap to view update.',
+          targetType: entry.targetType,
+          targetId: entry.targetId,
+          vehicleLabel: clampStr(entry.vehicleLabel || '', 120),
+          isRead: false,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      }
+      await batch.commit();
+    }
+  } catch (err) {
+    // Non-fatal so notification delivery issues never block core repair contributions
+    console.warn('Notification dispatch skipped:', err);
+  }
+}
+
+async function notifyVehicleFollowersOfNewGuide(input: {
+  vehicleId: string;
+  vehicleLabel: string;
+  guideId: string;
+  guideTitle: string;
+  authorId: string;
+  authorName: string;
+}): Promise<void> {
+  try {
+    const followsSnap = await getDocs(
+      query(
+        collection(db, 'vehicle_follows'),
+        where('vehicleId', '==', input.vehicleId),
+        limit(100),
+      ),
+    );
+    if (followsSnap.empty) return;
+
+    const items: PendingNotificationInput[] = [];
+    for (const d of followsSnap.docs) {
+      const followerId = String((d.data() as Record<string, unknown>).followerId || '');
+      if (!followerId || followerId === input.authorId) continue;
+      items.push({
+        recipientId: followerId,
+        actorId: input.authorId,
+        actorName: input.authorName,
+        type: 'new_guide',
+        title: `New fix posted for ${input.vehicleLabel}`,
+        body: `${input.authorName} published "${input.guideTitle}"`,
+        targetType: 'guide',
+        targetId: input.guideId,
+        vehicleLabel: input.vehicleLabel,
+      });
+    }
+    if (items.length > 0) {
+      await safeSendNotifications(items);
+    }
+  } catch (err) {
+    console.warn('Follower notification lookup skipped:', err);
+  }
+}
+
+async function notifyVehicleFollowersOfWalletSaving(input: {
+  vehicleId: string;
+  vehicleLabel: string;
+  guideId: string;
+  guideTitle: string;
+  actorId: string;
+  actorName: string;
+  amountSaved: number;
+}): Promise<void> {
+  try {
+    const followsSnap = await getDocs(
+      query(
+        collection(db, 'vehicle_follows'),
+        where('vehicleId', '==', input.vehicleId),
+        limit(100),
+      ),
+    );
+    if (followsSnap.empty) return;
+
+    const formattedAmount = `$${input.amountSaved.toLocaleString()}`;
+    const items: PendingNotificationInput[] = [];
+    for (const d of followsSnap.docs) {
+      const followerId = String((d.data() as Record<string, unknown>).followerId || '');
+      if (!followerId || followerId === input.actorId) continue;
+      items.push({
+        recipientId: followerId,
+        actorId: input.actorId,
+        actorName: input.actorName,
+        type: 'wallet_saved',
+        title: `${input.actorName} saved ${formattedAmount} on ${input.vehicleLabel}`,
+        body: `Used "${input.guideTitle}"`,
+        targetType: 'guide',
+        targetId: input.guideId,
+        vehicleLabel: input.vehicleLabel,
+      });
+    }
+    if (items.length > 0) {
+      await safeSendNotifications(items);
+    }
+  } catch (err) {
+    console.warn('Wallet savings follower notification lookup skipped:', err);
+  }
+}
+
+export async function fetchGuideById(guideId: string): Promise<RepairGuide | null> {
+  const path = `guides/${guideId}`;
+  try {
+    const snap = await getDoc(doc(db, 'guides', guideId));
+    if (snap.exists()) {
+      return mapGuide(snap.id, snap.data() as Record<string, unknown>);
+    }
+    return STARTER_GUIDES.find((g) => g.id === guideId) || null;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.GET, path);
+  }
+}
+
+const GARAGE_UNFOLLOW_OPT_OUT_PREFIX = 'wrenchit_unfollowed_garage_vehicles_';
+
+function getGarageOptOutSet(uid: string): Set<string> {
+  if (typeof window === 'undefined') return new Set();
+  try {
+    const raw = window.localStorage.getItem(`${GARAGE_UNFOLLOW_OPT_OUT_PREFIX}${uid}`);
+    if (!raw) return new Set();
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? new Set(parsed.map(String)) : new Set();
+  } catch {
+    return new Set();
+  }
+}
+
+function setGarageOptOutVehicle(uid: string, vehicleId: string, muted: boolean): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const next = getGarageOptOutSet(uid);
+    if (muted) {
+      next.add(vehicleId);
+    } else {
+      next.delete(vehicleId);
+    }
+    window.localStorage.setItem(
+      `${GARAGE_UNFOLLOW_OPT_OUT_PREFIX}${uid}`,
+      JSON.stringify(Array.from(next)),
+    );
+  } catch {
+    // Ignore storage quota issues
+  }
+}
+
+export async function fetchMyVehicleFollows(uid: string): Promise<VehicleFollow[]> {
+  const path = 'vehicle_follows';
+  try {
+    const snap = await getDocs(
+      query(collection(db, 'vehicle_follows'), where('followerId', '==', uid), limit(50)),
+    );
+    return snap.docs
+      .map((d) => mapVehicleFollow(d.id, d.data() as Record<string, unknown>))
+      .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
+  }
+}
+
+export async function followVehicle(
+  vehicle: Vehicle,
+  followerId: string,
+): Promise<VehicleFollow> {
+  await ensureVehicleInFirestore(vehicle, followerId);
+  const followId = `${vehicle.id}_${followerId}`;
+  const path = `vehicle_follows/${followId}`;
+  const vehicleLabel = clampStr(formatVehicleTitle(vehicle), 120) || 'Vehicle';
+
+  setGarageOptOutVehicle(followerId, vehicle.id, false);
+
+  try {
+    await setDoc(doc(db, 'vehicle_follows', followId), {
+      id: followId,
+      vehicleId: vehicle.id,
+      followerId,
+      vehicleLabel,
+      createdAt: serverTimestamp(),
+    });
+    return {
+      id: followId,
+      vehicleId: vehicle.id,
+      followerId,
+      vehicleLabel,
+      createdAt: new Date().toISOString(),
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function unfollowVehicle(
+  vehicleId: string,
+  followerId: string,
+  markGarageOptOut = true,
+): Promise<void> {
+  const followId = `${vehicleId}_${followerId}`;
+  const path = `vehicle_follows/${followId}`;
+  if (markGarageOptOut) {
+    setGarageOptOutVehicle(followerId, vehicleId, true);
+  }
+  try {
+    await deleteDoc(doc(db, 'vehicle_follows', followId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export async function syncGarageVehicleFollows(
+  garageCars: GarageCar[],
+  catalogVehicles: Vehicle[],
+  uid: string,
+  existingFollows?: VehicleFollow[],
+): Promise<VehicleFollow[]> {
+  const current = existingFollows ? [...existingFollows] : await fetchMyVehicleFollows(uid);
+  const followedIds = new Set(current.map((f) => f.vehicleId));
+  const optedOutIds = getGarageOptOutSet(uid);
+
+  const catalogById = new Map(catalogVehicles.map((v) => [v.id, v]));
+  const added: VehicleFollow[] = [];
+
+  for (const car of garageCars) {
+    const matched =
+      (car.vehicleId && car.vehicleId !== 'custom' ? catalogById.get(car.vehicleId) : undefined) ||
+      null;
+    if (!matched) continue;
+    if (followedIds.has(matched.id) || optedOutIds.has(matched.id)) continue;
+    try {
+      const created = await followVehicle(matched, uid);
+      followedIds.add(matched.id);
+      added.push(created);
+    } catch {
+      // Skip non-fatal follow sync failures (e.g. unverified account)
+    }
+  }
+
+  return [...added, ...current];
+}
+
+export function subscribeToNotifications(
+  uid: string,
+  onData: (items: AppNotification[]) => void,
+  onError?: (error: Error) => void,
+): Unsubscribe {
+  const q = query(collection(db, 'notifications'), where('recipientId', '==', uid), limit(40));
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const items = snapshot.docs
+        .map((d) => mapAppNotification(d.id, d.data() as Record<string, unknown>))
+        .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+      onData(items);
+    },
+    (err) => {
+      console.error('Notifications listener error:', err);
+      if (onError) {
+        onError(err);
+      }
+    },
+  );
+}
+
+export async function markNotificationRead(notificationId: string): Promise<void> {
+  const path = `notifications/${notificationId}`;
+  try {
+    await updateDoc(doc(db, 'notifications', notificationId), {
+      isRead: true,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function markAllNotificationsRead(notifications: AppNotification[]): Promise<void> {
+  const unread = notifications.filter((n) => !n.isRead);
+  if (unread.length === 0) return;
+  try {
+    const batch = writeBatch(db);
+    unread.forEach((n) => {
+      batch.update(doc(db, 'notifications', n.id), {
+        isRead: true,
+        updatedAt: serverTimestamp(),
+      });
+    });
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, 'notifications_mark_all_read');
+  }
+}
+
+export async function deleteNotification(notificationId: string): Promise<void> {
+  const path = `notifications/${notificationId}`;
+  try {
+    await deleteDoc(doc(db, 'notifications', notificationId));
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path);
   }
