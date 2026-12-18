@@ -19,6 +19,12 @@ import {
 import { useAuth } from '../context/AuthContext';
 import { BOOTSTRAP_ADMIN_EMAIL } from '../lib/firebase';
 import {
+  createVehicle,
+  deleteGuideComment,
+  deleteRepairGuide,
+  seedStarterCatalogIfNeeded,
+} from '../services/firestoreService';
+import {
   adminDeleteProblem,
   adminDeleteUserRecords,
   adminDeleteVehicle,
@@ -32,12 +38,8 @@ import {
   adminUpdateProblem,
   adminUpdateUser,
   adminUpdateVehicle,
-  createVehicle,
-  deleteGuideComment,
-  deleteRepairGuide,
-  seedStarterCatalogIfNeeded,
   updateReportStatus,
-} from '../services/firestoreService';
+} from '../services/staffFirestoreService';
 import {
   isLegacyLocalUploadUrl,
   isMediaRef,

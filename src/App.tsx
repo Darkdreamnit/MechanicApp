@@ -1,23 +1,49 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import { AlertCircle } from 'lucide-react';
-import { AdminDashboardView } from './components/AdminDashboardView';
-import { AuthModal } from './components/AuthModal';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { MAIN_VEHICLE_ID } from './data/seedCatalog';
-import { GuideDetailView } from './components/GuideDetailView';
-import { GuideListView } from './components/GuideListView';
 import { type ActiveTab, Header } from './components/Header';
 import { MobileNav } from './components/MobileNav';
-import { ModeratorDashboardView } from './components/ModeratorDashboardView';
-import { MyGarageView, type GarageAddSubmitInput } from './components/MyGarageView';
-import { NeedsHelpView } from './components/NeedsHelpView';
-import { ObdCodeLookupView } from './components/ObdCodeLookupView';
+import type { GarageAddSubmitInput } from './components/MyGarageView';
 import { OfflineIndicator } from './components/OfflineIndicator';
-import { OnboardingTourModal } from './components/OnboardingTourModal';
-import { PostGuideModal } from './components/PostGuideModal';
-import { ProfileView } from './components/ProfileView';
 import { PWAInstallButton } from './components/PWAInstallButton';
 import { VehicleLookupView } from './components/VehicleLookupView';
+
+const AdminDashboardView = lazy(() =>
+  import('./components/AdminDashboardView').then((m) => ({ default: m.AdminDashboardView })),
+);
+const AuthModal = lazy(() =>
+  import('./components/AuthModal').then((m) => ({ default: m.AuthModal })),
+);
+const GuideDetailView = lazy(() =>
+  import('./components/GuideDetailView').then((m) => ({ default: m.GuideDetailView })),
+);
+const GuideListView = lazy(() =>
+  import('./components/GuideListView').then((m) => ({ default: m.GuideListView })),
+);
+const ModeratorDashboardView = lazy(() =>
+  import('./components/ModeratorDashboardView').then((m) => ({
+    default: m.ModeratorDashboardView,
+  })),
+);
+const MyGarageView = lazy(() =>
+  import('./components/MyGarageView').then((m) => ({ default: m.MyGarageView })),
+);
+const NeedsHelpView = lazy(() =>
+  import('./components/NeedsHelpView').then((m) => ({ default: m.NeedsHelpView })),
+);
+const ObdCodeLookupView = lazy(() =>
+  import('./components/ObdCodeLookupView').then((m) => ({ default: m.ObdCodeLookupView })),
+);
+const OnboardingTourModal = lazy(() =>
+  import('./components/OnboardingTourModal').then((m) => ({ default: m.OnboardingTourModal })),
+);
+const PostGuideModal = lazy(() =>
+  import('./components/PostGuideModal').then((m) => ({ default: m.PostGuideModal })),
+);
+const ProfileView = lazy(() =>
+  import('./components/ProfileView').then((m) => ({ default: m.ProfileView })),
+);
 import { AuthProvider, useAuth } from './context/AuthContext';
 import {
   addCarToMyGarage,
@@ -1004,8 +1030,17 @@ function WrenchItGuideShell() {
             isSignedIn={Boolean(firebaseUser)}
             allowCommunityVehicles={siteSettings?.allowCommunityVehicles ?? true}
           />
-        ) : activeTab === 'obd-codes' ? (
-          <ObdCodeLookupView
+        ) : (
+          <Suspense
+            fallback={
+              <div className="space-y-4 py-4">
+                <div className="h-24 rounded-2xl bg-[#131720] border border-white/10 animate-pulse" />
+                <div className="h-72 rounded-2xl bg-[#131720] border border-white/10 animate-pulse" />
+              </div>
+            }
+          >
+            {activeTab === 'obd-codes' ? (
+              <ObdCodeLookupView
             vehicles={vehicles}
             problems={problems}
             selectedVehicle={selectedVehicleObj}
@@ -1234,6 +1269,8 @@ function WrenchItGuideShell() {
             }}
             onOpenModeratorTools={() => handleNavigate('moderate')}
           />
+            )}
+          </Suspense>
         )}
       </main>
 
@@ -1290,49 +1327,57 @@ function WrenchItGuideShell() {
         isModerator={isModerator}
       />
 
-      <AuthModal open={authModalOpen} onClose={() => setAuthModalOpen(false)} />
+      {authModalOpen && (
+        <Suspense fallback={null}>
+          <AuthModal open={authModalOpen} onClose={() => setAuthModalOpen(false)} />
+        </Suspense>
+      )}
 
-      <OnboardingTourModal
-        open={Boolean(
-          !authModalOpen &&
-            (manualTourOpen || (authReady && (firebaseUser ? justSignedUp : guestTourOpen))),
+      {!authModalOpen &&
+        (manualTourOpen || (authReady && (firebaseUser ? justSignedUp : guestTourOpen))) && (
+          <Suspense fallback={null}>
+            <OnboardingTourModal
+              open
+              isSignedIn={Boolean(firebaseUser)}
+              username={profile?.username || firebaseUser?.displayName || 'Mechanic'}
+              isEmailVerified={Boolean(firebaseUser?.emailVerified)}
+              onClose={() => {
+                try {
+                  window.localStorage.setItem('torquebay_guest_tour_seen_v1', '1');
+                } catch {
+                  // Ignore storage failures
+                }
+                setGuestTourOpen(false);
+                dismissWelcomeTour();
+                setManualTourOpen(false);
+              }}
+              onNavigateTab={handleNavigate}
+              onOpenPostFix={() => handleOpenPostFix()}
+              onOpenAuth={() => setAuthModalOpen(true)}
+            />
+          </Suspense>
         )}
-        isSignedIn={Boolean(firebaseUser)}
-        username={profile?.username || firebaseUser?.displayName || 'Mechanic'}
-        isEmailVerified={Boolean(firebaseUser?.emailVerified)}
-        onClose={() => {
-          try {
-            window.localStorage.setItem('torquebay_guest_tour_seen_v1', '1');
-          } catch {
-            // Ignore storage failures
-          }
-          setGuestTourOpen(false);
-          dismissWelcomeTour();
-          setManualTourOpen(false);
-        }}
-        onNavigateTab={handleNavigate}
-        onOpenPostFix={() => handleOpenPostFix()}
-        onOpenAuth={() => setAuthModalOpen(true)}
-      />
 
       {postModalOpen && (
-        <PostGuideModal
-          key={editingGuide?.id || `${postModalVehicle?.id || 'v'}_${postModalProblem?.id || 'p'}`}
-          open={postModalOpen}
-          onClose={() => {
-            setPostModalOpen(false);
-            setEditingGuide(null);
-          }}
-          vehicles={vehicles}
-          problems={problems}
-          initialVehicle={postModalVehicle}
-          initialProblem={postModalProblem}
-          editingGuide={editingGuide}
-          isAdmin={isAdmin}
-          onCreateProblem={handleAddProblem}
-          onSubmitNew={handleCreateGuide}
-          onSubmitEdit={handleEditGuideSubmit}
-        />
+        <Suspense fallback={null}>
+          <PostGuideModal
+            key={editingGuide?.id || `${postModalVehicle?.id || 'v'}_${postModalProblem?.id || 'p'}`}
+            open={postModalOpen}
+            onClose={() => {
+              setPostModalOpen(false);
+              setEditingGuide(null);
+            }}
+            vehicles={vehicles}
+            problems={problems}
+            initialVehicle={postModalVehicle}
+            initialProblem={postModalProblem}
+            editingGuide={editingGuide}
+            isAdmin={isAdmin}
+            onCreateProblem={handleAddProblem}
+            onSubmitNew={handleCreateGuide}
+            onSubmitEdit={handleEditGuideSubmit}
+          />
+        </Suspense>
       )}
     </div>
   );

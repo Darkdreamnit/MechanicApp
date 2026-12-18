@@ -17,17 +17,19 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import {
+  deleteGuideComment,
+  deleteRepairGuide,
+} from '../services/firestoreService';
+import {
   adminDeleteProblem,
   adminToggleVerifyGuide,
   adminUpdateProblem,
   adminUpdateVehicle,
-  deleteGuideComment,
-  deleteRepairGuide,
   moderatorFetchToolsData,
   moderatorUpdateGuideMeta,
   moderatorUpdateMemberFlags,
   updateReportStatus,
-} from '../services/firestoreService';
+} from '../services/staffFirestoreService';
 import {
   type ContentReport,
   ESTIMATED_TIMES,

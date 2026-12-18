@@ -7,7 +7,7 @@ import type {
   WalletSaving,
 } from '../types/repair';
 
-export const HERO_IMAGE_PATH = '/src/assets/images/hero_garage_bay_1797358223020.jpg';
+export const HERO_IMAGE_PATH = '/src/assets/images/hero_garage_bay_1797358223020.webp';
 export const LEGACY_SEED_AUTHOR_ID = 'seed_master_arthur';
 export const ADMIN_DIYER_BIO =
   'DIYer with over 10 years experience working on multiple different types of cars, especially Audis.';

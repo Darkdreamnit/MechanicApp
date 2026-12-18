@@ -1,5 +1,4 @@
 import React, { useEffect, useState } from 'react';
-import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import {
   AlertCircle,
   ArrowLeft,
@@ -186,7 +185,6 @@ export function OnboardingTourModal({
   onOpenPostFix,
   onOpenAuth,
 }: OnboardingTourModalProps) {
-  const prefersReducedMotion = useReducedMotion();
   const [stepIndex, setStepIndex] = useState(0);
 
   // Interactive mini-playground states
@@ -293,11 +291,9 @@ export function OnboardingTourModal({
           {/* Animated Progress Bar */}
           <div className="space-y-1.5">
             <div className="h-2 w-full rounded-full bg-[#0B0D10] border border-white/10 overflow-hidden">
-              <motion.div
-                className="h-full rounded-full bg-gradient-to-r from-[#F97316] to-amber-400"
-                initial={false}
-                animate={{ width: `${progressPct}%` }}
-                transition={prefersReducedMotion ? { duration: 0 } : { duration: 0.25 }}
+              <div
+                className="h-full rounded-full bg-gradient-to-r from-[#F97316] to-amber-400 transition-[width] duration-300 ease-out"
+                style={{ width: `${progressPct}%` }}
               />
             </div>
             <div className="flex items-center justify-between text-[11px] text-slate-400 tabular-nums">
@@ -363,15 +359,10 @@ export function OnboardingTourModal({
         </div>
 
         {/* Active Step Card + Interactive Mini-Challenge */}
-        <AnimatePresence mode="wait">
-          <motion.div
-            key={currentStep.id}
-            initial={prefersReducedMotion ? false : { opacity: 0, y: 8 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={prefersReducedMotion ? undefined : { opacity: 0, y: -6 }}
-            transition={prefersReducedMotion ? { duration: 0 } : { duration: 0.18 }}
-            className="bg-[#0B0D10] border border-white/10 rounded-xl p-4 sm:p-5 space-y-4"
-          >
+        <div
+          key={currentStep.id}
+          className="bg-[#0B0D10] border border-white/10 rounded-xl p-4 sm:p-5 space-y-4 animate-tour-step"
+        >
             <div className="flex items-start gap-3.5">
               <div className="w-11 h-11 rounded-xl bg-[#F97316]/15 border border-[#F97316]/30 flex items-center justify-center shrink-0">
                 <StepIcon className="w-5 h-5 text-[#F97316]" />
@@ -587,8 +578,7 @@ export function OnboardingTourModal({
                 Community Verified
               </span>
             </div>
-          </motion.div>
-        </AnimatePresence>
+          </div>
 
         {/* Footer Controls */}
         <div className="flex flex-wrap items-center justify-between gap-3 pt-1">

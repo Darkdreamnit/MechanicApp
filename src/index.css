@@ -32,6 +32,21 @@
   padding-bottom: env(safe-area-inset-bottom, 0px);
 }
 
+@keyframes tourStepIn {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-tour-step {
+  animation: tourStepIn 180ms ease-out both;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: 0.01ms !important;
