@@ -68,7 +68,7 @@ export function PWAInstallButton({ variant = 'header' }: PWAInstallButtonProps) 
               <div className="space-y-1">
                 <div className="text-xs font-mono text-[#F97316]">iPhone &amp; iPad</div>
                 <h3 id="ios-install-title" className="text-lg font-bold text-white">
-                  Install WrenchItGuide
+                  Install Wrench<span className="text-red-500">It</span>Guide
                 </h3>
               </div>
               <button

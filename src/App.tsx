@@ -21,6 +21,9 @@ const GuideDetailView = lazy(() =>
 const GuideListView = lazy(() =>
   import('./components/GuideListView').then((m) => ({ default: m.GuideListView })),
 );
+const LegalSafetyModal = lazy(() =>
+  import('./components/LegalSafetyModal').then((m) => ({ default: m.LegalSafetyModal })),
+);
 const ModeratorDashboardView = lazy(() =>
   import('./components/ModeratorDashboardView').then((m) => ({
     default: m.ModeratorDashboardView,
@@ -150,6 +153,7 @@ function WrenchItGuideShell() {
   const [viewingProfileUid, setViewingProfileUid] = useState<string | null>(null);
 
   const [authModalOpen, setAuthModalOpen] = useState(false);
+  const [legalModalOpen, setLegalModalOpen] = useState(false);
   const [manualTourOpen, setManualTourOpen] = useState(false);
   const [guestTourOpen, setGuestTourOpen] = useState(false);
   const [postModalOpen, setPostModalOpen] = useState(false);
@@ -1090,6 +1094,8 @@ function WrenchItGuideShell() {
                 setActiveTab('profile');
               }}
               onRequireAuth={() => setAuthModalOpen(true)}
+              problemSeverity={problems.find((p) => p.id === activeGuide.problemId)?.severity}
+              onOpenSafetyModal={() => setLegalModalOpen(true)}
             />
           ) : (
             <GuideListView
@@ -1276,8 +1282,13 @@ function WrenchItGuideShell() {
 
       <footer className="border-t border-white/10 mt-auto py-6 px-4 md:px-6 text-xs text-slate-500 print:hidden">
         <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-3">
-          <span>WrenchItGuide · Community Vehicle Diagnostics &amp; Photo Repair Guides</span>
-          <div className="flex items-center gap-4">
+          <span>
+            <span className="font-semibold text-slate-300">
+              Wrench<span className="text-red-500">It</span>Guide
+            </span>{' '}
+            · Community Vehicle Diagnostics &amp; Photo Repair Guides
+          </span>
+          <div className="flex flex-wrap items-center justify-center sm:justify-end gap-x-4 gap-y-2">
             <button
               type="button"
               onClick={() => handleNavigate('lookup')}
@@ -1308,6 +1319,13 @@ function WrenchItGuideShell() {
             </button>
             <button
               type="button"
+              onClick={() => setLegalModalOpen(true)}
+              className="hover:text-slate-300 transition-colors cursor-pointer"
+            >
+              Safety &amp; Terms / Privacy
+            </button>
+            <button
+              type="button"
               onClick={() => setManualTourOpen(true)}
               className="text-[#F97316] hover:text-amber-300 font-medium transition-colors cursor-pointer"
             >
@@ -1330,6 +1348,12 @@ function WrenchItGuideShell() {
       {authModalOpen && (
         <Suspense fallback={null}>
           <AuthModal open={authModalOpen} onClose={() => setAuthModalOpen(false)} />
+        </Suspense>
+      )}
+
+      {legalModalOpen && (
+        <Suspense fallback={null}>
+          <LegalSafetyModal open={legalModalOpen} onClose={() => setLegalModalOpen(false)} />
         </Suspense>
       )}
 

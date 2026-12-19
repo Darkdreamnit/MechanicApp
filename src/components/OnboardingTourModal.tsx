@@ -272,9 +272,13 @@ export function OnboardingTourModal({
                 id="onboarding-tour-title"
                 className="text-xl sm:text-2xl font-bold text-white leading-tight"
               >
-                {isSignedIn
-                  ? `Welcome to the Bay, ${username}!`
-                  : 'Welcome to WrenchItGuide — Let’s Pop the Hood!'}
+                {isSignedIn ? (
+                  `Welcome to the Bay, ${username}!`
+                ) : (
+                  <>
+                    Welcome to Wrench<span className="text-red-500">It</span>Guide — Let’s Pop the Hood!
+                  </>
+                )}
               </h2>
             </div>
 

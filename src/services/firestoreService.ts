@@ -21,6 +21,7 @@ import {
   ADMIN_AUTHOR_PROFILE,
   ADMIN_DIYER_BIO,
   ADMIN_DIYER_CERT,
+  EVERYDAY_STARTER_SENTINEL_VEHICLE_ID,
   LEGACY_SEED_AUTHOR_ID,
   MAIN_VEHICLE_ID,
   REMOVED_STARTER_GUIDE_IDS,
@@ -893,14 +894,22 @@ async function migrateStarterAuthorToAdmin(adminUid: string): Promise<boolean> {
 export async function seedStarterCatalogIfNeeded(adminUid: string, force = false): Promise<boolean> {
   let currentPath = 'meta/seed';
   try {
-    const [metaSnap, mainVehSnap, p556Snap, hqSnap] = await Promise.all([
+    const [metaSnap, mainVehSnap, everydayVehSnap, p556Snap, hqSnap] = await Promise.all([
       getDoc(doc(db, 'meta', 'seed')),
       getDoc(doc(db, 'vehicles', MAIN_VEHICLE_ID)),
+      getDoc(doc(db, 'vehicles', EVERYDAY_STARTER_SENTINEL_VEHICLE_ID)),
       getDoc(doc(db, 'problems', 'prob_audi_a4_p0556')),
       getDoc(doc(db, 'help_questions', STARTER_HELP_QUESTIONS[0].id)),
     ]);
 
-    if (metaSnap.exists() && mainVehSnap.exists() && p556Snap.exists() && hqSnap.exists() && !force) {
+    if (
+      metaSnap.exists() &&
+      mainVehSnap.exists() &&
+      everydayVehSnap.exists() &&
+      p556Snap.exists() &&
+      hqSnap.exists() &&
+      !force
+    ) {
       let alreadyReset = false;
       let authorMigrated = false;
       try {
@@ -1319,7 +1328,11 @@ export async function fetchCatalogData(): Promise<{
     return [main, ...list.filter((v) => v.id !== MAIN_VEHICLE_ID)];
   };
 
-  if (!metaSeeded) {
+  const hasEverydaySeeded = dbVehicles.some(
+    (v) => v.id === EVERYDAY_STARTER_SENTINEL_VEHICLE_ID,
+  );
+
+  if (!metaSeeded || !hasEverydaySeeded) {
     const vMap = new Map<string, Vehicle>();
     for (const sv of STARTER_VEHICLES) vMap.set(sv.id, sv);
     for (const dv of dbVehicles) vMap.set(dv.id, dv);
@@ -1336,7 +1349,7 @@ export async function fetchCatalogData(): Promise<{
       vehicles: prioritizeMainVehicle(Array.from(vMap.values())),
       problems: Array.from(pMap.values()),
       guides: Array.from(gMap.values()),
-      isUsingStarterPreview: true,
+      isUsingStarterPreview: !metaSeeded,
     };
   }
 

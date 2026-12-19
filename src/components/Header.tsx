@@ -69,7 +69,7 @@ export function Header({
           onClick={() => onNavigate('lookup')}
           className="text-lg md:text-xl font-bold tracking-tight text-white whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded-md px-1"
         >
-          WrenchItGuide
+          Wrench<span className="text-red-500">It</span>Guide
         </button>
 
         {/* Zone 2: 4-5 concise single-line nav links */}

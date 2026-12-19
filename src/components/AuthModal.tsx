@@ -138,11 +138,15 @@ export function AuthModal({ open, onClose }: AuthModalProps) {
         <div className="flex items-start justify-between gap-4">
           <div>
             <h2 className="text-xl font-semibold text-white">
-              {mode === 'signin'
-                ? 'Sign in to WrenchItGuide'
-                : mode === 'signup'
-                  ? 'Create your shop account'
-                  : 'Reset password'}
+              {mode === 'signin' ? (
+                <>
+                  Sign in to Wrench<span className="text-red-500">It</span>Guide
+                </>
+              ) : mode === 'signup' ? (
+                'Create your shop account'
+              ) : (
+                'Reset password'
+              )}
             </h2>
             <p className="text-sm text-slate-400 mt-1">
               Save cars to My Garage, post repair guides, and rate fixes.

@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import {
+  AlertTriangle,
   ArrowDown,
   ArrowLeft,
   ArrowUp,
@@ -58,6 +59,7 @@ import {
   type GuideVote,
   PROBLEM_CATEGORIES,
   type ProblemCategory,
+  type ProblemSeverity,
   REPORT_REASONS,
   type RepairGuide,
   type ReportReason,
@@ -96,6 +98,8 @@ interface GuideDetailViewProps {
   onDeleteGuide: (guide: RepairGuide) => Promise<void>;
   onOpenAuthorProfile: (uid: string) => void;
   onRequireAuth: () => void;
+  problemSeverity?: ProblemSeverity;
+  onOpenSafetyModal?: () => void;
 }
 
 export function GuideDetailView({
@@ -113,6 +117,8 @@ export function GuideDetailView({
   onDeleteGuide,
   onOpenAuthorProfile,
   onRequireAuth,
+  problemSeverity,
+  onOpenSafetyModal,
 }: GuideDetailViewProps) {
   const [checkedSteps, setCheckedSteps] = useState<Record<number, boolean>>({});
   const [userVote, setUserVote] = useState<GuideVote | null>(null);
@@ -925,6 +931,36 @@ export function GuideDetailView({
           </div>
         </div>
       </article>
+
+      {problemSeverity === 'Safety Critical' && (
+        <aside
+          role="note"
+          aria-label="Safety-critical repair warning"
+          className="rounded-2xl border border-red-500/35 bg-red-500/10 p-4 sm:p-5 flex flex-col sm:flex-row sm:items-start gap-3 print:bg-white print:border-slate-400"
+        >
+          <AlertTriangle className="w-5 h-5 text-red-400 shrink-0 mt-0.5" />
+          <div className="space-y-1.5 text-xs leading-relaxed text-red-100/90 print:text-slate-900">
+            <div className="text-sm font-semibold text-white print:text-slate-900">
+              Safety-Critical Repair — Take Extra Precautions
+            </div>
+            <p>
+              This job involves critical vehicle safety systems. Work at your own risk: always
+              support the vehicle on rated jack stands with wheel chocks, disconnect the negative
+              battery terminal before electrical work, verify every fastener torque spec, and test
+              brakes or steering slowly in a clear area before driving in traffic.
+            </p>
+            {onOpenSafetyModal && (
+              <button
+                type="button"
+                onClick={onOpenSafetyModal}
+                className="inline-flex items-center gap-1 font-semibold text-red-300 hover:text-white underline underline-offset-2 print:hidden cursor-pointer"
+              >
+                Read full DIY Safety &amp; Terms
+              </button>
+            )}
+          </div>
+        </aside>
+      )}
 
       {/* Tools & Parts Grid */}
       {(guide.tools.length > 0 || guide.parts.length > 0 || isAdmin) && (
