@@ -1069,7 +1069,12 @@ function WrenchItGuideShell() {
   }
 
   async function handleDeleteGuide(guide: RepairGuide) {
-    await deleteRepairGuide(guide);
+    const staffActor = isModerator || isAdmin;
+    const delRes = await deleteRepairGuide(guide, {
+      deletedByUid: firebaseUser?.uid,
+      deletedByName: profile?.username || firebaseUser?.displayName || (isAdmin ? 'Admin' : 'Moderator'),
+      queueOnFailure: staffActor,
+    });
     removeGuideOffline(guide.id);
     setGuides((prev) => prev.filter((g) => g.id !== guide.id));
     setProblems((prev) =>
@@ -1087,7 +1092,11 @@ function WrenchItGuideShell() {
       pushPath('/guides');
     }
     await reloadProfile();
-    notify('Repair guide removed.');
+    notify(
+      delRes.queuedForCleanup > 0
+        ? `Repair guide removed. ${delRes.queuedForCleanup} file${delRes.queuedForCleanup === 1 ? '' : 's'} queued for admin storage cleanup.`
+        : 'Repair guide removed.',
+    );
   }
 
   const selectedVehicleObj =

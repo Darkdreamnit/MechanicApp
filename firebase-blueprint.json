@@ -1222,6 +1222,82 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "MediaCleanupItem": {
+      "title": "MediaCleanupItem",
+      "description": "Orphaned Cloud Storage or legacy media file left behind when a moderator deletes a repair guide or removes media owned by another user.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_-]+$"
+        },
+        "mediaUrl": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 500
+        },
+        "mediaType": {
+          "type": "string",
+          "enum": ["photo", "legacy_video", "firestore_media"]
+        },
+        "guideId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_-]+$"
+        },
+        "guideTitle": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 140
+        },
+        "vehicleLabel": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "guideAuthorId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_-]+$"
+        },
+        "deletedBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_-]+$"
+        },
+        "deletedByName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 50
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "mediaUrl",
+        "mediaType",
+        "guideId",
+        "guideTitle",
+        "vehicleLabel",
+        "guideAuthorId",
+        "deletedBy",
+        "deletedByName",
+        "reason",
+        "createdAt"
+      ]
     }
   },
   "firestore": {
@@ -1304,6 +1380,10 @@
     "/service_logs/{serviceLogId}": {
       "schema": { "$ref": "#/entities/ServiceLog" },
       "description": "Private owner-scoped service history and interval reminder logs attached to My Garage vehicles."
+    },
+    "/media_cleanup_queue/{itemId}": {
+      "schema": { "$ref": "#/entities/MediaCleanupItem" },
+      "description": "Admin-only queue of orphaned Cloud Storage or media files left behind when staff delete guides or media owned by other users."
     }
   }
 }

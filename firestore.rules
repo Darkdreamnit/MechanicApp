@@ -617,6 +617,30 @@ service cloud.firestore {
         data.updatedAt is timestamp;
     }
 
+    function isValidMediaCleanupItem(data) {
+      return data.keys().hasAll([
+          'id', 'mediaUrl', 'mediaType', 'guideId', 'guideTitle',
+          'vehicleLabel', 'guideAuthorId', 'deletedBy', 'deletedByName',
+          'reason', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'mediaUrl', 'mediaType', 'guideId', 'guideTitle',
+          'vehicleLabel', 'guideAuthorId', 'deletedBy', 'deletedByName',
+          'reason', 'createdAt'
+        ]) &&
+        isValidId(data.id) &&
+        isSafeMediaUrl(data.mediaUrl) && data.mediaUrl.size() >= 5 &&
+        data.mediaType in ['photo', 'legacy_video', 'firestore_media'] &&
+        isValidId(data.guideId) &&
+        data.guideTitle is string && data.guideTitle.size() >= 1 && data.guideTitle.size() <= 140 &&
+        data.vehicleLabel is string && data.vehicleLabel.size() <= 120 &&
+        isValidId(data.guideAuthorId) &&
+        isValidId(data.deletedBy) &&
+        data.deletedByName is string && data.deletedByName.size() >= 1 && data.deletedByName.size() <= 50 &&
+        data.reason is string && data.reason.size() >= 1 && data.reason.size() <= 120 &&
+        data.createdAt is timestamp;
+    }
+
     // -------------------------------------------------------------------------
     // Collection Rules
     // -------------------------------------------------------------------------
@@ -1394,6 +1418,25 @@ service cloud.firestore {
 
       allow delete: if isSignedIn() && isValidId(serviceLogId) &&
         (existing().ownerId == request.auth.uid || isAdmin());
+    }
+
+    // 20. Admin Media Cleanup Queue (staff create on failed Storage delete; admin-only read/delete)
+    match /media_cleanup_queue/{itemId} {
+      allow get: if isAdmin() && isValidId(itemId);
+      allow list: if isAdmin();
+
+      allow create: if isStaff() &&
+        isVerifiedUser() &&
+        isNotSuspended() &&
+        isValidId(itemId) &&
+        isValidMediaCleanupItem(incoming()) &&
+        incoming().id == itemId &&
+        incoming().deletedBy == request.auth.uid &&
+        incoming().createdAt == request.time;
+
+      allow update: if false;
+
+      allow delete: if isAdmin() && isValidId(itemId);
     }
   }
 }

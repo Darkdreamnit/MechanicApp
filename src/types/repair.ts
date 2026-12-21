@@ -104,6 +104,8 @@ export const VALIDATION_LIMITS = {
   serviceTitleMax: 100,
   serviceNotesMax: 300,
   serviceIntervalMilesMax: 250000,
+  mediaCleanupReasonMax: 120,
+  mediaCleanupNameMax: 50,
 } as const;
 
 export type SymptomTag =
@@ -515,4 +517,20 @@ export interface ServiceLog {
   notes: string;
   createdAt: string;
   updatedAt: string;
+}
+
+export type MediaCleanupType = 'photo' | 'legacy_video' | 'firestore_media';
+
+export interface MediaCleanupItem {
+  id: string;
+  mediaUrl: string;
+  mediaType: MediaCleanupType;
+  guideId: string;
+  guideTitle: string;
+  vehicleLabel: string;
+  guideAuthorId: string;
+  deletedBy: string;
+  deletedByName: string;
+  reason: string;
+  createdAt: string;
 }

@@ -484,8 +484,14 @@ export function ModeratorDashboardView({
                                     setErrorMsg(null);
                                     setStatusMsg(null);
                                     try {
+                                      let queuedForCleanup = 0;
                                       if (r.targetType === 'guide' && targetGuide) {
-                                        await deleteRepairGuide(targetGuide);
+                                        const delRes = await deleteRepairGuide(targetGuide, {
+                                          deletedByUid: firebaseUser.uid,
+                                          deletedByName: reviewerLabel,
+                                          queueOnFailure: true,
+                                        });
+                                        queuedForCleanup = delRes.queuedForCleanup;
                                       } else if (r.targetType === 'comment' && targetComment) {
                                         await deleteGuideComment(targetComment);
                                       }
@@ -495,7 +501,11 @@ export function ModeratorDashboardView({
                                         firebaseUser.uid,
                                         reviewerLabel,
                                       );
-                                      setStatusMsg('Flagged content deleted and report resolved.');
+                                      setStatusMsg(
+                                        queuedForCleanup > 0
+                                          ? `Flagged content deleted and report resolved. ${queuedForCleanup} file${queuedForCleanup === 1 ? '' : 's'} queued for admin storage cleanup.`
+                                          : 'Flagged content deleted and report resolved.',
+                                      );
                                       await Promise.all([onRefreshCatalog(), loadModeratorData()]);
                                     } catch (err) {
                                       setErrorMsg(
@@ -707,8 +717,17 @@ export function ModeratorDashboardView({
                             setErrorMsg(null);
                             setStatusMsg(null);
                             try {
-                              await deleteRepairGuide(g);
-                              setStatusMsg(`Removed guide "${g.title}".`);
+                              const actorName = profile?.username || 'Moderator';
+                              const delRes = await deleteRepairGuide(g, {
+                                deletedByUid: firebaseUser.uid,
+                                deletedByName: actorName,
+                                queueOnFailure: true,
+                              });
+                              setStatusMsg(
+                                delRes.queuedForCleanup > 0
+                                  ? `Removed guide "${g.title}". ${delRes.queuedForCleanup} file${delRes.queuedForCleanup === 1 ? '' : 's'} queued for admin storage cleanup.`
+                                  : `Removed guide "${g.title}".`,
+                              );
                               await Promise.all([onRefreshCatalog(), loadModeratorData()]);
                             } catch (err) {
                               setErrorMsg(

@@ -35,7 +35,7 @@ import {
   STARTER_WALLET_SAVINGS,
 } from '../data/seedCatalog';
 import { db, handleFirestoreError, isBootstrapAdminEmail, OperationType } from '../lib/firebase';
-import { deleteStoredMedia } from './uploadService';
+import { deleteStoredMedia, deleteStoredMediaWithStatus, isMediaRef } from './uploadService';
 import {
   type AccountType,
   type AppNotification,
@@ -49,6 +49,7 @@ import {
   type GuideVote,
   type HelpAnswer,
   type HelpQuestion,
+  type MediaCleanupType,
   type NotificationTargetType,
   type NotificationType,
   type Problem,
@@ -2004,7 +2005,14 @@ export async function updateOwnRepairGuide(
   }
 }
 
-export async function deleteRepairGuide(guide: RepairGuide): Promise<void> {
+export async function deleteRepairGuide(
+  guide: RepairGuide,
+  options?: {
+    deletedByUid?: string;
+    deletedByName?: string;
+    queueOnFailure?: boolean;
+  },
+): Promise<{ queuedForCleanup: number }> {
   const path = `guides/${guide.id}`;
   try {
     const batch = writeBatch(db);
@@ -2041,18 +2049,93 @@ export async function deleteRepairGuide(guide: RepairGuide): Promise<void> {
 
     await batch.commit();
 
+    const storedPhotos =
+      gSnap.exists() && Array.isArray((gSnap.data() as Record<string, unknown>).photos)
+        ? ((gSnap.data() as Record<string, unknown>).photos as Array<{ url?: string }>)
+            .map((p) => (typeof p?.url === 'string' ? p.url : ''))
+            .filter(Boolean)
+        : [];
     const legacyVideos =
       gSnap.exists() && Array.isArray((gSnap.data() as Record<string, unknown>).videos)
         ? ((gSnap.data() as Record<string, unknown>).videos as Array<{ url?: string }>)
             .map((v) => (typeof v?.url === 'string' ? v.url : ''))
             .filter(Boolean)
         : [];
-    const mediaUrlsToDelete = [...guide.photos.map((p) => p.url), ...legacyVideos].filter(
-      (u) => u.trim().length > 0,
-    );
+
+    const legacyVideoSet = new Set(legacyVideos);
+    const mediaUrlsToDelete = Array.from(
+      new Set([...guide.photos.map((p) => p.url), ...storedPhotos, ...legacyVideos]),
+    ).filter((u) => u.trim().length > 0);
+
+    let queuedForCleanup = 0;
     if (mediaUrlsToDelete.length > 0) {
-      void Promise.all(mediaUrlsToDelete.map((url) => deleteStoredMedia(url)));
+      const results = await Promise.all(
+        mediaUrlsToDelete.map(async (url) => {
+          const outcome = await deleteStoredMediaWithStatus(url);
+          return { url, outcome };
+        }),
+      );
+
+      const shouldQueue = Boolean(options?.queueOnFailure && options?.deletedByUid);
+      if (shouldQueue && options?.deletedByUid) {
+        const failed = results.filter((r) => r.outcome.status === 'failed');
+        if (failed.length > 0) {
+          const safeDeletedBy = options.deletedByUid;
+          const safeDeletedByName =
+            clampStr(options.deletedByName || 'Moderator', VALIDATION_LIMITS.mediaCleanupNameMax) ||
+            'Moderator';
+          const safeGuideTitle =
+            clampStr(guide.title || 'Deleted guide', VALIDATION_LIMITS.guideTitleMax) ||
+            'Deleted guide';
+          const safeVehicleLabel = clampStr(guide.vehicleLabel || '', 120);
+          const safeAuthorId =
+            guide.authorId && VALIDATION_LIMITS.idPattern.test(guide.authorId)
+              ? guide.authorId.slice(0, VALIDATION_LIMITS.idMax)
+              : safeDeletedBy;
+          const safeGuideId =
+            guide.id && VALIDATION_LIMITS.idPattern.test(guide.id)
+              ? guide.id.slice(0, VALIDATION_LIMITS.idMax)
+              : makeSafeId('guide');
+
+          await Promise.all(
+            failed.map(async ({ url, outcome }) => {
+              const safeUrl = clampStr(url, VALIDATION_LIMITS.photoUrlMax);
+              if (safeUrl.length < 5) return;
+              const mediaType: MediaCleanupType = isMediaRef(safeUrl)
+                ? 'firestore_media'
+                : legacyVideoSet.has(url)
+                  ? 'legacy_video'
+                  : 'photo';
+              const itemId = makeSafeId('cleanup');
+              try {
+                await setDoc(doc(db, 'media_cleanup_queue', itemId), {
+                  id: itemId,
+                  mediaUrl: safeUrl,
+                  mediaType,
+                  guideId: safeGuideId,
+                  guideTitle: safeGuideTitle,
+                  vehicleLabel: safeVehicleLabel,
+                  guideAuthorId: safeAuthorId,
+                  deletedBy: safeDeletedBy,
+                  deletedByName: safeDeletedByName,
+                  reason:
+                    clampStr(
+                      outcome.reason || 'File could not be deleted automatically',
+                      VALIDATION_LIMITS.mediaCleanupReasonMax,
+                    ) || 'File could not be deleted automatically',
+                  createdAt: serverTimestamp(),
+                });
+                queuedForCleanup += 1;
+              } catch {
+                // Best-effort notification; guide deletion already succeeded
+              }
+            }),
+          );
+        }
+      }
     }
+
+    return { queuedForCleanup };
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path);
   }

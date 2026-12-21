@@ -28,6 +28,8 @@ import {
   type GuideComment,
   type GuideDifficulty,
   type GuidePhoto,
+  type MediaCleanupItem,
+  type MediaCleanupType,
   type ModeratorRole,
   type Problem,
   type ProblemCategory,
@@ -70,6 +72,7 @@ export async function adminFetchDashboardData(): Promise<{
   moderators: Record<string, ModeratorRole>;
   comments: GuideComment[];
   reports: ContentReport[];
+  mediaCleanupQueue: MediaCleanupItem[];
   counts: {
     vehicles: number;
     problems: number;
@@ -78,19 +81,31 @@ export async function adminFetchDashboardData(): Promise<{
   };
 }> {
   try {
-    const [uSnap, privSnap, admSnap, modSnap, cSnap, rSnap, vCount, pCount, gCount, cCount] =
-      await Promise.all([
-        getDocs(query(collection(db, 'users'), limit(200))),
-        getDocs(query(collection(db, 'users_private'), limit(200))),
-        getDocs(query(collection(db, 'admins'), limit(50))),
-        getDocs(query(collection(db, 'moderators'), limit(100))),
-        getDocs(query(collection(db, 'guide_comments'), limit(150))),
-        getDocs(query(collection(db, 'reports'), limit(150))),
-        getCountFromServer(collection(db, 'vehicles')),
-        getCountFromServer(collection(db, 'problems')),
-        getCountFromServer(collection(db, 'guides')),
-        getCountFromServer(collection(db, 'guide_comments')),
-      ]);
+    const [
+      uSnap,
+      privSnap,
+      admSnap,
+      modSnap,
+      cSnap,
+      rSnap,
+      cleanupSnap,
+      vCount,
+      pCount,
+      gCount,
+      cCount,
+    ] = await Promise.all([
+      getDocs(query(collection(db, 'users'), limit(200))),
+      getDocs(query(collection(db, 'users_private'), limit(200))),
+      getDocs(query(collection(db, 'admins'), limit(50))),
+      getDocs(query(collection(db, 'moderators'), limit(100))),
+      getDocs(query(collection(db, 'guide_comments'), limit(150))),
+      getDocs(query(collection(db, 'reports'), limit(150))),
+      getDocs(query(collection(db, 'media_cleanup_queue'), limit(200))),
+      getCountFromServer(collection(db, 'vehicles')),
+      getCountFromServer(collection(db, 'problems')),
+      getCountFromServer(collection(db, 'guides')),
+      getCountFromServer(collection(db, 'guide_comments')),
+    ]);
 
     const privateUsers: Record<string, UserPrivateInfo> = {};
     for (const d of privSnap.docs) {
@@ -119,6 +134,28 @@ export async function adminFetchDashboardData(): Promise<{
       };
     }
 
+    const mediaCleanupQueue: MediaCleanupItem[] = cleanupSnap.docs
+      .map((d) => {
+        const data = d.data() as Record<string, unknown>;
+        const rawType = String(data.mediaType || 'photo');
+        const mediaType: MediaCleanupType =
+          rawType === 'legacy_video' || rawType === 'firestore_media' ? rawType : 'photo';
+        return {
+          id: String(data.id || d.id),
+          mediaUrl: String(data.mediaUrl || ''),
+          mediaType,
+          guideId: String(data.guideId || ''),
+          guideTitle: String(data.guideTitle || 'Deleted guide'),
+          vehicleLabel: String(data.vehicleLabel || ''),
+          guideAuthorId: String(data.guideAuthorId || ''),
+          deletedBy: String(data.deletedBy || ''),
+          deletedByName: String(data.deletedByName || 'Moderator'),
+          reason: String(data.reason || 'File deletion required admin permissions'),
+          createdAt: toIsoString(data.createdAt),
+        };
+      })
+      .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+
     return {
       users: uSnap.docs
         .map((d) => mapUserPublic(d.id, d.data() as Record<string, unknown>))
@@ -132,6 +169,7 @@ export async function adminFetchDashboardData(): Promise<{
       reports: rSnap.docs
         .map((d) => mapReport(d.id, d.data() as Record<string, unknown>))
         .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()),
+      mediaCleanupQueue,
       counts: {
         vehicles: vCount.data().count,
         problems: pCount.data().count,
@@ -480,5 +518,14 @@ export async function updateReportStatus(
     });
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteMediaCleanupQueueItem(itemId: string): Promise<void> {
+  const path = `media_cleanup_queue/${itemId}`;
+  try {
+    await deleteDoc(doc(db, 'media_cleanup_queue', itemId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
   }
 }

@@ -364,28 +364,60 @@ export async function migrateFirestoreMediaToCloud(mediaRef: string): Promise<st
   return cloudUrl;
 }
 
-export async function deleteStoredMedia(url: string | undefined | null): Promise<void> {
-  if (!url) return;
+export type MediaDeleteStatus = 'deleted' | 'not_found' | 'failed';
+
+export async function deleteStoredMediaWithStatus(
+  url: string | undefined | null,
+): Promise<{ status: MediaDeleteStatus; reason?: string }> {
+  if (!url) return { status: 'not_found' };
 
   if (isCloudStorageUrl(url)) {
     try {
       await deleteObject(ref(storage, url));
-    } catch {
-      // Best-effort cleanup; ignore missing objects or non-owned legacy files
+      return { status: 'deleted' };
+    } catch (err) {
+      const code = (err as { code?: string })?.code || '';
+      if (code === 'storage/object-not-found') {
+        return { status: 'not_found' };
+      }
+      return {
+        status: 'failed',
+        reason:
+          code === 'storage/unauthorized'
+            ? 'Permission denied (requires admin to delete another member file)'
+            : code || (err instanceof Error ? err.message : 'Storage delete failed'),
+      };
     }
-    return;
   }
 
   if (isMediaRef(url)) {
     const mediaId = extractMediaId(url);
-    if (!mediaId) return;
+    if (!mediaId) return { status: 'not_found' };
     try {
       await deleteDoc(doc(db, 'media', mediaId));
-    } catch {
-      // Best-effort cleanup
+      await removeBrowserCache(url);
+      return { status: 'deleted' };
+    } catch (err) {
+      const code = (err as { code?: string })?.code || '';
+      if (code === 'not-found') {
+        await removeBrowserCache(url);
+        return { status: 'not_found' };
+      }
+      return {
+        status: 'failed',
+        reason:
+          code === 'permission-denied'
+            ? 'Permission denied (Firestore media doc owned by another member)'
+            : code || (err instanceof Error ? err.message : 'Media delete failed'),
+      };
     }
-    await removeBrowserCache(url);
   }
+
+  return { status: 'not_found' };
+}
+
+export async function deleteStoredMedia(url: string | undefined | null): Promise<void> {
+  await deleteStoredMediaWithStatus(url);
 }
 
 export async function migrateLegacyUploadFromOrigin(

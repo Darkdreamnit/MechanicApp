@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   ArrowLeft,
@@ -15,7 +15,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { getUserPublicProfile } from '../services/firestoreService';
-import { uploadRepairPhoto } from '../services/uploadService';
+import { deleteStoredMedia, uploadRepairPhoto } from '../services/uploadService';
 import { MediaImage } from './MediaImage';
 import {
   type AccountType,
@@ -70,6 +70,7 @@ export function ProfileView({
   const [editing, setEditing] = useState(false);
   const [username, setUsername] = useState('');
   const [photoUrl, setPhotoUrl] = useState('');
+  const pendingUploadedAvatarRef = useRef<string | null>(null);
   const [bio, setBio] = useState('');
   const [accountType, setAccountType] = useState<AccountType>('DIYer');
   const [certification, setCertification] = useState('');
@@ -154,7 +155,12 @@ export function ProfileView({
     setMessage(null);
     try {
       const url = await uploadRepairPhoto(file, { folder: 'avatars', maxDimension: 512 });
+      const prevPending = pendingUploadedAvatarRef.current;
+      pendingUploadedAvatarRef.current = url;
       setPhotoUrl(url);
+      if (prevPending && prevPending !== url) {
+        void deleteStoredMedia(prevPending);
+      }
     } catch (err) {
       setMessage(err instanceof Error ? err.message : 'Could not upload avatar.');
     } finally {
@@ -162,12 +168,26 @@ export function ProfileView({
     }
   }
 
+  function handleCancelEditing() {
+    if (pendingUploadedAvatarRef.current) {
+      const orphan = pendingUploadedAvatarRef.current;
+      pendingUploadedAvatarRef.current = null;
+      void deleteStoredMedia(orphan);
+    }
+    setEditing(false);
+  }
+
   async function handleSaveProfile(e: React.FormEvent) {
     e.preventDefault();
     setSaveBusy(true);
     setMessage(null);
     try {
+      const savedUrl = pendingUploadedAvatarRef.current;
       await updateProfileDetails({ username, photoUrl, bio, accountType, certification });
+      if (savedUrl && savedUrl !== photoUrl) {
+        void deleteStoredMedia(savedUrl);
+      }
+      pendingUploadedAvatarRef.current = null;
       setEditing(false);
       setMessage('Profile updated.');
     } catch (err) {
@@ -481,7 +501,7 @@ export function ProfileView({
             <div className="flex justify-end gap-2.5">
               <button
                 type="button"
-                onClick={() => setEditing(false)}
+                onClick={handleCancelEditing}
                 className="min-h-[42px] px-4 rounded-xl bg-[#1D2432] text-slate-200 text-xs font-medium"
               >
                 Cancel

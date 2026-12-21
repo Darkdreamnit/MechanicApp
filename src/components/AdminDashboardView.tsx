@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  AlertTriangle,
   Ban,
   BookOpen,
   Car,
@@ -8,6 +9,7 @@ import {
   Edit3,
   ExternalLink,
   Flag,
+  HardDrive,
   MessageSquare,
   RefreshCw,
   Shield,
@@ -38,18 +40,22 @@ import {
   adminUpdateProblem,
   adminUpdateUser,
   adminUpdateVehicle,
+  deleteMediaCleanupQueueItem,
   updateReportStatus,
 } from '../services/staffFirestoreService';
 import {
+  deleteStoredMediaWithStatus,
   isLegacyLocalUploadUrl,
   isMediaRef,
   migrateFirestoreMediaToCloud,
   migrateLegacyUploadFromOrigin,
 } from '../services/uploadService';
+import { MediaImage } from './MediaImage';
 import {
   type AdminRole,
   type ContentReport,
   type GuideComment,
+  type MediaCleanupItem,
   type ModeratorRole,
   type Problem,
   PROBLEM_CATEGORIES,
@@ -66,6 +72,7 @@ import {
 type AdminSection =
   | 'overview'
   | 'reports'
+  | 'storage-cleanup'
   | 'users'
   | 'vehicles'
   | 'problems'
@@ -107,6 +114,9 @@ export function AdminDashboardView({
   const [moderators, setModerators] = useState<Record<string, ModeratorRole>>({});
   const [comments, setComments] = useState<GuideComment[]>([]);
   const [reports, setReports] = useState<ContentReport[]>([]);
+  const [mediaCleanupQueue, setMediaCleanupQueue] = useState<MediaCleanupItem[]>([]);
+  const [cleanupBusyId, setCleanupBusyId] = useState<string | null>(null);
+  const [cleanupBulkBusy, setCleanupBulkBusy] = useState(false);
   const [reportFilter, setReportFilter] = useState<'open' | 'closed' | 'all'>('open');
   const [counts, setCounts] = useState({ vehicles: 0, problems: 0, guides: 0, comments: 0 });
 
@@ -174,6 +184,7 @@ export function AdminDashboardView({
       setModerators(data.moderators);
       setComments(data.comments);
       setReports(data.reports);
+      setMediaCleanupQueue(data.mediaCleanupQueue);
       setCounts(data.counts);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Failed to load admin records.');
@@ -470,19 +481,126 @@ export function AdminDashboardView({
     }
   }
 
+  async function handleDeleteQueuedMedia(item: MediaCleanupItem) {
+    setErrorMsg(null);
+    setStatusMsg(null);
+    setCleanupBusyId(item.id);
+    try {
+      const outcome = await deleteStoredMediaWithStatus(item.mediaUrl);
+      if (outcome.status === 'failed') {
+        setErrorMsg(
+          `Could not delete file for "${item.guideTitle}": ${outcome.reason || 'Storage error.'}`,
+        );
+        return;
+      }
+      await deleteMediaCleanupQueueItem(item.id);
+      setMediaCleanupQueue((prev) => prev.filter((q) => q.id !== item.id));
+      setStatusMsg(
+        outcome.status === 'not_found'
+          ? `File for "${item.guideTitle}" was already removed from storage. Cleared notification.`
+          : `Deleted orphaned file for "${item.guideTitle}" from storage.`,
+      );
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error ? err.message : 'Unable to delete queued storage file.',
+      );
+    } finally {
+      setCleanupBusyId(null);
+    }
+  }
+
+  async function handleDismissQueuedMedia(item: MediaCleanupItem) {
+    setErrorMsg(null);
+    setStatusMsg(null);
+    setCleanupBusyId(item.id);
+    try {
+      await deleteMediaCleanupQueueItem(item.id);
+      setMediaCleanupQueue((prev) => prev.filter((q) => q.id !== item.id));
+      setStatusMsg(`Dismissed storage cleanup notice for "${item.guideTitle}".`);
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error ? err.message : 'Unable to dismiss cleanup notification.',
+      );
+    } finally {
+      setCleanupBusyId(null);
+    }
+  }
+
+  async function handleDeleteAllQueuedMedia() {
+    if (mediaCleanupQueue.length === 0) return;
+    setErrorMsg(null);
+    setStatusMsg(null);
+    setCleanupBulkBusy(true);
+    let deletedCount = 0;
+    let alreadyGoneCount = 0;
+    let failedCount = 0;
+    const removedIds = new Set<string>();
+    try {
+      for (const item of mediaCleanupQueue) {
+        try {
+          const outcome = await deleteStoredMediaWithStatus(item.mediaUrl);
+          if (outcome.status === 'failed') {
+            failedCount += 1;
+            continue;
+          }
+          await deleteMediaCleanupQueueItem(item.id);
+          removedIds.add(item.id);
+          if (outcome.status === 'not_found') {
+            alreadyGoneCount += 1;
+          } else {
+            deletedCount += 1;
+          }
+        } catch {
+          failedCount += 1;
+        }
+      }
+      if (removedIds.size > 0) {
+        setMediaCleanupQueue((prev) => prev.filter((q) => !removedIds.has(q.id)));
+      }
+      const summaryParts: string[] = [];
+      if (deletedCount > 0) {
+        summaryParts.push(`${deletedCount} deleted from storage`);
+      }
+      if (alreadyGoneCount > 0) {
+        summaryParts.push(`${alreadyGoneCount} already removed`);
+      }
+      if (summaryParts.length > 0) {
+        setStatusMsg(`Storage cleanup complete: ${summaryParts.join(', ')}.`);
+      }
+      if (failedCount > 0) {
+        setErrorMsg(
+          `${failedCount} file${failedCount === 1 ? '' : 's'} could not be deleted and stayed in the queue.`,
+        );
+      }
+    } finally {
+      setCleanupBulkBusy(false);
+    }
+  }
+
   const verifiedMechCount = users.filter((u) => u.isVerifiedMechanic).length;
   const openReportsCount = reports.filter((r) => r.status === 'open').length;
+  const pendingCleanupCount = mediaCleanupQueue.length;
 
   const navTabs: Array<{
     id: AdminSection;
     label: string;
     icon: React.ComponentType<{ className?: string }>;
+    alert?: boolean;
   }> = [
     { id: 'overview', label: 'Overview', icon: Database },
     {
       id: 'reports',
       label: openReportsCount > 0 ? `Reports Queue (${openReportsCount})` : 'Reports Queue',
       icon: Flag,
+    },
+    {
+      id: 'storage-cleanup',
+      label:
+        pendingCleanupCount > 0
+          ? `Storage Cleanup (${pendingCleanupCount})`
+          : 'Storage Cleanup',
+      icon: HardDrive,
+      alert: pendingCleanupCount > 0,
     },
     { id: 'users', label: 'Users & Roles', icon: Users },
     { id: 'vehicles', label: 'Vehicles', icon: Car },
@@ -538,6 +656,31 @@ export function AdminDashboardView({
         </div>
       )}
 
+      {pendingCleanupCount > 0 && section !== 'storage-cleanup' && (
+        <div className="bg-amber-500/10 border border-amber-500/40 rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="flex items-start gap-3">
+            <AlertTriangle className="w-5 h-5 text-amber-400 shrink-0 mt-0.5" />
+            <div className="space-y-0.5">
+              <div className="text-sm font-semibold text-amber-200">
+                {pendingCleanupCount} orphaned{' '}
+                {pendingCleanupCount === 1 ? 'file awaits' : 'files await'} storage deletion
+              </div>
+              <p className="text-xs text-amber-100/80 leading-relaxed">
+                A moderator deleted content containing photos or media files they did not have
+                permission to remove from Google Cloud Storage.
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => setSection('storage-cleanup')}
+            className="min-h-[40px] px-4 rounded-xl bg-[#F97316] hover:bg-orange-400 text-slate-950 text-xs font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer"
+          >
+            Review &amp; Delete Files
+          </button>
+        </div>
+      )}
+
       {/* Workspace Split: Sidebar Tabs + Main Console */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         <aside className="lg:col-span-3 min-w-0 max-w-full bg-[#131720] border border-white/10 rounded-2xl p-2 flex lg:flex-col gap-1 overflow-x-auto">
@@ -552,7 +695,9 @@ export function AdminDashboardView({
                 className={`min-h-[44px] px-3.5 rounded-xl flex items-center gap-2.5 text-xs sm:text-sm font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
                   active
                     ? 'bg-blue-600 text-white'
-                    : 'text-slate-300 hover:bg-white/5 hover:text-white'
+                    : tab.alert
+                      ? 'bg-amber-500/10 text-amber-200 hover:bg-amber-500/20'
+                      : 'text-slate-300 hover:bg-white/5 hover:text-white'
                 }`}
               >
                 <Icon className="w-4 h-4 shrink-0" />
@@ -953,7 +1098,11 @@ export function AdminDashboardView({
                                     setStatusMsg(null);
                                     try {
                                       if (r.targetType === 'guide' && targetGuide) {
-                                        await deleteRepairGuide(targetGuide);
+                                        await deleteRepairGuide(targetGuide, {
+                                          deletedByUid: firebaseUser.uid,
+                                          deletedByName: reviewerLabel,
+                                          queueOnFailure: true,
+                                        });
                                       } else if (r.targetType === 'comment' && targetComment) {
                                         await deleteGuideComment(targetComment);
                                       }
@@ -1752,7 +1901,11 @@ export function AdminDashboardView({
                       <button
                         type="button"
                         onClick={async () => {
-                          await deleteRepairGuide(g);
+                          await deleteRepairGuide(g, {
+                            deletedByUid: firebaseUser.uid,
+                            deletedByName: profile?.username || 'Admin',
+                            queueOnFailure: true,
+                          });
                           await Promise.all([onRefreshCatalog(), loadAdminData()]);
                         }}
                         className="min-h-[36px] px-3 rounded-lg bg-red-500/10 text-xs text-red-300"
@@ -1805,6 +1958,115 @@ export function AdminDashboardView({
                       </button>
                     </div>
                   ))
+                )}
+              </div>
+            </div>
+          )}
+          {/* 7. STORAGE CLEANUP QUEUE */}
+          {section === 'storage-cleanup' && (
+            <div className="bg-[#131720] border border-white/10 rounded-2xl overflow-hidden">
+              <div className="p-4 sm:p-5 border-b border-white/10 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="space-y-0.5">
+                  <h2 className="text-base font-semibold text-white">
+                    Storage Cleanup Queue ({mediaCleanupQueue.length})
+                  </h2>
+                  <p className="text-xs text-slate-400">
+                    Photos and media left behind when a moderator deletes a guide owned by another
+                    member.
+                  </p>
+                </div>
+                {mediaCleanupQueue.length > 0 && (
+                  <button
+                    type="button"
+                    disabled={cleanupBulkBusy || Boolean(cleanupBusyId)}
+                    onClick={handleDeleteAllQueuedMedia}
+                    className="inline-flex items-center justify-center gap-2 min-h-[40px] px-4 rounded-xl bg-red-600 hover:bg-red-500 disabled:opacity-50 text-white text-xs font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    {cleanupBulkBusy ? 'Deleting All...' : 'Delete All Pending'}
+                  </button>
+                )}
+              </div>
+
+              <div className="divide-y divide-white/10">
+                {mediaCleanupQueue.length === 0 ? (
+                  <div className="p-8 text-center space-y-2">
+                    <CheckCircle2 className="w-8 h-8 text-emerald-400 mx-auto" />
+                    <div className="text-sm font-medium text-white">Storage queue is clear</div>
+                    <p className="text-xs text-slate-400">
+                      No moderator-deleted photos or media files are waiting for admin cleanup.
+                    </p>
+                  </div>
+                ) : (
+                  mediaCleanupQueue.map((item) => {
+                    const isBusy = cleanupBulkBusy || cleanupBusyId === item.id;
+                    const typeLabel =
+                      item.mediaType === 'legacy_video'
+                        ? 'Video'
+                        : item.mediaType === 'firestore_media'
+                          ? 'Firestore Media'
+                          : 'Photo';
+                    return (
+                      <div
+                        key={item.id}
+                        className="p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center gap-4"
+                      >
+                        <div className="w-20 h-16 rounded-lg bg-[#0B0D10] border border-white/10 overflow-hidden shrink-0 flex items-center justify-center">
+                          {item.mediaType === 'legacy_video' ? (
+                            <HardDrive className="w-5 h-5 text-slate-500" />
+                          ) : (
+                            <MediaImage
+                              src={item.mediaUrl}
+                              alt={item.guideTitle}
+                              className="w-full h-full object-cover"
+                            />
+                          )}
+                        </div>
+
+                        <div className="min-w-0 flex-1 space-y-1">
+                          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs">
+                            <span className="font-semibold text-white">{item.guideTitle}</span>
+                            {item.vehicleLabel && (
+                              <span className="text-slate-400">· {item.vehicleLabel}</span>
+                            )}
+                            <span className="text-amber-300 font-medium">· {typeLabel}</span>
+                          </div>
+                          <div className="text-xs text-slate-300">
+                            Guide deleted by{' '}
+                            <span className="font-medium text-white">{item.deletedByName}</span> ·{' '}
+                            {new Date(item.createdAt).toLocaleString()}
+                          </div>
+                          <div className="text-xs text-amber-200/80">{item.reason}</div>
+                          <div
+                            className="text-[11px] font-mono text-slate-500 truncate"
+                            title={item.mediaUrl}
+                          >
+                            {item.mediaUrl}
+                          </div>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2 shrink-0">
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => handleDismissQueuedMedia(item)}
+                            className="min-h-[36px] px-3 rounded-lg bg-[#0B0D10] border border-white/10 hover:border-white/25 disabled:opacity-50 text-xs text-slate-300 hover:text-white cursor-pointer"
+                          >
+                            Dismiss
+                          </button>
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => handleDeleteQueuedMedia(item)}
+                            className="inline-flex items-center gap-1.5 min-h-[36px] px-3.5 rounded-lg bg-red-500/15 border border-red-500/35 hover:bg-red-500/25 disabled:opacity-50 text-xs font-medium text-red-200 cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                            {cleanupBusyId === item.id ? 'Deleting...' : 'Delete from Storage'}
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })
                 )}
               </div>
             </div>

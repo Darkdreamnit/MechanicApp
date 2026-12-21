@@ -1,6 +1,6 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import { ArrowDown, ArrowUp, Camera, Plus, RefreshCw, Trash2, Upload, X } from 'lucide-react';
-import { uploadRepairPhoto } from '../services/uploadService';
+import { deleteStoredMedia, uploadRepairPhoto } from '../services/uploadService';
 import { MediaImage } from './MediaImage';
 import {
   ESTIMATED_TIMES,
@@ -137,11 +137,30 @@ export function PostGuideModal({
   );
 
   const [photos, setPhotos] = useState<GuidePhoto[]>(editingGuide?.photos || []);
+  const sessionUploadedUrlsRef = useRef<Set<string>>(new Set());
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   if (!open) return null;
+
+  function discardPendingUploads(urlsToDiscard: string[]) {
+    const unique = Array.from(new Set(urlsToDiscard)).filter((u) =>
+      sessionUploadedUrlsRef.current.has(u),
+    );
+    if (unique.length === 0) return;
+    for (const url of unique) {
+      sessionUploadedUrlsRef.current.delete(url);
+    }
+    void Promise.all(unique.map((url) => deleteStoredMedia(url)));
+  }
+
+  function handleModalClose() {
+    if (sessionUploadedUrlsRef.current.size > 0) {
+      discardPendingUploads(Array.from(sessionUploadedUrlsRef.current));
+    }
+    onClose();
+  }
 
   function addTool() {
     const val = toolInput.trim();
@@ -186,6 +205,7 @@ export function PostGuideModal({
       const toUpload = files.slice(0, remaining);
       for (const file of toUpload) {
         const url = await uploadRepairPhoto(file);
+        sessionUploadedUrlsRef.current.add(url);
         setPhotos((prev) => [...prev, { url, caption: '' }]);
       }
     } catch (err) {
@@ -199,11 +219,16 @@ export function PostGuideModal({
   async function handleReplacePhoto(idx: number, e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     if (!file || uploadingPhoto || submitting) return;
+    const previousUrl = photos[idx]?.url;
     setError(null);
     setUploadingPhoto(true);
     try {
       const url = await uploadRepairPhoto(file);
+      sessionUploadedUrlsRef.current.add(url);
       setPhotos((prev) => prev.map((p, i) => (i === idx ? { ...p, url } : p)));
+      if (previousUrl && previousUrl !== url && sessionUploadedUrlsRef.current.has(previousUrl)) {
+        discardPendingUploads([previousUrl]);
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Photo replace failed.');
     } finally {
@@ -291,6 +316,7 @@ export function PostGuideModal({
         }
         await onSubmitNew(veh, prob, payload);
       }
+      sessionUploadedUrlsRef.current.clear();
       onClose();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not publish repair guide.');
@@ -319,7 +345,7 @@ export function PostGuideModal({
           </div>
           <button
             type="button"
-            onClick={onClose}
+            onClick={handleModalClose}
             aria-label="Close repair guide builder"
             className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-slate-400 hover:text-white"
           >
@@ -880,9 +906,13 @@ export function PostGuideModal({
                         <button
                           type="button"
                           disabled={uploadingPhoto || submitting}
-                          onClick={() =>
-                            setPhotos((prev) => prev.filter((_, i) => i !== idx))
-                          }
+                          onClick={() => {
+                            const removedUrl = photos[idx]?.url;
+                            setPhotos((prev) => prev.filter((_, i) => i !== idx));
+                            if (removedUrl && sessionUploadedUrlsRef.current.has(removedUrl)) {
+                              discardPendingUploads([removedUrl]);
+                            }
+                          }}
                           aria-label="Remove photo"
                           className="w-8 h-8 rounded-lg bg-black/80 text-white flex items-center justify-center hover:bg-red-600 transition-colors disabled:opacity-50"
                         >
@@ -914,7 +944,7 @@ export function PostGuideModal({
           <div className="pt-2 flex justify-end gap-3 border-t border-white/10">
             <button
               type="button"
-              onClick={onClose}
+              onClick={handleModalClose}
               className="min-h-[46px] px-4 rounded-xl bg-[#1D2432] text-slate-200 text-sm font-medium"
             >
               Cancel
