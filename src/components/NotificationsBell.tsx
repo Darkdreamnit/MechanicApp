@@ -136,7 +136,7 @@ export function NotificationsBell({
               <button
                 type="button"
                 onClick={onMarkAllRead}
-                className="inline-flex items-center gap-1 text-xs font-medium text-blue-400 hover:text-blue-300 transition-colors cursor-pointer"
+                className="inline-flex items-center gap-1 min-h-[36px] px-2 -mr-2 rounded-lg text-xs font-medium text-blue-400 hover:text-blue-300 transition-colors cursor-pointer"
               >
                 <CheckCheck className="w-3.5 h-3.5" />
                 Mark all read
@@ -144,7 +144,7 @@ export function NotificationsBell({
             )}
           </div>
 
-          <div className="max-h-[60vh] sm:max-h-[380px] overflow-y-auto divide-y divide-white/10">
+          <div className="max-h-[min(62dvh,380px)] overflow-y-auto divide-y divide-white/10">
             {notifications.length === 0 ? (
               <div className="p-6 text-center space-y-2">
                 <Bell className="w-6 h-6 text-slate-500 mx-auto" />
@@ -211,7 +211,7 @@ export function NotificationsBell({
                       onDeleteNotification(item.id);
                     }}
                     aria-label={`Dismiss notification: ${item.title}`}
-                    className="p-1.5 rounded-lg text-slate-500 hover:text-slate-200 hover:bg-white/5 shrink-0 cursor-pointer"
+                    className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-lg text-slate-500 hover:text-slate-200 hover:bg-white/5 shrink-0 cursor-pointer"
                   >
                     <X className="w-3.5 h-3.5" />
                   </button>
@@ -231,7 +231,7 @@ export function NotificationsBell({
                 setOpen(false);
                 onManageFollowed();
               }}
-              className="font-semibold text-[#F97316] hover:text-amber-300 transition-colors cursor-pointer"
+              className="min-h-[36px] px-2 -mr-2 font-semibold text-[#F97316] hover:text-amber-300 transition-colors cursor-pointer"
             >
               Manage alerts
             </button>

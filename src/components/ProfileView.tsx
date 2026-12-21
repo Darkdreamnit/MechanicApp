@@ -367,25 +367,25 @@ export function ProfileView({
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 pt-5 border-t border-white/10">
           <div>
             <div className="text-xs text-slate-400">Reputation Score</div>
-            <div className="text-2xl font-bold text-[#F97316] tabular-nums mt-0.5">
+            <div className="text-xl sm:text-2xl font-bold text-[#F97316] tabular-nums mt-0.5">
               {activeProfile.reputationScore}
             </div>
           </div>
           <div>
             <div className="text-xs text-slate-400">Published Guides</div>
-            <div className="text-2xl font-bold text-white tabular-nums mt-0.5">
+            <div className="text-xl sm:text-2xl font-bold text-white tabular-nums mt-0.5">
               {authoredGuides.length}
             </div>
           </div>
           <div>
             <div className="text-xs text-slate-400">Helpful Votes</div>
-            <div className="text-2xl font-bold text-blue-400 tabular-nums mt-0.5">
+            <div className="text-xl sm:text-2xl font-bold text-blue-400 tabular-nums mt-0.5">
               {totalHelpful}
             </div>
           </div>
           <div>
             <div className="text-xs text-slate-400">Owner DIY Savings</div>
-            <div className="text-2xl font-bold text-emerald-400 tabular-nums mt-0.5">
+            <div className="text-xl sm:text-2xl font-bold text-emerald-400 tabular-nums mt-0.5">
               ${totalOwnerSavings.toLocaleString()}
             </div>
           </div>
@@ -420,7 +420,7 @@ export function ProfileView({
                     value={photoUrl}
                     onChange={(e) => setPhotoUrl(e.target.value)}
                     placeholder="Image URL or upload..."
-                    className="flex-1 min-h-[44px] px-3 rounded-xl bg-[#0B0D10] border border-white/10 text-xs text-white"
+                    className="flex-1 min-w-0 min-h-[44px] px-3 rounded-xl bg-[#0B0D10] border border-white/10 text-xs text-white"
                   />
                   <label className="inline-flex items-center gap-1.5 min-h-[44px] px-3.5 rounded-xl bg-[#1D2432] hover:bg-[#273145] text-xs font-medium text-white cursor-pointer shrink-0">
                     <Camera className="w-4 h-4" />

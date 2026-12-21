@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { ImageOff } from 'lucide-react';
-import { getCachedMediaUrl, isMediaRef, resolveMediaUrl } from '../services/uploadService';
+import { getCachedMediaUrl, isMediaRef, isSafeImageUrl, resolveMediaUrl } from '../services/uploadService';
 
 interface MediaImageProps extends Omit<React.ImgHTMLAttributes<HTMLImageElement>, 'src'> {
   src: string;
@@ -25,7 +25,7 @@ export function MediaImage({
     setFailed(false);
     setTriedCacheFallback(false);
 
-    if (!src) {
+    if (!src || !isSafeImageUrl(src)) {
       setResolvedSrc(null);
       setFailed(true);
       return () => {
@@ -110,7 +110,7 @@ export function MediaImage({
     );
   }
 
-  if (!resolvedSrc) {
+  if (!resolvedSrc || !isSafeImageUrl(resolvedSrc)) {
     return (
       <div
         aria-hidden="true"

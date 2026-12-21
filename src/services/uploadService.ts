@@ -13,9 +13,31 @@ const ALLOWED_PHOTO_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
 const MEDIA_CACHE_NAME = 'torquebay-media-v1';
 const MEDIA_PREFIX = 'media:';
 const MEDIA_ID_REGEX = /^[a-zA-Z0-9_-]{4,128}$/;
+const SAFE_RASTER_DATA_URL_REGEX = /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/i;
 
 const memoryCache = new Map<string, string>();
 const inFlightRequests = new Map<string, Promise<string | null>>();
+
+export function isSafeRasterDataUrl(url: string | undefined | null): boolean {
+  if (!url) return false;
+  return SAFE_RASTER_DATA_URL_REGEX.test(url.trim());
+}
+
+export function isSafeImageUrl(url: string | undefined | null): boolean {
+  if (!url) return false;
+  const trimmed = url.trim();
+  if (!trimmed) return false;
+  if (isMediaRef(trimmed)) return true;
+  if (isSafeRasterDataUrl(trimmed)) return true;
+  if (trimmed.startsWith('blob:')) return true;
+  if (trimmed.startsWith('/uploads/') && isLegacyLocalUploadUrl(trimmed)) return true;
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:';
+  } catch {
+    return false;
+  }
+}
 
 export function isMediaRef(url: string | undefined | null): boolean {
   if (!url || !url.startsWith(MEDIA_PREFIX)) return false;
@@ -57,7 +79,7 @@ async function readBrowserCache(mediaRef: string): Promise<string | null> {
     const resp = await cache.match(`https://torquebay.local/media/${encodeURIComponent(mediaRef)}`);
     if (!resp) return null;
     const text = await resp.text();
-    if (text.startsWith('data:image/')) {
+    if (isSafeRasterDataUrl(text)) {
       memoryCache.set(mediaRef, text);
       return text;
     }
@@ -116,7 +138,7 @@ export async function resolveMediaUrl(url: string | undefined | null): Promise<s
       if (!snap.exists()) return null;
       const data = snap.data() as { dataUrl?: unknown };
       const dataUrl = typeof data.dataUrl === 'string' ? data.dataUrl : '';
-      if (!dataUrl.startsWith('data:image/')) return null;
+      if (!isSafeRasterDataUrl(dataUrl)) return null;
       await writeBrowserCache(url, dataUrl);
       return dataUrl;
     } catch {

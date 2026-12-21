@@ -30,7 +30,7 @@ export function MobileNav({ activeTab, onNavigate, isAdmin, isModerator }: Mobil
       className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-[#0B0D10]/95 backdrop-blur-md border-t border-white/10 pb-safe print:hidden"
       aria-label="Mobile bottom navigation"
     >
-      <div className={`grid ${isAdmin || isModerator ? 'grid-cols-7' : 'grid-cols-6'} h-[58px] items-center`}>
+      <div className={`grid ${isAdmin || isModerator ? 'grid-cols-7' : 'grid-cols-6'} h-[58px] items-center overflow-hidden`}>
         {items.map((item) => {
           const Icon = item.icon;
           const active = activeTab === item.id;
@@ -39,12 +39,12 @@ export function MobileNav({ activeTab, onNavigate, isAdmin, isModerator }: Mobil
               key={item.id}
               type="button"
               onClick={() => onNavigate(item.id)}
-              className={`min-h-[48px] flex flex-col items-center justify-center gap-0.5 transition-colors ${
+              className={`min-h-[48px] min-w-0 px-0.5 flex flex-col items-center justify-center gap-0.5 transition-colors ${
                 active ? 'text-[#F97316]' : 'text-slate-400 hover:text-slate-200'
               }`}
             >
-              <Icon className="w-5 h-5" />
-              <span className="text-[10px] sm:text-[11px] font-medium tracking-tight whitespace-nowrap">
+              <Icon className="w-5 h-5 shrink-0" />
+              <span className="max-w-full truncate text-[10px] sm:text-[11px] font-medium tracking-tight">
                 {item.label}
               </span>
             </button>

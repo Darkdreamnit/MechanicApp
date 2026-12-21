@@ -12,6 +12,7 @@ import {
   HelpCircle,
   Plus,
   Search,
+  Shuffle,
   Wrench,
   X,
 } from 'lucide-react';
@@ -214,6 +215,14 @@ export function VehicleLookupView({
       );
     });
   }, [vehicles, problems, searchQuery, filterYear, filterMake, filterModel, filterEngine]);
+
+  const problemCountByVehicle = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const p of problems) {
+      map.set(p.vehicleId, (map.get(p.vehicleId) || 0) + 1);
+    }
+    return map;
+  }, [problems]);
 
   const selectedVehicle = useMemo(() => {
     if (selectedVehicleId) {
@@ -432,7 +441,7 @@ export function VehicleLookupView({
 
         <div className="relative z-10 p-5 sm:p-8 lg:p-10 space-y-6">
           <div className="max-w-3xl space-y-3">
-            <h1 className="text-3xl sm:text-4xl lg:text-5xl font-bold tracking-tight text-white leading-[1.1]">
+            <h1 className="text-2xl min-[380px]:text-3xl sm:text-4xl lg:text-5xl font-bold tracking-tight text-white leading-[1.1]">
               Diagnose faster. Fix it right the first time.
             </h1>
             <p className="text-sm sm:text-base text-slate-300 leading-relaxed max-w-2xl">
@@ -469,14 +478,14 @@ export function VehicleLookupView({
           {/* Search Bar & Vehicle Filters */}
           <div className="space-y-3 max-w-4xl">
             <div className="flex gap-2">
-              <div className="relative flex-1">
-                <Search className="w-5 h-5 text-slate-400 absolute left-4 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <div className="relative flex-1 min-w-0">
+                <Search className="w-5 h-5 text-slate-400 absolute left-3.5 sm:left-4 top-1/2 -translate-y-1/2 pointer-events-none" />
                 <input
                   type="search"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Search vehicle, part, or symptom (e.g. 2011 Audi A4, rattle)..."
-                  className="w-full min-h-[50px] pl-12 pr-4 rounded-xl bg-[#0B0D10]/90 border border-white/15 text-sm sm:text-base text-white placeholder:text-slate-400 focus:outline-none focus:border-blue-500"
+                  placeholder="Search vehicle, part, or symptom..."
+                  className="w-full min-h-[50px] pl-11 sm:pl-12 pr-4 rounded-xl bg-[#0B0D10]/90 border border-white/15 text-sm sm:text-base text-white placeholder:text-slate-400 focus:outline-none focus:border-blue-500"
                 />
               </div>
               {searchQuery && (
@@ -501,7 +510,7 @@ export function VehicleLookupView({
                   setFilterModel('');
                   setFilterEngine('');
                 }}
-                className="min-h-[44px] px-3.5 rounded-xl bg-[#0B0D10]/90 border border-white/10 text-sm text-slate-200 focus:outline-none focus:border-blue-500"
+                className="w-full min-w-0 min-h-[44px] px-3 sm:px-3.5 rounded-xl bg-[#0B0D10]/90 border border-white/10 text-xs sm:text-sm text-slate-200 focus:outline-none focus:border-blue-500"
               >
                 <option value="">All Years</option>
                 {years.map((y) => (
@@ -519,7 +528,7 @@ export function VehicleLookupView({
                   setFilterModel('');
                   setFilterEngine('');
                 }}
-                className="min-h-[44px] px-3.5 rounded-xl bg-[#0B0D10]/90 border border-white/10 text-sm text-slate-200 focus:outline-none focus:border-blue-500"
+                className="w-full min-w-0 min-h-[44px] px-3 sm:px-3.5 rounded-xl bg-[#0B0D10]/90 border border-white/10 text-xs sm:text-sm text-slate-200 focus:outline-none focus:border-blue-500"
               >
                 <option value="">All Makes</option>
                 {makes.map((m) => (
@@ -536,7 +545,7 @@ export function VehicleLookupView({
                   setFilterModel(e.target.value);
                   setFilterEngine('');
                 }}
-                className="min-h-[44px] px-3.5 rounded-xl bg-[#0B0D10]/90 border border-white/10 text-sm text-slate-200 focus:outline-none focus:border-blue-500"
+                className="w-full min-w-0 min-h-[44px] px-3 sm:px-3.5 rounded-xl bg-[#0B0D10]/90 border border-white/10 text-xs sm:text-sm text-slate-200 focus:outline-none focus:border-blue-500"
               >
                 <option value="">All Models</option>
                 {models.map((m) => (
@@ -550,7 +559,7 @@ export function VehicleLookupView({
                 aria-label="Filter by Engine"
                 value={filterEngine}
                 onChange={(e) => setFilterEngine(e.target.value)}
-                className="min-h-[44px] px-3.5 rounded-xl bg-[#0B0D10]/90 border border-white/10 text-sm text-slate-200 focus:outline-none focus:border-blue-500"
+                className="w-full min-w-0 min-h-[44px] px-3 sm:px-3.5 rounded-xl bg-[#0B0D10]/90 border border-white/10 text-xs sm:text-sm text-slate-200 focus:outline-none focus:border-blue-500"
               >
                 <option value="">All Engines</option>
                 {engines.map((eng) => (
@@ -633,7 +642,7 @@ export function VehicleLookupView({
                   aria-haspopup="listbox"
                   aria-expanded={vehicleMenuOpen}
                   onClick={() => setVehicleMenuOpen((prev) => !prev)}
-                  className={`flex-1 sm:max-w-lg min-h-[48px] px-4 py-2 rounded-xl bg-[#0B0D10] hover:bg-[#10141D] border text-left flex items-center justify-between gap-3 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
+                  className={`w-full sm:w-auto flex-1 sm:max-w-lg min-w-0 min-h-[48px] px-4 py-2 rounded-xl bg-[#0B0D10] hover:bg-[#10141D] border text-left flex items-center justify-between gap-3 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
                     vehicleMenuOpen ? 'border-[#F97316]/70' : 'border-white/15'
                   }`}
                 >
@@ -647,7 +656,7 @@ export function VehicleLookupView({
                       <div className="text-xs text-slate-400 truncate tabular-nums">
                         {selectedVehicle.engine || selectedVehicle.bodyStyle}
                         {' · '}
-                        {problems.filter((p) => p.vehicleId === selectedVehicle.id).length} problems
+                        {problemCountByVehicle.get(selectedVehicle.id) || 0} problems
                         {' · '}
                         {selectedVehicle.guideCount} fixes
                       </div>
@@ -658,6 +667,31 @@ export function VehicleLookupView({
                       vehicleMenuOpen ? 'rotate-180 text-[#F97316]' : 'text-slate-400'
                     }`}
                   />
+                </button>
+              )}
+
+              {filteredVehicles.length > 1 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const others = filteredVehicles.filter((v) => v.id !== selectedVehicle?.id);
+                    const pool = others.length > 0 ? others : filteredVehicles;
+                    const withProblems = pool.filter(
+                      (v) => (problemCountByVehicle.get(v.id) || 0) > 0,
+                    );
+                    const candidates = withProblems.length > 0 ? withProblems : pool;
+                    const next = candidates[Math.floor(Math.random() * candidates.length)];
+                    if (next) {
+                      onSelectVehicle(next.id);
+                      setActiveCategory('All');
+                      setActiveSymptom('All');
+                      setVehicleMenuOpen(false);
+                    }
+                  }}
+                  className="inline-flex items-center justify-center gap-1.5 min-h-[48px] px-3.5 rounded-xl bg-[#181D27] hover:bg-[#202735] border border-white/10 text-xs font-semibold text-slate-200 whitespace-nowrap shrink-0 transition-colors cursor-pointer"
+                >
+                  <Shuffle className="w-4 h-4 text-[#F97316]" />
+                  Random Car
                 </button>
               )}
 
@@ -694,7 +728,7 @@ export function VehicleLookupView({
               <div className="max-h-80 overflow-y-auto divide-y divide-white/10">
                 {filteredVehicles.map((vehicle) => {
                   const active = selectedVehicle?.id === vehicle.id;
-                  const probCount = problems.filter((p) => p.vehicleId === vehicle.id).length;
+                  const probCount = problemCountByVehicle.get(vehicle.id) || 0;
                   return (
                     <button
                       key={vehicle.id}
@@ -1067,12 +1101,12 @@ export function VehicleLookupView({
       {/* Add Missing Problem Modal */}
       {showAddProblem && selectedVehicle && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4"
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/75 backdrop-blur-sm sm:p-4"
           role="dialog"
           aria-modal="true"
           aria-label="Add missing problem"
         >
-          <div className="w-full max-w-lg bg-[#131720] border border-white/10 rounded-2xl p-6 space-y-4">
+          <div className="w-full max-w-lg max-h-[90dvh] overflow-y-auto bg-[#131720] border border-white/10 rounded-t-3xl sm:rounded-2xl p-5 sm:p-6 space-y-4">
             <div className="flex items-start justify-between gap-4">
               <div>
                 <h3 className="text-lg font-semibold text-white">Add Missing Problem</h3>
@@ -1221,12 +1255,12 @@ export function VehicleLookupView({
       {/* Add Missing Vehicle Modal */}
       {showAddVehicle && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4"
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/75 backdrop-blur-sm sm:p-4"
           role="dialog"
           aria-modal="true"
           aria-label="Add vehicle to catalog"
         >
-          <div className="w-full max-w-lg max-h-[92vh] overflow-y-auto bg-[#131720] border border-white/10 rounded-2xl p-6 space-y-4">
+          <div className="w-full max-w-lg max-h-[92dvh] overflow-y-auto bg-[#131720] border border-white/10 rounded-t-3xl sm:rounded-2xl p-5 sm:p-6 space-y-4">
             <div className="flex items-start justify-between gap-4">
               <div>
                 <h3 className="text-lg font-semibold text-white">Add Vehicle to Catalog</h3>

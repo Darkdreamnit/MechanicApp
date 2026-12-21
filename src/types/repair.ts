@@ -1,3 +1,5 @@
+import obdCodesJson from '../data/obdCodes.json';
+
 export type ProblemCategory =
   | 'Engine'
   | 'Transmission'
@@ -123,34 +125,7 @@ export const SYMPTOM_TAGS: SymptomTag[] = [
   'AC / Heat Issue',
 ];
 
-export const OBD_CODE_DICTIONARY: Record<string, string> = {
-  P0299: 'Turbocharger / Supercharger Underboost Condition',
-  P0300: 'Random / Multiple Cylinder Misfire Detected',
-  P0301: 'Cylinder 1 Misfire Detected',
-  P0302: 'Cylinder 2 Misfire Detected',
-  P0303: 'Cylinder 3 Misfire Detected',
-  P0304: 'Cylinder 4 Misfire Detected',
-  P0556: 'Brake Booster Pressure Sensor Circuit Range / Performance',
-  P0171: 'System Too Lean (Bank 1)',
-  P0172: 'System Too Rich (Bank 1)',
-  P0420: 'Catalyst System Efficiency Below Threshold (Bank 1)',
-  P0128: 'Coolant Thermostat Temperature Below Regulating Temperature',
-  P0456: 'Evaporative Emission System Very Small Leak Detected',
-  P0442: 'Evaporative Emission System Small Leak Detected',
-  P0016: 'Crankshaft / Camshaft Position Correlation (Bank 1 Sensor A)',
-  P0017: 'Crankshaft / Camshaft Position Correlation (Bank 1 Sensor B)',
-  P0507: 'Idle Air Control System RPM Higher Than Expected',
-  P0562: 'System Voltage Low (Charging / Alternator)',
-  P0700: 'Transmission Control System (MIL Request)',
-  P0741: 'Torque Converter Clutch Circuit Performance / Stuck Off',
-  P0756: 'Shift Solenoid B Performance / Stuck Off',
-  P0842: 'Transmission Fluid Pressure Sensor / Switch A Circuit Low',
-  P2187: 'System Too Lean at Idle (Bank 1)',
-  P2764: 'Torque Converter Clutch Pressure Control Solenoid Control Circuit Low',
-  B0001: 'Driver Frontal Stage 1 Deployment Control (Clock Spring / SRS)',
-  B0002: 'Driver Frontal Stage 2 Deployment Control (SRS)',
-  C1234: 'Wheel Speed Sensor / Tone Ring Signal Fault',
-};
+export const OBD_CODE_DICTIONARY: Record<string, string> = obdCodesJson;
 
 export interface UserPublicProfile {
   uid: string;

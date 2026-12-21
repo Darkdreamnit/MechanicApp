@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   ArrowRight,
@@ -44,6 +44,8 @@ interface ObdCodeLookupViewProps {
   onNavigateNeedsHelp: () => void;
   onRequireAuth: () => void;
   isSignedIn: boolean;
+  initialCodeQuery?: string | null;
+  onSelectCode?: (code: string | null) => void;
 }
 
 const SYSTEM_FILTERS: Array<{ id: CodeSystemFilter; label: string }> = [
@@ -87,10 +89,16 @@ export function ObdCodeLookupView({
   onNavigateNeedsHelp,
   onRequireAuth,
   isSignedIn,
+  initialCodeQuery = null,
+  onSelectCode,
 }: ObdCodeLookupViewProps) {
-  const [codeQuery, setCodeQuery] = useState('');
+  const [codeQuery, setCodeQuery] = useState(initialCodeQuery || '');
   const [systemFilter, setSystemFilter] = useState<CodeSystemFilter>('All');
   const [vehicleFilterId, setVehicleFilterId] = useState<string>('all');
+
+  useEffect(() => {
+    setCodeQuery(initialCodeQuery || '');
+  }, [initialCodeQuery]);
 
   // Optional modal to log an uncatalogued code onto the active vehicle
   const [showLogModal, setShowLogModal] = useState(false);
@@ -281,21 +289,24 @@ export function ObdCodeLookupView({
         {/* Search Input + Vehicle Filter */}
         <div className="grid grid-cols-1 md:grid-cols-12 gap-3">
           <div className="relative md:col-span-7 flex gap-2">
-            <div className="relative flex-1">
-              <Search className="w-5 h-5 text-slate-400 absolute left-4 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <div className="relative flex-1 min-w-0">
+              <Search className="w-5 h-5 text-slate-400 absolute left-3.5 sm:left-4 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 type="search"
                 aria-label="Search OBD-II trouble code or symptom keyword"
                 value={codeQuery}
                 onChange={(e) => setCodeQuery(e.target.value)}
-                placeholder="Enter OBD-II code or keyword (e.g. P0556, misfire, lean, brake)..."
-                className="w-full min-h-[50px] pl-12 pr-4 rounded-xl bg-[#0B0D10] border border-white/15 font-mono sm:font-sans text-sm sm:text-base text-white placeholder:text-slate-500 focus:outline-none focus:border-[#F97316]"
+                placeholder="Enter OBD-II code or keyword (e.g. P0556, misfire)..."
+                className="w-full min-h-[50px] pl-11 sm:pl-12 pr-4 rounded-xl bg-[#0B0D10] border border-white/15 font-mono sm:font-sans text-sm sm:text-base text-white placeholder:text-slate-500 focus:outline-none focus:border-[#F97316]"
               />
             </div>
             {codeQuery && (
               <button
                 type="button"
-                onClick={() => setCodeQuery('')}
+                onClick={() => {
+                  setCodeQuery('');
+                  onSelectCode?.(null);
+                }}
                 className="min-h-[50px] px-4 rounded-xl bg-[#1D2432] hover:bg-[#273145] text-slate-200 text-xs font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer"
               >
                 Clear
@@ -345,20 +356,24 @@ export function ObdCodeLookupView({
           <div className="flex flex-wrap items-center gap-1.5 text-xs">
             <span className="text-slate-400 mr-1">Common:</span>
             {QUICK_SAMPLE_CODES.map((code) => (
-              <button
+              <a
                 key={code}
-                type="button"
-                onClick={() =>
-                  setCodeQuery((cur) => (cur.trim().toUpperCase() === code ? '' : code))
-                }
-                className={`min-h-[34px] px-2.5 rounded-lg font-mono font-medium transition-colors cursor-pointer ${
+                href={`/obd-codes/${code}`}
+                onClick={(e) => {
+                  if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+                  e.preventDefault();
+                  const next = codeQuery.trim().toUpperCase() === code ? '' : code;
+                  setCodeQuery(next);
+                  onSelectCode?.(next || null);
+                }}
+                className={`min-h-[34px] px-2.5 rounded-lg inline-flex items-center font-mono font-medium transition-colors cursor-pointer ${
                   activeDtcToken === code
                     ? 'bg-blue-600 text-white font-semibold'
                     : 'bg-[#0B0D10] border border-white/10 text-slate-300 hover:border-white/25 hover:text-white'
                 }`}
               >
                 {code}
-              </button>
+              </a>
             ))}
           </div>
         </div>
@@ -538,9 +553,14 @@ export function ObdCodeLookupView({
                     isSelected ? 'bg-[#192130]' : 'hover:bg-white/[0.02]'
                   }`}
                 >
-                  <button
-                    type="button"
-                    onClick={() => setCodeQuery(entry.code)}
+                  <a
+                    href={`/obd-codes/${encodeURIComponent(entry.code)}`}
+                    onClick={(e) => {
+                      if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+                      e.preventDefault();
+                      setCodeQuery(entry.code);
+                      onSelectCode?.(entry.code);
+                    }}
                     className="flex-1 text-left flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-5 min-w-0 cursor-pointer"
                   >
                     <span className="font-mono text-sm sm:text-base font-bold text-[#F97316] w-20 shrink-0 tabular-nums">
@@ -556,7 +576,7 @@ export function ObdCodeLookupView({
                           : 'Standard OBD-II definition · No vehicle issue logged yet'}
                       </div>
                     </div>
-                  </button>
+                  </a>
 
                   <div className="flex items-center gap-2 shrink-0">
                     {firstProblem ? (
@@ -596,12 +616,12 @@ export function ObdCodeLookupView({
       {/* Log OBD-II Issue Modal */}
       {showLogModal && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4"
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/75 backdrop-blur-sm sm:p-4"
           role="dialog"
           aria-modal="true"
           aria-label="Log OBD-II trouble code issue"
         >
-          <div className="w-full max-w-lg max-h-[90vh] overflow-y-auto bg-[#131720] border border-white/10 rounded-2xl p-6 space-y-4">
+          <div className="w-full max-w-lg max-h-[90dvh] overflow-y-auto bg-[#131720] border border-white/10 rounded-t-3xl sm:rounded-2xl p-5 sm:p-6 space-y-4">
             <div className="flex items-start justify-between gap-4">
               <div>
                 <h3 className="text-lg font-semibold text-white">Log OBD-II Code Issue</h3>

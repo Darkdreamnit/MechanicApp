@@ -5,6 +5,16 @@ import { getStorage } from 'firebase/storage';
 import firebaseConfig from '../../firebase-applet-config.json';
 
 export const BOOTSTRAP_ADMIN_EMAIL = 'pommellskevin@gmail.com';
+export const BOOTSTRAP_ADMIN_EMAILS = [
+  'pommellskevin@gmail.com',
+  'wrenchitguide@gmail.com',
+] as const;
+
+export function isBootstrapAdminEmail(email: string | null | undefined): boolean {
+  if (!email) return false;
+  const normalized = email.trim().toLowerCase();
+  return BOOTSTRAP_ADMIN_EMAILS.some((addr) => addr === normalized);
+}
 
 const app = initializeApp(firebaseConfig);
 export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);

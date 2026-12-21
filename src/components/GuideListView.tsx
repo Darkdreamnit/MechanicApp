@@ -229,7 +229,7 @@ export function GuideListView({
               value={searchText}
               onChange={(e) => setSearchText(e.target.value)}
               placeholder="Search fixes or part numbers..."
-              className="min-h-[40px] px-3.5 rounded-xl bg-[#0B0D10] border border-white/10 text-xs text-white placeholder:text-slate-500 min-w-[200px]"
+              className="min-h-[40px] px-3.5 rounded-xl bg-[#0B0D10] border border-white/10 text-xs text-white placeholder:text-slate-500 w-full sm:w-auto sm:min-w-[200px]"
             />
           </div>
         </div>
@@ -298,13 +298,19 @@ export function GuideListView({
 
                   {/* Guide Title */}
                   <h2 className="text-lg sm:text-xl font-semibold text-white leading-snug">
-                    <button
-                      type="button"
-                      onClick={() => onOpenGuide(guide)}
+                    <a
+                      href={`/guides/${encodeURIComponent(guide.id)}`}
+                      onClick={(e) => {
+                        if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) {
+                          return;
+                        }
+                        e.preventDefault();
+                        onOpenGuide(guide);
+                      }}
                       className="text-left hover:text-[#F97316] transition-colors cursor-pointer"
                     >
                       {guide.title}
-                    </button>
+                    </a>
                   </h2>
 
                   {guide.summary && (
@@ -407,7 +413,7 @@ export function GuideListView({
                     </div>
                   </button>
 
-                  <div className="flex items-center gap-4 text-xs tabular-nums">
+                  <div className="flex flex-wrap items-center gap-2.5 sm:gap-4 text-xs tabular-nums">
                     <span className="inline-flex items-center gap-1 text-amber-400 font-semibold">
                       <Star className="w-3.5 h-3.5 fill-amber-400" />
                       {guide.ratingCount > 0 ? guide.averageRating.toFixed(1) : 'New'}

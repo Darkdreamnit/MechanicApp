@@ -1,7 +1,6 @@
 import React, { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import { AlertCircle } from 'lucide-react';
 import { ErrorBoundary } from './components/ErrorBoundary';
-import { MAIN_VEHICLE_ID } from './data/seedCatalog';
 import { type ActiveTab, Header } from './components/Header';
 import { MobileNav } from './components/MobileNav';
 import type { GarageAddSubmitInput } from './components/MyGarageView';
@@ -21,9 +20,10 @@ const GuideDetailView = lazy(() =>
 const GuideListView = lazy(() =>
   import('./components/GuideListView').then((m) => ({ default: m.GuideListView })),
 );
-const LegalSafetyModal = lazy(() =>
-  import('./components/LegalSafetyModal').then((m) => ({ default: m.LegalSafetyModal })),
+const LegalPageView = lazy(() =>
+  import('./components/LegalPageView').then((m) => ({ default: m.LegalPageView })),
 );
+import type { LegalPageType } from './components/LegalPageView';
 const ModeratorDashboardView = lazy(() =>
   import('./components/ModeratorDashboardView').then((m) => ({
     default: m.ModeratorDashboardView,
@@ -92,6 +92,14 @@ import {
   formatVehicleTitle,
   resolveCatalogVehicleForGarageCar,
 } from './utils/vehicleMatching';
+import {
+  buildGuidePath,
+  buildObdCodePath,
+  buildTabPath,
+  buildVehiclePath,
+  parseAppPath,
+  syncDocumentSeo,
+} from './utils/seoRouting';
 import type {
   AppNotification,
   EstimatedTime,
@@ -119,6 +127,14 @@ const EMPTY_WALLET_SUMMARY: WalletSavingsSummary = {
   byGuideCount: {},
 };
 
+function pickRandomVehicleId(vehicles: Vehicle[], problems: Problem[]): string | null {
+  if (vehicles.length === 0) return null;
+  const vehicleIdsWithProblems = new Set(problems.map((p) => p.vehicleId));
+  const pool = vehicles.filter((v) => vehicleIdsWithProblems.has(v.id));
+  const candidates = pool.length > 0 ? pool : vehicles;
+  return candidates[Math.floor(Math.random() * candidates.length)]?.id || null;
+}
+
 function WrenchItGuideShell() {
   const {
     firebaseUser,
@@ -132,7 +148,11 @@ function WrenchItGuideShell() {
     reloadProfile,
   } = useAuth();
 
-  const [activeTab, setActiveTab] = useState<ActiveTab>('lookup');
+  const [initialRoute] = useState(() =>
+    parseAppPath(typeof window !== 'undefined' ? window.location.pathname : '/'),
+  );
+
+  const [activeTab, setActiveTab] = useState<ActiveTab>(initialRoute.tab);
   const [vehicles, setVehicles] = useState<Vehicle[]>([]);
   const [problems, setProblems] = useState<Problem[]>([]);
   const [guides, setGuides] = useState<RepairGuide[]>([]);
@@ -146,14 +166,21 @@ function WrenchItGuideShell() {
   const [siteSettings, setSiteSettings] = useState<SiteSettings | null>(null);
   const [loadingCatalog, setLoadingCatalog] = useState(true);
 
-  const [selectedVehicleId, setSelectedVehicleId] = useState<string | null>(null);
+  const [selectedVehicleId, setSelectedVehicleId] = useState<string | null>(
+    initialRoute.vehicleId,
+  );
+  const [selectedVehicleFromUrl, setSelectedVehicleFromUrl] = useState<boolean>(
+    Boolean(initialRoute.vehicleId),
+  );
   const [selectedProblem, setSelectedProblem] = useState<Problem | null>(null);
   const [activeGuide, setActiveGuide] = useState<RepairGuide | null>(null);
+  const [pendingGuideId, setPendingGuideId] = useState<string | null>(initialRoute.guideId);
+  const [activeObdCode, setActiveObdCode] = useState<string | null>(initialRoute.obdCode);
   const [focusedHelpQuestionId, setFocusedHelpQuestionId] = useState<string | null>(null);
   const [viewingProfileUid, setViewingProfileUid] = useState<string | null>(null);
 
   const [authModalOpen, setAuthModalOpen] = useState(false);
-  const [legalModalOpen, setLegalModalOpen] = useState(false);
+  const [legalPage, setLegalPage] = useState<LegalPageType | null>(initialRoute.legalPage);
   const [manualTourOpen, setManualTourOpen] = useState(false);
   const [guestTourOpen, setGuestTourOpen] = useState(false);
   const [postModalOpen, setPostModalOpen] = useState(false);
@@ -189,13 +216,13 @@ function WrenchItGuideShell() {
       setActiveGuide((prev) =>
         prev ? data.guides.find((g) => g.id === prev.id) || prev : null,
       );
-      setSelectedVehicleId(
-        (prev) =>
-          prev ||
-          data.vehicles.find((v) => v.id === MAIN_VEHICLE_ID)?.id ||
-          data.vehicles[0]?.id ||
-          null,
-      );
+      setSelectedVehicleId((prev) => {
+        if (prev && data.vehicles.some((v) => v.id === prev)) return prev;
+        if (prev && !data.vehicles.some((v) => v.id === prev)) {
+          setSelectedVehicleFromUrl(false);
+        }
+        return pickRandomVehicleId(data.vehicles, data.problems);
+      });
     } catch {
       const snapshot = loadCatalogOfflineSnapshot();
       const offlineSaved = getSavedOfflineGuides().map((item) => item.guide);
@@ -209,15 +236,12 @@ function WrenchItGuideShell() {
         }
         const fallbackGuides = Array.from(mergedMap.values());
         const fallbackVehicles = snapshot?.vehicles || [];
+        const fallbackProblems = snapshot?.problems || [];
         setVehicles(fallbackVehicles);
-        setProblems(snapshot?.problems || []);
+        setProblems(fallbackProblems);
         setGuides(fallbackGuides);
         setSelectedVehicleId(
-          (prev) =>
-            prev ||
-            fallbackVehicles.find((v) => v.id === MAIN_VEHICLE_ID)?.id ||
-            fallbackVehicles[0]?.id ||
-            null,
+          (prev) => prev || pickRandomVehicleId(fallbackVehicles, fallbackProblems),
         );
       }
     } finally {
@@ -343,6 +367,9 @@ function WrenchItGuideShell() {
       setGuestTourOpen(false);
       return;
     }
+    if (initialRoute.legalPage || initialRoute.guideId || initialRoute.vehicleId || initialRoute.obdCode) {
+      return;
+    }
     try {
       const seen = window.localStorage.getItem('torquebay_guest_tour_seen_v1');
       if (!seen) {
@@ -351,7 +378,7 @@ function WrenchItGuideShell() {
     } catch {
       setGuestTourOpen(true);
     }
-  }, [authReady, firebaseUser]);
+  }, [authReady, firebaseUser, initialRoute]);
 
   function notify(msg: string) {
     setToastMessage(msg);
@@ -388,15 +415,133 @@ function WrenchItGuideShell() {
     handleOpenPostFix();
   }
 
-  function handleNavigate(tab: ActiveTab) {
+  const pushPath = useCallback((targetPath: string, replace = false) => {
+    if (typeof window === 'undefined') return;
+    if (window.location.pathname === targetPath) return;
+    if (replace) {
+      window.history.replaceState({}, '', targetPath);
+    } else {
+      window.history.pushState({}, '', targetPath);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!pendingGuideId) return;
+    const matched = guides.find((g) => g.id === pendingGuideId);
+    if (matched) {
+      setActiveGuide(matched);
+      setActiveTab('guides');
+      setPendingGuideId(null);
+      return;
+    }
+    if (loadingCatalog) return;
+    let cancelled = false;
+    fetchGuideById(pendingGuideId)
+      .then((fetched) => {
+        if (cancelled) return;
+        if (fetched) {
+          setGuides((prev) =>
+            prev.some((g) => g.id === fetched.id) ? prev : [fetched, ...prev],
+          );
+          setActiveGuide(fetched);
+          setActiveTab('guides');
+        } else {
+          notify('That repair guide could not be found.');
+          pushPath('/guides', true);
+        }
+        setPendingGuideId(null);
+      })
+      .catch(() => {
+        if (!cancelled) setPendingGuideId(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [pendingGuideId, guides, loadingCatalog, pushPath]);
+
+  useEffect(() => {
+    function handlePopState() {
+      const parsed = parseAppPath(window.location.pathname);
+      setLegalPage(parsed.legalPage);
+      if (parsed.legalPage) return;
+      setActiveTab(parsed.tab);
+      setActiveObdCode(parsed.obdCode);
+      if (parsed.vehicleId) {
+        setSelectedVehicleId(parsed.vehicleId);
+        setSelectedVehicleFromUrl(true);
+      } else if (parsed.tab === 'lookup') {
+        setSelectedVehicleFromUrl(false);
+      }
+      if (parsed.guideId) {
+        const local = guides.find((g) => g.id === parsed.guideId);
+        if (local) {
+          setActiveGuide(local);
+          setPendingGuideId(null);
+        } else {
+          setPendingGuideId(parsed.guideId);
+        }
+      } else {
+        setActiveGuide(null);
+        setPendingGuideId(null);
+      }
+    }
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, [guides]);
+
+  function openLegalPage(page: LegalPageType) {
+    setLegalPage(page);
+    setAuthModalOpen(false);
+    pushPath(page === 'terms' ? '/terms' : '/privacy');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  function closeLegalPage() {
+    setLegalPage(null);
+    setActiveTab('lookup');
+    setSelectedVehicleFromUrl(false);
+    pushPath('/');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  function openGuidePage(guide: RepairGuide) {
+    setLegalPage(null);
+    setActiveGuide(guide);
+    setPendingGuideId(null);
+    setActiveTab('guides');
+    pushPath(buildGuidePath(guide.id));
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  function openVehiclePage(vehicleId: string) {
+    setLegalPage(null);
     setActiveGuide(null);
+    setPendingGuideId(null);
+    setSelectedVehicleId(vehicleId);
+    setSelectedVehicleFromUrl(true);
+    setSelectedProblem(null);
+    setActiveTab('lookup');
+    pushPath(buildVehiclePath(vehicleId));
+  }
+
+  function handleNavigate(tab: ActiveTab) {
+    setLegalPage(null);
+    setActiveGuide(null);
+    setPendingGuideId(null);
     if (tab !== 'profile') {
       setViewingProfileUid(null);
     }
     if (tab === 'guides' && activeTab !== 'guides') {
       setSelectedProblem(null);
     }
+    if (tab === 'lookup') {
+      setSelectedVehicleFromUrl(false);
+    }
+    if (tab === 'obd-codes') {
+      setActiveObdCode(null);
+    }
     setActiveTab(tab);
+    pushPath(buildTabPath(tab));
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
@@ -526,9 +671,7 @@ function WrenchItGuideShell() {
     if (item.targetType === 'guide') {
       const localGuide = guides.find((g) => g.id === item.targetId);
       if (localGuide) {
-        setActiveGuide(localGuide);
-        setActiveTab('guides');
-        window.scrollTo({ top: 0, behavior: 'smooth' });
+        openGuidePage(localGuide);
         return;
       }
       try {
@@ -537,9 +680,7 @@ function WrenchItGuideShell() {
           setGuides((prev) =>
             prev.some((g) => g.id === fetched.id) ? prev : [fetched, ...prev],
           );
-          setActiveGuide(fetched);
-          setActiveTab('guides');
-          window.scrollTo({ top: 0, behavior: 'smooth' });
+          openGuidePage(fetched);
           return;
         }
       } catch {
@@ -553,13 +694,12 @@ function WrenchItGuideShell() {
       setActiveGuide(null);
       setFocusedHelpQuestionId(item.targetId);
       setActiveTab('needs-help');
+      pushPath('/needs-help');
       window.scrollTo({ top: 0, behavior: 'smooth' });
       return;
     }
 
-    setActiveGuide(null);
-    setSelectedVehicleId(item.targetId);
-    setActiveTab('lookup');
+    openVehiclePage(item.targetId);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
@@ -944,6 +1084,7 @@ function WrenchItGuideShell() {
     );
     if (activeGuide?.id === guide.id) {
       setActiveGuide(null);
+      pushPath('/guides');
     }
     await reloadProfile();
     notify('Repair guide removed.');
@@ -952,8 +1093,28 @@ function WrenchItGuideShell() {
   const selectedVehicleObj =
     vehicles.find((v) => v.id === selectedVehicleId) || null;
 
+  useEffect(() => {
+    syncDocumentSeo({
+      tab: activeTab,
+      legalPage,
+      activeGuide,
+      selectedVehicle: selectedVehicleObj,
+      selectedVehicleFromUrl,
+      problems,
+      activeObdCode,
+    });
+  }, [
+    activeTab,
+    legalPage,
+    activeGuide,
+    selectedVehicleObj,
+    selectedVehicleFromUrl,
+    problems,
+    activeObdCode,
+  ]);
+
   return (
-    <div className="min-h-screen bg-[#0B0D10] text-slate-100 flex flex-col pb-16 md:pb-0 print:pb-0 print:bg-white print:text-slate-900">
+    <div className="min-h-screen bg-[#0B0D10] text-slate-100 flex flex-col pb-24 md:pb-0 print:pb-0 print:bg-white print:text-slate-900">
       <Header
         activeTab={activeTab}
         onNavigate={handleNavigate}
@@ -991,13 +1152,27 @@ function WrenchItGuideShell() {
       )}
 
       {toastMessage && (
-        <div className="fixed bottom-20 md:bottom-6 right-4 z-50 max-w-sm bg-[#18202C] border border-blue-500/40 text-white text-xs sm:text-sm font-medium px-4 py-3 rounded-xl shadow-xl print:hidden">
+        <div className="fixed bottom-20 md:bottom-6 left-4 right-4 sm:left-auto sm:right-4 z-50 sm:max-w-sm bg-[#18202C] border border-blue-500/40 text-white text-xs sm:text-sm font-medium px-4 py-3 rounded-xl shadow-xl print:hidden">
           {toastMessage}
         </div>
       )}
 
       <main className="flex-1 max-w-7xl w-full mx-auto px-4 md:px-6 pt-5 md:pt-8 print:px-0 print:pt-0 print:max-w-none">
-        {loadingCatalog && vehicles.length === 0 ? (
+        {legalPage ? (
+          <Suspense
+            fallback={
+              <div className="max-w-3xl mx-auto py-4">
+                <div className="h-96 rounded-2xl bg-[#131720] border border-white/10 animate-pulse" />
+              </div>
+            }
+          >
+            <LegalPageView
+              page={legalPage}
+              onNavigatePage={openLegalPage}
+              onBackHome={closeLegalPage}
+            />
+          </Suspense>
+        ) : loadingCatalog && vehicles.length === 0 ? (
           <div className="space-y-6 py-4">
             <div className="h-64 rounded-2xl bg-[#131720] border border-white/10 animate-pulse" />
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
@@ -1015,13 +1190,13 @@ function WrenchItGuideShell() {
             walletSavingsSummary={walletSavingsSummary}
             openQuestionsCount={helpQuestions.filter((q) => q.status === 'open').length}
             onSelectVehicle={(id) => {
-              setSelectedVehicleId(id);
-              setSelectedProblem(null);
+              openVehiclePage(id);
             }}
             onSelectProblem={(prob) => {
               setSelectedProblem(prob);
               setActiveGuide(null);
               setActiveTab('guides');
+              pushPath('/guides');
               window.scrollTo({ top: 0, behavior: 'smooth' });
             }}
             onSaveToGarage={handleSaveToGarage}
@@ -1048,6 +1223,11 @@ function WrenchItGuideShell() {
             vehicles={vehicles}
             problems={problems}
             selectedVehicle={selectedVehicleObj}
+            initialCodeQuery={activeObdCode}
+            onSelectCode={(code) => {
+              setActiveObdCode(code);
+              pushPath(code ? buildObdCodePath(code) : '/obd-codes');
+            }}
             onSelectVehicle={(id) => {
               setSelectedVehicleId(id);
               setSelectedProblem(null);
@@ -1056,6 +1236,7 @@ function WrenchItGuideShell() {
               setSelectedProblem(prob);
               setActiveGuide(null);
               setActiveTab('guides');
+              pushPath('/guides');
               window.scrollTo({ top: 0, behavior: 'smooth' });
             }}
             onAddProblem={handleAddProblem}
@@ -1074,7 +1255,10 @@ function WrenchItGuideShell() {
               isModerator={isModerator}
               walletSavingsSummary={walletSavingsSummary}
               onWalletSavingLogged={loadCommunityExtras}
-              onBack={() => setActiveGuide(null)}
+              onBack={() => {
+                setActiveGuide(null);
+                pushPath('/guides');
+              }}
               onGuideUpdated={(updated) => {
                 setActiveGuide(updated);
                 syncSavedOfflineGuideIfPresent(updated);
@@ -1092,10 +1276,11 @@ function WrenchItGuideShell() {
                 setViewingProfileUid(uid);
                 setActiveGuide(null);
                 setActiveTab('profile');
+                pushPath('/profile');
               }}
               onRequireAuth={() => setAuthModalOpen(true)}
               problemSeverity={problems.find((p) => p.id === activeGuide.problemId)?.severity}
-              onOpenSafetyModal={() => setLegalModalOpen(true)}
+              onOpenSafetyModal={() => openLegalPage('terms')}
             />
           ) : (
             <GuideListView
@@ -1104,10 +1289,7 @@ function WrenchItGuideShell() {
               selectedProblem={selectedProblem}
               walletSavingsSummary={walletSavingsSummary}
               onClearProblemFilter={() => setSelectedProblem(null)}
-              onOpenGuide={(g) => {
-                setActiveGuide(g);
-                window.scrollTo({ top: 0, behavior: 'smooth' });
-              }}
+              onOpenGuide={openGuidePage}
               isAdmin={isAdmin}
               onEditGuide={(g) => {
                 setEditingGuide(g);
@@ -1116,6 +1298,7 @@ function WrenchItGuideShell() {
               onOpenAuthorProfile={(uid) => {
                 setViewingProfileUid(uid);
                 setActiveTab('profile');
+                pushPath('/profile');
               }}
               onOpenPostFix={handleOpenPostFix}
             />
@@ -1159,8 +1342,7 @@ function WrenchItGuideShell() {
             onRequireAuth={() => setAuthModalOpen(true)}
             onOpenProfile={() => handleNavigate('profile')}
             onOpenVehicleProblems={(vehicleId) => {
-              setSelectedVehicleId(vehicleId);
-              setActiveTab('lookup');
+              openVehiclePage(vehicleId);
               window.scrollTo({ top: 0, behavior: 'smooth' });
             }}
             onOpenProblemGuides={(vehicleId, prob) => {
@@ -1168,6 +1350,7 @@ function WrenchItGuideShell() {
               setSelectedProblem(prob);
               setActiveGuide(null);
               setActiveTab('guides');
+              pushPath('/guides');
               window.scrollTo({ top: 0, behavior: 'smooth' });
             }}
             onOpenPostFix={(vehicle, problem) => handleOpenPostFix(vehicle, problem)}
@@ -1219,11 +1402,7 @@ function WrenchItGuideShell() {
             }}
             onToggleFollowVehicle={handleToggleFollowVehicle}
             onUnfollowById={handleUnfollowById}
-            onOpenGuide={(g) => {
-              setActiveGuide(g);
-              setActiveTab('guides');
-              window.scrollTo({ top: 0, behavior: 'smooth' });
-            }}
+            onOpenGuide={openGuidePage}
           />
         ) : activeTab === 'profile' ? (
           <ProfileView
@@ -1231,11 +1410,7 @@ function WrenchItGuideShell() {
             guides={guides}
             walletSavingsSummary={walletSavingsSummary}
             onBackToOwnProfile={() => setViewingProfileUid(null)}
-            onOpenGuide={(g) => {
-              setActiveGuide(g);
-              setActiveTab('guides');
-              window.scrollTo({ top: 0, behavior: 'smooth' });
-            }}
+            onOpenGuide={openGuidePage}
             onEditGuide={(g) => {
               setEditingGuide(g);
               setPostModalOpen(true);
@@ -1252,10 +1427,7 @@ function WrenchItGuideShell() {
             problems={problems}
             guides={guides}
             onRefreshCatalog={loadCatalog}
-            onOpenGuide={(g) => {
-              setActiveGuide(g);
-              setActiveTab('guides');
-            }}
+            onOpenGuide={openGuidePage}
           />
         ) : (
           <AdminDashboardView
@@ -1265,10 +1437,7 @@ function WrenchItGuideShell() {
             siteSettings={siteSettings}
             onRefreshCatalog={loadCatalog}
             onRefreshSettings={loadSettings}
-            onOpenGuide={(g) => {
-              setActiveGuide(g);
-              setActiveTab('guides');
-            }}
+            onOpenGuide={openGuidePage}
             onEditGuide={(g) => {
               setEditingGuide(g);
               setPostModalOpen(true);
@@ -1281,7 +1450,7 @@ function WrenchItGuideShell() {
       </main>
 
       <footer className="border-t border-white/10 mt-auto py-6 px-4 md:px-6 text-xs text-slate-500 print:hidden">
-        <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-3">
+        <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-3 text-center sm:text-left">
           <span>
             <span className="font-semibold text-slate-300">
               Wrench<span className="text-red-500">It</span>Guide
@@ -1289,27 +1458,54 @@ function WrenchItGuideShell() {
             · Community Vehicle Diagnostics &amp; Photo Repair Guides
           </span>
           <div className="flex flex-wrap items-center justify-center sm:justify-end gap-x-4 gap-y-2">
-            <button
-              type="button"
-              onClick={() => handleNavigate('lookup')}
+            <a
+              href="/"
+              onClick={(e) => {
+                if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey && e.button === 0) {
+                  e.preventDefault();
+                  handleNavigate('lookup');
+                }
+              }}
               className="hover:text-slate-300 transition-colors"
             >
               Vehicle Lookup
-            </button>
-            <button
-              type="button"
-              onClick={() => handleNavigate('obd-codes')}
+            </a>
+            <a
+              href="/obd-codes"
+              onClick={(e) => {
+                if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey && e.button === 0) {
+                  e.preventDefault();
+                  handleNavigate('obd-codes');
+                }
+              }}
               className="hover:text-slate-300 transition-colors"
             >
               OBD2 Codes
-            </button>
-            <button
-              type="button"
-              onClick={() => handleNavigate('guides')}
+            </a>
+            <a
+              href="/guides"
+              onClick={(e) => {
+                if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey && e.button === 0) {
+                  e.preventDefault();
+                  handleNavigate('guides');
+                }
+              }}
               className="hover:text-slate-300 transition-colors"
             >
               Repair Guides
-            </button>
+            </a>
+            <a
+              href="/needs-help"
+              onClick={(e) => {
+                if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey && e.button === 0) {
+                  e.preventDefault();
+                  handleNavigate('needs-help');
+                }
+              }}
+              className="hover:text-slate-300 transition-colors"
+            >
+              Needs Help
+            </a>
             <button
               type="button"
               onClick={() => handleNavigate('garage')}
@@ -1317,13 +1513,30 @@ function WrenchItGuideShell() {
             >
               My Garage
             </button>
-            <button
-              type="button"
-              onClick={() => setLegalModalOpen(true)}
-              className="hover:text-slate-300 transition-colors cursor-pointer"
+            <a
+              href="/terms"
+              onClick={(e) => {
+                if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey && e.button === 0) {
+                  e.preventDefault();
+                  openLegalPage('terms');
+                }
+              }}
+              className="hover:text-slate-300 transition-colors"
             >
-              Safety &amp; Terms / Privacy
-            </button>
+              Terms of Service
+            </a>
+            <a
+              href="/privacy"
+              onClick={(e) => {
+                if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey && e.button === 0) {
+                  e.preventDefault();
+                  openLegalPage('privacy');
+                }
+              }}
+              className="hover:text-slate-300 transition-colors"
+            >
+              Privacy Policy
+            </a>
             <button
               type="button"
               onClick={() => setManualTourOpen(true)}
@@ -1347,13 +1560,11 @@ function WrenchItGuideShell() {
 
       {authModalOpen && (
         <Suspense fallback={null}>
-          <AuthModal open={authModalOpen} onClose={() => setAuthModalOpen(false)} />
-        </Suspense>
-      )}
-
-      {legalModalOpen && (
-        <Suspense fallback={null}>
-          <LegalSafetyModal open={legalModalOpen} onClose={() => setLegalModalOpen(false)} />
+          <AuthModal
+            open={authModalOpen}
+            onClose={() => setAuthModalOpen(false)}
+            onOpenLegalPage={openLegalPage}
+          />
         </Suspense>
       )}
 

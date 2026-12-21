@@ -34,7 +34,7 @@ import {
   STARTER_VEHICLES,
   STARTER_WALLET_SAVINGS,
 } from '../data/seedCatalog';
-import { BOOTSTRAP_ADMIN_EMAIL, db, handleFirestoreError, OperationType } from '../lib/firebase';
+import { db, handleFirestoreError, isBootstrapAdminEmail, OperationType } from '../lib/firebase';
 import { deleteStoredMedia } from './uploadService';
 import {
   type AccountType,
@@ -382,7 +382,7 @@ function mapHelpAnswer(id: string, data: Record<string, unknown>): HelpAnswer {
 // ---------------------------------------------------------------------------
 export async function checkIsAdmin(user: User | null): Promise<boolean> {
   if (!user) return false;
-  if (user.email === BOOTSTRAP_ADMIN_EMAIL && user.emailVerified) {
+  if (isBootstrapAdminEmail(user.email) && user.emailVerified) {
     return true;
   }
   const path = `admins/${user.uid}`;
@@ -432,7 +432,7 @@ export async function ensureUserProfile(
       const safeUsername =
         username.length < VALIDATION_LIMITS.usernameMin ? `${username}_bay` : username;
       const photoUrl = clampStr(user.photoURL || '', VALIDATION_LIMITS.photoUrlMax);
-      const isBootstrapAdmin = user.email === BOOTSTRAP_ADMIN_EMAIL && user.emailVerified;
+      const isBootstrapAdmin = isBootstrapAdminEmail(user.email) && user.emailVerified;
       const accountType: AccountType =
         signupPrefs?.accountType === 'Mechanic' ? 'Mechanic' : 'DIYer';
       const certification = clampStr(
@@ -2163,6 +2163,7 @@ export async function submitGuideVote(
       if (repDelta !== 0) {
         batch.update(doc(db, 'users', guide.authorId), {
           reputationScore: Math.max(0, currentRep + repDelta),
+          lastRepRef: guide.id,
           updatedAt: serverTimestamp(),
         });
       }
@@ -3183,6 +3184,7 @@ export async function acceptHelpAnswer(
       const currentRep = Number((solverSnap.data() as Record<string, unknown>).reputationScore || 0);
       batch.update(doc(db, 'users', answer.authorId), {
         reputationScore: currentRep + 25,
+        lastRepRef: answer.id,
         updatedAt: serverTimestamp(),
       });
       awardedRep = true;

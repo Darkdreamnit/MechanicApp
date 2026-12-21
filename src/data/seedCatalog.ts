@@ -14,7 +14,7 @@ export const ADMIN_DIYER_BIO =
 export const ADMIN_DIYER_CERT = '10+ Years DIY Experience (Audi & Multi-Make)';
 
 export const MAIN_VEHICLE_ID = 'veh_2011_audi_a4';
-export const EVERYDAY_STARTER_SENTINEL_VEHICLE_ID = 'veh_starter_2018_honda_civic';
+export const EVERYDAY_STARTER_SENTINEL_VEHICLE_ID = 'veh_starter_2017_ford_explorer';
 
 export const ADMIN_AUTHOR_PROFILE: UserPublicProfile = {
   uid: 'admin_diyer_kevin',
@@ -159,6 +159,20 @@ export const STARTER_VEHICLES: Vehicle[] = [
     createdBy: ADMIN_AUTHOR_PROFILE.uid,
     createdAt: '2025-04-14T09:00:00.000Z',
     updatedAt: '2026-12-01T12:00:00.000Z',
+  },
+  {
+    id: 'veh_starter_2017_ford_explorer',
+    year: 2017,
+    make: 'Ford',
+    model: 'Explorer',
+    engine: '3.5L V6 / 3.5L EcoBoost',
+    trim: 'XLT / Limited / Sport',
+    bodyStyle: 'SUV',
+    problemCount: 6,
+    guideCount: 2,
+    createdBy: ADMIN_AUTHOR_PROFILE.uid,
+    createdAt: '2025-04-15T09:00:00.000Z',
+    updatedAt: '2026-12-20T09:00:00.000Z',
   },
 ];
 
@@ -493,6 +507,103 @@ export const STARTER_PROBLEMS: Problem[] = [
     createdByName: ADMIN_AUTHOR_PROFILE.username,
     createdAt: '2025-05-15T10:00:00.000Z',
     updatedAt: '2026-12-01T10:00:00.000Z',
+  },
+  // 2017 Ford Explorer (3.5L V6 / EcoBoost & Platform Engine Notes)
+  {
+    id: 'prob_starter_explorer_water_pump',
+    vehicleId: 'veh_starter_2017_ford_explorer',
+    category: 'Engine',
+    title: 'Internal Water Pump Failure & Oil-Coolant Mixing (2011–2019 3.5L V6)',
+    symptoms:
+      'Timing-chain-driven internal pump can dump coolant into the crankcase and contaminate oil. Watch for sweet cabin smells, frequent coolant top-offs, weep-hole drips, or milky oil on the dipstick ($2,500–$4,000 pump job, or $6,000–$8,000+ if engine replacement is needed).',
+    symptomTags: ['Fluid Leak', 'Warning Light'],
+    dtcCodes: ['P0128'],
+    severity: 'Safety Critical',
+    fixCount: 1,
+    createdBy: ADMIN_AUTHOR_PROFILE.uid,
+    createdByName: ADMIN_AUTHOR_PROFILE.username,
+    createdAt: '2025-05-16T10:00:00.000Z',
+    updatedAt: '2026-12-20T09:00:00.000Z',
+  },
+  {
+    id: 'prob_starter_explorer_timing_chain',
+    vehicleId: 'veh_starter_2017_ford_explorer',
+    category: 'Engine',
+    title: 'Timing Chain Stretch & Worn Guide Cassettes (3.5L EcoBoost / 4.0L V6)',
+    symptoms:
+      'Seen on 3.5L EcoBoost engines (notably 2013–2018) and older 4.0L/V6 complaint logs, causing cold-start metallic rattles and cam/crank timing faults (P0016/P0017). Independent timing chain and cassette replacements typically run $1,200–$2,500.',
+    symptomTags: ['Weird Noise', 'Warning Light'],
+    dtcCodes: ['P0016', 'P0017'],
+    severity: 'High',
+    fixCount: 0,
+    createdBy: ADMIN_AUTHOR_PROFILE.uid,
+    createdByName: ADMIN_AUTHOR_PROFILE.username,
+    createdAt: '2025-05-17T10:00:00.000Z',
+    updatedAt: '2026-12-20T09:00:00.000Z',
+  },
+  {
+    id: 'prob_starter_explorer_purge_valve',
+    vehicleId: 'veh_starter_2017_ford_explorer',
+    category: 'Engine',
+    title: 'EVAP Purge Valve Fault & Hard Starting After Refueling (3.5L EcoBoost)',
+    symptoms:
+      'Common on fifth-generation models (especially 3.5L EcoBoost). Stuck-open purge solenoid floods intake manifold with fuel vapor, triggering check engine lights (P0442/P0456/P1450), rough idle, and hard cranking or stalling right after refueling.',
+    symptomTags: ["Won't Start", 'Rough Idle / Stalling', 'Warning Light'],
+    dtcCodes: ['P0442', 'P0456', 'P1450'],
+    severity: 'Medium',
+    fixCount: 1,
+    createdBy: ADMIN_AUTHOR_PROFILE.uid,
+    createdByName: ADMIN_AUTHOR_PROFILE.username,
+    createdAt: '2025-05-18T10:00:00.000Z',
+    updatedAt: '2026-12-20T09:00:00.000Z',
+  },
+  {
+    id: 'prob_starter_explorer_manifold_leaks',
+    vehicleId: 'veh_starter_2017_ford_explorer',
+    category: 'Engine',
+    title: 'Manifold Cracks, Radiator Seepage & Valve Cover Coolant/Oil Leaks',
+    symptoms:
+      'Older V8 and legacy Explorer logs report cracked plastic intake manifolds, cracked exhaust manifolds ($600–$1,200 typical repair estimate), radiator leaks, and valve cover/oil gasket seepage causing burning odors or exhaust ticking.',
+    symptomTags: ['Fluid Leak', 'Weird Noise'],
+    dtcCodes: ['P0171', 'P0172'],
+    severity: 'Medium',
+    fixCount: 0,
+    createdBy: ADMIN_AUTHOR_PROFILE.uid,
+    createdByName: ADMIN_AUTHOR_PROFILE.username,
+    createdAt: '2025-05-19T10:00:00.000Z',
+    updatedAt: '2026-12-20T09:00:00.000Z',
+  },
+  {
+    id: 'prob_starter_explorer_idle_oil_pressure',
+    vehicleId: 'veh_starter_2017_ford_explorer',
+    category: 'Engine',
+    title: 'Rough Idle, Stalling & Oil-Pressure Fluctuations',
+    symptoms:
+      'Reported across Explorer complaint databases—rough or surging idle, sudden stalling at stops, and fluctuating low oil-pressure warnings often tied to cam/crank or oil-pressure sensors, fuel delivery, or internal bearing wear.',
+    symptomTags: ['Rough Idle / Stalling', 'Warning Light'],
+    dtcCodes: ['P0507', 'P0171'],
+    severity: 'High',
+    fixCount: 0,
+    createdBy: ADMIN_AUTHOR_PROFILE.uid,
+    createdByName: ADMIN_AUTHOR_PROFILE.username,
+    createdAt: '2025-05-20T10:00:00.000Z',
+    updatedAt: '2026-12-20T09:00:00.000Z',
+  },
+  {
+    id: 'prob_starter_explorer_bearing_knock',
+    vehicleId: 'veh_starter_2017_ford_explorer',
+    category: 'Engine',
+    title: 'Bottom-End Rod Knock & Bearing Failure (3.0L ST / High-Wear Note)',
+    symptoms:
+      'Deep lower-end knocking under light load and metallic debris in oil reported on Explorer ST 3.0L forum threads (including 2020–2022 examples), or on severely oil-diluted engines, sometimes requiring long-block engine replacement.',
+    symptomTags: ['Weird Noise', 'Warning Light'],
+    dtcCodes: [],
+    severity: 'Safety Critical',
+    fixCount: 0,
+    createdBy: ADMIN_AUTHOR_PROFILE.uid,
+    createdByName: ADMIN_AUTHOR_PROFILE.username,
+    createdAt: '2025-05-21T10:00:00.000Z',
+    updatedAt: '2026-12-20T09:00:00.000Z',
   },
 ];
 
@@ -913,6 +1024,120 @@ export const STARTER_GUIDES: RepairGuide[] = [
     createdAt: '2026-10-30T10:00:00.000Z',
     updatedAt: '2026-12-01T10:30:00.000Z',
   },
+  {
+    id: 'guide_starter_explorer_water_pump_1',
+    vehicleId: 'veh_starter_2017_ford_explorer',
+    problemId: 'prob_starter_explorer_water_pump',
+    vehicleLabel: '2017 Ford Explorer · 3.5L V6 / 3.5L EcoBoost',
+    problemTitle: 'Internal Water Pump Failure & Oil-Coolant Mixing (2011–2019 3.5L V6)',
+    category: 'Engine',
+    authorId: ADMIN_AUTHOR_PROFILE.uid,
+    authorName: ADMIN_AUTHOR_PROFILE.username,
+    authorPhotoUrl: ADMIN_AUTHOR_PROFILE.photoUrl,
+    authorReputation: 0,
+    authorVerified: false,
+    title: 'Inspecting the 3.5L V6 water pump weep hole & oil before engine damage',
+    summary:
+      'Catches early internal water pump seal failure on 2011–2019 3.5L Explorers before coolant dumps into the crankcase. Covers dipstick milkiness checks, alternator-area weep hole inspection, cooling system pressure testing, and when to tow immediately.',
+    difficulty: 'Beginner',
+    estimatedTime: '30-60 mins',
+    tools: [
+      'Inspection Mirror & Bright LED Flashlight',
+      'Cooling System Pressure Tester (Ford Adapter)',
+      'Clean White Paper Towel / Sample Cup',
+      'OBD2 Scanner (Check P0128 / Temp Data)',
+    ],
+    parts: [
+      'Ford Motorcraft Orange / Yellow Coolant (Top-off during testing)',
+      'OEM Motorcraft Water Pump & Timing Chain Kit (For full $2,500–$4,000 repair)',
+    ],
+    steps: [
+      {
+        stepNumber: 1,
+        title: 'Check oil dipstick & oil filler cap for milky emulsion',
+        instruction:
+          'Pull the engine oil dipstick and inspect the oil filler cap before starting. Thick tan milkshake residue or an unexplained rise on the dipstick means coolant is already entering the crankcase—do NOT drive the Explorer; tow it immediately to avoid bearing failure ($6,000–$8,000+ engine replacement).',
+      },
+      {
+        stepNumber: 2,
+        title: 'Inspect the block weep hole near the alternator',
+        instruction:
+          'With the engine off and cool, shine a flashlight and inspection mirror behind the alternator / A/C compressor bracket on the passenger side of the 3.5L block. Dried pink/orange crust or fresh coolant dripping from the weep port confirms the primary water pump shaft seal has failed.',
+      },
+      {
+        stepNumber: 3,
+        title: 'Pressure-test cold cooling system & plan timing-chain job',
+        instruction:
+          'Attach a radiator pressure tester to the degas bottle, pump to 15 PSI, and watch for pressure drop over 15 minutes while checking under the car. Because the pump is timing-chain-driven behind the front cover, plan to replace the timing chain, tensioner, and guides at the same time.',
+        torqueSpec: 'Front timing cover & pump bolts: verify factory Ford sequence during overhaul',
+      },
+    ],
+    photos: [],
+    ratingSum: 0,
+    ratingCount: 0,
+    averageRating: 0,
+    helpfulCount: 0,
+    commentCount: 0,
+    isVerifiedGuide: true,
+    createdAt: '2026-12-20T09:00:00.000Z',
+    updatedAt: '2026-12-20T09:00:00.000Z',
+  },
+  {
+    id: 'guide_starter_explorer_purge_valve_1',
+    vehicleId: 'veh_starter_2017_ford_explorer',
+    problemId: 'prob_starter_explorer_purge_valve',
+    vehicleLabel: '2017 Ford Explorer · 3.5L V6 / 3.5L EcoBoost',
+    problemTitle: 'EVAP Purge Valve Fault & Hard Starting After Refueling (3.5L EcoBoost)',
+    category: 'Engine',
+    authorId: ADMIN_AUTHOR_PROFILE.uid,
+    authorName: ADMIN_AUTHOR_PROFILE.username,
+    authorPhotoUrl: ADMIN_AUTHOR_PROFILE.photoUrl,
+    authorReputation: 0,
+    authorVerified: false,
+    title: 'Replaced stuck-open EVAP canister purge valve to fix post-refuel hard starts',
+    summary:
+      'Fixes rough idle and long cranking after filling the gas tank on 5th-gen 3.5L Explorers. Covers quick-disconnect fuel vapor clips, 8mm bracket bolts, blow-through leak test, and clearing P0456 / P1450.',
+    difficulty: 'Beginner',
+    estimatedTime: '15-30 mins',
+    tools: [
+      '8mm & 10mm Sockets + 1/4" Ratchet',
+      'Small Flathead Screwdriver (Quick-Connect Clips)',
+      'OBD2 Scan Tool',
+    ],
+    parts: [
+      'OEM Motorcraft EVAP Canister Purge Valve Assembly (Match VIN for 3.5L NA vs EcoBoost)',
+    ],
+    steps: [
+      {
+        stepNumber: 1,
+        title: 'Pull engine cover & disconnect negative battery or wait key-off',
+        instruction:
+          'Pop off the top plastic engine cover and locate the EVAP purge solenoid mounted near the intake manifold throttle body area with two molded nylon vapor lines and a 2-pin electrical connector.',
+      },
+      {
+        stepNumber: 2,
+        title: 'Unplug connector, release quick-connect tabs & remove old valve',
+        instruction:
+          'Press the electrical lock tab to unplug the harness, slide the colored locking tabs on both EVAP quick-connect fittings, remove the 8mm mounting bolts, and pull the valve free. Blow gently into the inlet port—if air passes freely with no power applied, the valve is stuck open.',
+        torqueSpec: 'Purge valve bracket 8mm bolts: snug to 71 in-lbs (8 Nm)',
+      },
+      {
+        stepNumber: 3,
+        title: 'Snap in new Motorcraft purge valve & clear EVAP codes',
+        instruction:
+          'Click both EVAP vapor lines onto the new valve until they lock firmly (tug gently to verify), reconnect the 2-pin plug, clear P0442/P0456/P1450 codes, and verify crisp startup after your next fuel fill-up.',
+      },
+    ],
+    photos: [],
+    ratingSum: 0,
+    ratingCount: 0,
+    averageRating: 0,
+    helpfulCount: 0,
+    commentCount: 0,
+    isVerifiedGuide: true,
+    createdAt: '2026-12-20T09:05:00.000Z',
+    updatedAt: '2026-12-20T09:05:00.000Z',
+  },
 ];
 
 export const STARTER_WALLET_SAVINGS: WalletSaving[] = [];
@@ -980,5 +1205,26 @@ export const STARTER_HELP_QUESTIONS: HelpQuestion[] = [
     acceptedSolverName: '',
     createdAt: '2026-12-13T11:30:00.000Z',
     updatedAt: '2026-12-13T11:30:00.000Z',
+  },
+  {
+    id: 'hq_starter_explorer_water_pump',
+    vehicleId: 'veh_starter_2017_ford_explorer',
+    vehicleLabel: '2017 Ford Explorer · 3.5L V6 / 3.5L EcoBoost',
+    category: 'Engine',
+    dtcCode: 'P0128',
+    symptomTag: 'Fluid Leak',
+    title: 'Sweet coolant smell + slow degas bottle drop at 105k miles — early 3.5L water pump leak?',
+    details:
+      'My 2017 Explorer 3.5L loses about half a cup of coolant every two weeks with zero puddles on the driveway and a faint sweet smell near the front passenger wheel. Oil still looks clean on the dipstick—should I stop driving before the internal pump dumps coolant into the crankcase?',
+    authorId: 'seed_owner_taylor',
+    authorName: 'Taylor_35V6',
+    authorVerified: false,
+    status: 'open',
+    answerCount: 0,
+    acceptedAnswerId: '',
+    acceptedSolverId: '',
+    acceptedSolverName: '',
+    createdAt: '2026-12-20T08:00:00.000Z',
+    updatedAt: '2026-12-20T08:00:00.000Z',
   },
 ];

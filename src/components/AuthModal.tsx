@@ -19,11 +19,12 @@ import {
 interface AuthModalProps {
   open: boolean;
   onClose: () => void;
+  onOpenLegalPage?: (page: 'terms' | 'privacy') => void;
 }
 
 type AuthMode = 'signin' | 'signup' | 'reset';
 
-export function AuthModal({ open, onClose }: AuthModalProps) {
+export function AuthModal({ open, onClose, onOpenLegalPage }: AuthModalProps) {
   const { signInWithGoogle, signInWithEmail, signUpWithEmail, sendResetEmail } = useAuth();
   const [mode, setMode] = useState<AuthMode>('signin');
   const [email, setEmail] = useState('');
@@ -129,12 +130,12 @@ export function AuthModal({ open, onClose }: AuthModalProps) {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4"
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/75 backdrop-blur-sm sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-label="Sign in to WrenchItGuide"
     >
-      <div className="w-full max-w-md max-h-[90vh] overflow-y-auto bg-[#131720] border border-white/10 rounded-2xl p-6 space-y-5 shadow-2xl">
+      <div className="w-full max-w-md max-h-[92dvh] overflow-y-auto bg-[#131720] border border-white/10 rounded-t-3xl sm:rounded-2xl p-5 sm:p-6 space-y-5 shadow-2xl">
         <div className="flex items-start justify-between gap-4">
           <div>
             <h2 className="text-xl font-semibold text-white">
@@ -412,7 +413,7 @@ export function AuthModal({ open, onClose }: AuthModalProps) {
           </button>
         </form>
 
-        <div className="flex items-center justify-between text-xs text-slate-400 pt-1">
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400 pt-1">
           {mode !== 'reset' ? (
             <button
               type="button"
@@ -440,6 +441,50 @@ export function AuthModal({ open, onClose }: AuthModalProps) {
           )}
           <span className="text-slate-500">Email verification protects posts</span>
         </div>
+
+        <p className="text-[11px] text-center text-slate-500 pt-2 border-t border-white/10 leading-relaxed">
+          By continuing, you agree to our{' '}
+          <a
+            href="/terms"
+            onClick={(e) => {
+              if (
+                onOpenLegalPage &&
+                !e.metaKey &&
+                !e.ctrlKey &&
+                !e.shiftKey &&
+                !e.altKey &&
+                e.button === 0
+              ) {
+                e.preventDefault();
+                onOpenLegalPage('terms');
+              }
+            }}
+            className="text-slate-300 hover:text-white underline underline-offset-2"
+          >
+            Terms of Service
+          </a>{' '}
+          and{' '}
+          <a
+            href="/privacy"
+            onClick={(e) => {
+              if (
+                onOpenLegalPage &&
+                !e.metaKey &&
+                !e.ctrlKey &&
+                !e.shiftKey &&
+                !e.altKey &&
+                e.button === 0
+              ) {
+                e.preventDefault();
+                onOpenLegalPage('privacy');
+              }
+            }}
+            className="text-slate-300 hover:text-white underline underline-offset-2"
+          >
+            Privacy Policy
+          </a>
+          .
+        </p>
       </div>
     </div>
   );

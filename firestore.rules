@@ -40,7 +40,11 @@ service cloud.firestore {
 
     function isAdmin() {
       return isVerifiedUser() && (
-        request.auth.token.email.lower() == 'pommellskevin@gmail.com' ||
+        (
+          'email' in request.auth.token &&
+          request.auth.token.email is string &&
+          request.auth.token.email.lower() in ['pommellskevin@gmail.com', 'wrenchitguide@gmail.com']
+        ) ||
         exists(/databases/$(database)/documents/admins/$(request.auth.uid))
       );
     }
@@ -62,13 +66,101 @@ service cloud.firestore {
 
     function isBootstrapAdminUser(uid) {
       return exists(/databases/$(database)/documents/users_private/$(uid)) &&
-        get(/databases/$(database)/documents/users_private/$(uid)).data.email.lower() == 'pommellskevin@gmail.com';
+        get(/databases/$(database)/documents/users_private/$(uid)).data.emailVerified == true &&
+        get(/databases/$(database)/documents/users_private/$(uid)).data.email.lower() in ['pommellskevin@gmail.com', 'wrenchitguide@gmail.com'];
     }
 
     function isPrivilegedUser(uid) {
       return isBootstrapAdminUser(uid) ||
         exists(/databases/$(database)/documents/admins/$(uid)) ||
         exists(/databases/$(database)/documents/moderators/$(uid));
+    }
+
+    function isSafeMediaUrl(url) {
+      return url is string &&
+        url.size() <= 500 &&
+        (
+          url == '' ||
+          url.matches('^https://[^\\s]+$') ||
+          url.matches('^http://[^\\s]+$') ||
+          url.matches('^media:[a-zA-Z0-9_\\-]{4,128}$') ||
+          url.matches('^/uploads/[a-zA-Z0-9._\\-]+$')
+        );
+    }
+
+    function matchesAuthEmail(email) {
+      return ('email' in request.auth.token && request.auth.token.email is string)
+        ? email.lower() == request.auth.token.email.lower()
+        : email == '';
+    }
+
+    function matchesAuthEmailVerified(flag) {
+      return ('email_verified' in request.auth.token && request.auth.token.email_verified is bool)
+        ? flag == request.auth.token.email_verified
+        : flag == false;
+    }
+
+    function voteRepPoints(voteData) {
+      return (voteData.helpful ? 10 : 0) + (voteData.stars >= 4 ? 5 : 0);
+    }
+
+    function isValidGuideVoteRepUpdateWithDoc(authorId, votePath, guidePath) {
+      let prevPoints = exists(votePath) ? voteRepPoints(get(votePath).data) : 0;
+      let nextPoints = voteRepPoints(getAfter(votePath).data);
+      let delta = nextPoints - prevPoints;
+      let expected = existing().reputationScore + delta;
+      return get(guidePath).data.authorId == authorId &&
+        getAfter(votePath).data.updatedAt == request.time &&
+        delta != 0 &&
+        incoming().reputationScore == (expected < 0 ? 0 : expected);
+    }
+
+    function isValidGuideVoteRepUpdate(authorId, refId) {
+      let votePath = /databases/$(database)/documents/guide_votes/$(refId + '_' + request.auth.uid);
+      let guidePath = /databases/$(database)/documents/guides/$(refId);
+      return exists(guidePath) &&
+        existsAfter(votePath) &&
+        isValidGuideVoteRepUpdateWithDoc(authorId, votePath, guidePath);
+    }
+
+    function isValidAcceptedAnswerRepUpdate(solverId, refId) {
+      let answerPath = /databases/$(database)/documents/help_answers/$(refId);
+      return exists(answerPath) &&
+        existsAfter(answerPath) &&
+        get(answerPath).data.authorId == solverId &&
+        get(answerPath).data.isAccepted == false &&
+        getAfter(answerPath).data.isAccepted == true &&
+        getAfter(answerPath).data.updatedAt == request.time &&
+        incoming().reputationScore == existing().reputationScore + 25;
+    }
+
+    function isValidGuideRatingUpdateWithDoc(votePath) {
+      let prevStars = exists(votePath) ? get(votePath).data.stars : 0;
+      let prevHelpful = exists(votePath) ? get(votePath).data.helpful : false;
+      let nextStars = getAfter(votePath).data.stars;
+      let nextHelpful = getAfter(votePath).data.helpful;
+      let expectedSum = existing().ratingSum - prevStars + nextStars;
+      let countDelta = (prevStars == 0 && nextStars > 0) ? 1 : ((prevStars > 0 && nextStars == 0) ? -1 : 0);
+      let helpfulDelta = (!prevHelpful && nextHelpful) ? 1 : ((prevHelpful && !nextHelpful) ? -1 : 0);
+      let expectedCount = existing().ratingCount + countDelta;
+      let expectedHelpful = existing().helpfulCount + helpfulDelta;
+      return getAfter(votePath).data.updatedAt == request.time &&
+        incoming().ratingSum == (expectedSum < 0 ? 0 : expectedSum) &&
+        incoming().ratingCount == (expectedCount < 0 ? 0 : expectedCount) &&
+        incoming().helpfulCount == (expectedHelpful < 0 ? 0 : expectedHelpful) &&
+        (
+          incoming().ratingCount == 0
+            ? incoming().averageRating == 0
+            : (
+                incoming().averageRating >= (incoming().ratingSum / incoming().ratingCount) - 0.11 &&
+                incoming().averageRating <= (incoming().ratingSum / incoming().ratingCount) + 0.11
+              )
+        );
+    }
+
+    function isValidGuideRatingUpdate(guideId) {
+      let votePath = /databases/$(database)/documents/guide_votes/$(guideId + '_' + request.auth.uid);
+      return existsAfter(votePath) && isValidGuideRatingUpdateWithDoc(votePath);
     }
 
     function isValidCategory(cat) {
@@ -105,11 +197,11 @@ service cloud.firestore {
         ]) &&
         data.keys().hasOnly([
           'uid', 'username', 'photoUrl', 'bio', 'accountType', 'certification', 'reputationScore',
-          'guidesCount', 'isVerifiedMechanic', 'isSuspended', 'joinedAt', 'updatedAt'
+          'guidesCount', 'isVerifiedMechanic', 'isSuspended', 'lastRepRef', 'joinedAt', 'updatedAt'
         ]) &&
         isValidId(data.uid) &&
         data.username is string && data.username.size() >= 2 && data.username.size() <= 40 &&
-        data.photoUrl is string && data.photoUrl.size() <= 500 &&
+        isSafeMediaUrl(data.photoUrl) &&
         data.bio is string && data.bio.size() <= 300 &&
         (!('accountType' in data) || data.accountType in ['DIYer', 'Mechanic']) &&
         (!('certification' in data) || (data.certification is string && data.certification.size() <= 160)) &&
@@ -117,6 +209,7 @@ service cloud.firestore {
         data.guidesCount is int && data.guidesCount >= 0 && data.guidesCount <= 100000 &&
         data.isVerifiedMechanic is bool &&
         data.isSuspended is bool &&
+        (!('lastRepRef' in data) || isValidId(data.lastRepRef)) &&
         data.joinedAt is timestamp &&
         data.updatedAt is timestamp;
     }
@@ -241,7 +334,7 @@ service cloud.firestore {
         isValidCategory(data.category) &&
         isValidId(data.authorId) &&
         data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 50 &&
-        data.authorPhotoUrl is string && data.authorPhotoUrl.size() <= 500 &&
+        isSafeMediaUrl(data.authorPhotoUrl) &&
         data.authorReputation is int && data.authorReputation >= 0 && data.authorReputation <= 1000000 &&
         data.authorVerified is bool &&
         data.title is string && data.title.size() >= 5 && data.title.size() <= 140 &&
@@ -591,16 +684,20 @@ service cloud.firestore {
             isVerifiedUser() &&
             request.auth.uid != userId &&
             isNotSuspended() &&
-            incoming().diff(existing()).affectedKeys().hasOnly(['reputationScore', 'updatedAt']) &&
-            incoming().reputationScore >= existing().reputationScore - 15 &&
-            incoming().reputationScore <= existing().reputationScore + 25
+            incoming().diff(existing()).affectedKeys().hasOnly(['reputationScore', 'lastRepRef', 'updatedAt']) &&
+            'lastRepRef' in incoming() &&
+            isValidId(incoming().lastRepRef) &&
+            (
+              isValidGuideVoteRepUpdate(userId, incoming().lastRepRef) ||
+              isValidAcceptedAnswerRepUpdate(userId, incoming().lastRepRef)
+            )
           )
         );
 
       allow delete: if isValidId(userId) && isAdmin();
     }
 
-    // 2. Private User PII (strict owner or admin only)
+    // 2. Private User PII (strict owner or admin only; email/verified must match Auth token)
     match /users_private/{userId} {
       allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
       allow list: if isAdmin();
@@ -611,7 +708,13 @@ service cloud.firestore {
         incoming().uid == userId &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time &&
-        (isOwner(userId) || isAdmin());
+        (
+          isAdmin() || (
+            isOwner(userId) &&
+            matchesAuthEmail(incoming().email) &&
+            matchesAuthEmailVerified(incoming().emailVerified)
+          )
+        );
 
       allow update: if isSignedIn() &&
         isValidId(userId) &&
@@ -619,8 +722,14 @@ service cloud.firestore {
         incoming().uid == existing().uid &&
         incoming().createdAt == existing().createdAt &&
         incoming().updatedAt == request.time &&
-        (isOwner(userId) || isAdmin()) &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['email', 'emailVerified', 'updatedAt']);
+        incoming().diff(existing()).affectedKeys().hasOnly(['email', 'emailVerified', 'updatedAt']) &&
+        (
+          isAdmin() || (
+            isOwner(userId) &&
+            matchesAuthEmail(incoming().email) &&
+            matchesAuthEmailVerified(incoming().emailVerified)
+          )
+        );
 
       allow delete: if isValidId(userId) && isAdmin();
     }
@@ -671,18 +780,22 @@ service cloud.firestore {
         incoming().updatedAt == request.time &&
         isNotSuspended();
 
-      allow update: if isVerifiedUser() &&
-        isValidId(garageCarId) &&
+      allow update: if isValidId(garageCarId) &&
         isValidGarageCar(incoming()) &&
         incoming().id == existing().id &&
         incoming().ownerId == existing().ownerId &&
         incoming().createdAt == existing().createdAt &&
         incoming().updatedAt == request.time &&
-        (existing().ownerId == request.auth.uid || isAdmin()) &&
         incoming().diff(existing()).affectedKeys().hasOnly([
           'vehicleId', 'year', 'make', 'model', 'engine', 'nickname', 'mileage', 'updatedAt'
         ]) &&
-        isNotSuspended();
+        (
+          isAdmin() || (
+            isVerifiedUser() &&
+            existing().ownerId == request.auth.uid &&
+            isNotSuspended()
+          )
+        );
 
       allow delete: if isSignedIn() && isValidId(garageCarId) &&
         (existing().ownerId == request.auth.uid || isAdmin());
@@ -833,13 +946,7 @@ service cloud.firestore {
             incoming().diff(existing()).affectedKeys().hasOnly([
               'ratingSum', 'ratingCount', 'averageRating', 'helpfulCount', 'updatedAt'
             ]) &&
-            incoming().ratingSum >= existing().ratingSum - 5 &&
-            incoming().ratingSum <= existing().ratingSum + 5 &&
-            incoming().ratingCount >= existing().ratingCount &&
-            incoming().ratingCount <= existing().ratingCount + 1 &&
-            incoming().helpfulCount >= existing().helpfulCount - 1 &&
-            incoming().helpfulCount <= existing().helpfulCount + 1 &&
-            existsAfter(/databases/$(database)/documents/guide_votes/$(guideId + '_' + request.auth.uid))
+            isValidGuideRatingUpdate(guideId)
           ) ||
           (
             isNotSuspended() &&
@@ -1059,6 +1166,9 @@ service cloud.firestore {
             incoming().acceptedAnswerId.size() >= 1 &&
             incoming().acceptedSolverId.size() >= 1 &&
             incoming().acceptedSolverId != existing().authorId &&
+            exists(/databases/$(database)/documents/help_answers/$(incoming().acceptedAnswerId)) &&
+            get(/databases/$(database)/documents/help_answers/$(incoming().acceptedAnswerId)).data.questionId == questionId &&
+            get(/databases/$(database)/documents/help_answers/$(incoming().acceptedAnswerId)).data.authorId == incoming().acceptedSolverId &&
             incoming().diff(existing()).affectedKeys().hasOnly([
               'status', 'acceptedAnswerId', 'acceptedSolverId', 'acceptedSolverName', 'updatedAt'
             ])
@@ -1138,8 +1248,10 @@ service cloud.firestore {
 
     // 17. Vehicle Follow Subscriptions (deterministic composite ID: vehicleId_followerId)
     match /vehicle_follows/{followId} {
-      allow get: if isSignedIn() && isValidVoteId(followId);
-      allow list: if isSignedIn();
+      allow get: if isSignedIn() && isValidVoteId(followId) &&
+        (resource == null || existing().followerId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() &&
+        (existing().followerId == request.auth.uid || isAdmin() || (isVerifiedUser() && isNotSuspended()));
 
       allow create: if isVerifiedUser() &&
         isNotSuspended() &&
@@ -1177,17 +1289,24 @@ service cloud.firestore {
         exists(/databases/$(database)/documents/users/$(incoming().recipientId)) && (
           (
             incoming().targetType == 'guide' &&
-            existsAfter(/databases/$(database)/documents/guides/$(incoming().targetId)) && (
-              incoming().type in ['comment_reply', 'guide_comment', 'new_guide'] ||
+            exists(/databases/$(database)/documents/guides/$(incoming().targetId)) && (
+              incoming().type == 'comment_reply' ||
+              (
+                incoming().type == 'guide_comment' &&
+                get(/databases/$(database)/documents/guides/$(incoming().targetId)).data.authorId == incoming().recipientId
+              ) ||
+              (
+                incoming().type == 'new_guide' &&
+                get(/databases/$(database)/documents/guides/$(incoming().targetId)).data.authorId == request.auth.uid &&
+                exists(/databases/$(database)/documents/vehicle_follows/$(get(/databases/$(database)/documents/guides/$(incoming().targetId)).data.vehicleId + '_' + incoming().recipientId))
+              ) ||
               (
                 incoming().type == 'guide_vote' &&
-                exists(/databases/$(database)/documents/guides/$(incoming().targetId)) &&
                 get(/databases/$(database)/documents/guides/$(incoming().targetId)).data.authorId == incoming().recipientId &&
                 exists(/databases/$(database)/documents/guide_votes/$(incoming().targetId + '_' + request.auth.uid))
               ) ||
               (
                 incoming().type == 'wallet_saved' &&
-                exists(/databases/$(database)/documents/guides/$(incoming().targetId)) &&
                 exists(/databases/$(database)/documents/wallet_savings/$(incoming().targetId + '_' + request.auth.uid)) &&
                 exists(/databases/$(database)/documents/vehicle_follows/$(get(/databases/$(database)/documents/guides/$(incoming().targetId)).data.vehicleId + '_' + incoming().recipientId))
               )
@@ -1195,8 +1314,21 @@ service cloud.firestore {
           ) ||
           (
             incoming().targetType == 'help_question' &&
-            incoming().type in ['help_answer', 'answer_accepted'] &&
-            existsAfter(/databases/$(database)/documents/help_questions/$(incoming().targetId))
+            exists(/databases/$(database)/documents/help_questions/$(incoming().targetId)) && (
+              (
+                incoming().type == 'help_answer' &&
+                get(/databases/$(database)/documents/help_questions/$(incoming().targetId)).data.authorId == incoming().recipientId
+              ) ||
+              (
+                incoming().type == 'answer_accepted' &&
+                get(/databases/$(database)/documents/help_questions/$(incoming().targetId)).data.status == 'solved' &&
+                get(/databases/$(database)/documents/help_questions/$(incoming().targetId)).data.acceptedSolverId == incoming().recipientId &&
+                (
+                  get(/databases/$(database)/documents/help_questions/$(incoming().targetId)).data.authorId == request.auth.uid ||
+                  isStaff()
+                )
+              )
+            )
           )
         );
 
@@ -1240,9 +1372,7 @@ service cloud.firestore {
         exists(/databases/$(database)/documents/garage_cars/$(incoming().garageCarId)) &&
         get(/databases/$(database)/documents/garage_cars/$(incoming().garageCarId)).data.ownerId == request.auth.uid;
 
-      allow update: if isVerifiedUser() &&
-        isNotSuspended() &&
-        isValidId(serviceLogId) &&
+      allow update: if isValidId(serviceLogId) &&
         isValidServiceLog(incoming()) &&
         incoming().id == existing().id &&
         incoming().ownerId == existing().ownerId &&
@@ -1250,11 +1380,17 @@ service cloud.firestore {
         incoming().vehicleId == existing().vehicleId &&
         incoming().createdAt == existing().createdAt &&
         incoming().updatedAt == request.time &&
-        (existing().ownerId == request.auth.uid || isAdmin()) &&
         incoming().diff(existing()).affectedKeys().hasOnly([
           'serviceType', 'title', 'mileage', 'intervalMiles', 'intervalMonths',
           'serviceDate', 'costDollars', 'notes', 'updatedAt'
-        ]);
+        ]) &&
+        (
+          isAdmin() || (
+            isVerifiedUser() &&
+            existing().ownerId == request.auth.uid &&
+            isNotSuspended()
+          )
+        );
 
       allow delete: if isSignedIn() && isValidId(serviceLogId) &&
         (existing().ownerId == request.auth.uid || isAdmin());

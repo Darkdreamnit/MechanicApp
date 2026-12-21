@@ -1239,34 +1239,34 @@ export function GuideDetailView({
 
       {/* Torque Specs Quick-Reference Summary */}
       {torqueSpecs.length > 0 && (
-        <section className="bg-[#131720] border border-white/10 rounded-2xl p-5 sm:p-6 space-y-3">
-          <div className="flex items-center justify-between gap-2">
-            <h2 className="text-base font-semibold text-white inline-flex items-center gap-2">
-              <Gauge className="w-4 h-4 text-[#F97316]" />
-              Torque Specs Quick Reference
+        <section className="bg-[#131720] border border-white/10 rounded-2xl p-4 sm:p-6 space-y-3 overflow-hidden">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-base font-semibold text-white inline-flex items-center gap-2 min-w-0">
+              <Gauge className="w-4 h-4 text-[#F97316] shrink-0" />
+              <span>Torque Specs Quick Reference</span>
             </h2>
-            <span className="text-xs text-slate-400 tabular-nums">
+            <span className="text-xs text-slate-400 tabular-nums shrink-0 whitespace-nowrap">
               {torqueSpecs.length} {torqueSpecs.length === 1 ? 'fastener' : 'fasteners'}
             </span>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
             {torqueSpecs.map((step) => (
               <div
                 key={`torque-summary-${step.stepNumber}`}
-                className="print-torque flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl bg-[#0B0D10] border border-[#F97316]/30"
+                className="print-torque flex flex-col justify-between gap-1.5 min-w-0 px-3.5 py-3 rounded-xl bg-[#0B0D10] border border-[#F97316]/30"
               >
-                <div className="min-w-0">
-                  <div className="text-xs text-slate-400 tabular-nums">
+                <div className="flex items-baseline gap-2 min-w-0">
+                  <span className="text-[11px] font-mono text-slate-400 tabular-nums shrink-0 whitespace-nowrap">
                     Step {step.stepNumber}
-                  </div>
-                  <div className="text-xs sm:text-sm font-medium text-slate-200 truncate">
+                  </span>
+                  <span className="text-xs sm:text-sm font-medium text-slate-200 leading-snug break-words min-w-0">
                     {step.title}
-                  </div>
+                  </span>
                 </div>
-                <span className="font-mono text-xs sm:text-sm font-semibold text-[#F97316] shrink-0">
+                <div className="font-mono text-xs sm:text-sm font-semibold text-[#F97316] leading-snug break-words">
                   {step.torqueSpec}
-                </span>
+                </div>
               </div>
             ))}
           </div>
@@ -1814,10 +1814,12 @@ export function GuideDetailView({
                           {step.instruction}
                         </p>
                         {step.torqueSpec && step.torqueSpec.trim() && (
-                          <div className="print-torque inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-[#F97316]/10 border border-[#F97316]/30 text-xs text-amber-200">
-                            <Gauge className="w-3.5 h-3.5 text-[#F97316] shrink-0" />
-                            <span>Torque Spec:</span>
-                            <span className="font-mono font-semibold text-white">
+                          <div className="print-torque flex flex-wrap items-start sm:items-center gap-x-2 gap-y-1 w-fit max-w-full px-3 py-1.5 rounded-lg bg-[#F97316]/10 border border-[#F97316]/30 text-xs text-amber-200">
+                            <span className="inline-flex items-center gap-1.5 shrink-0">
+                              <Gauge className="w-3.5 h-3.5 text-[#F97316] shrink-0" />
+                              <span>Torque Spec:</span>
+                            </span>
+                            <span className="font-mono font-semibold text-white leading-snug break-words min-w-0">
                               {step.torqueSpec}
                             </span>
                           </div>
@@ -2127,7 +2129,7 @@ export function GuideDetailView({
                 <div
                   key={cmt.id}
                   className={`py-4 space-y-1.5 ${
-                    cmt.parentCommentId ? 'pl-4 border-l-2 border-blue-500/30 ml-1' : ''
+                    cmt.parentCommentId ? 'pl-3 sm:pl-4 border-l-2 border-blue-500/30 ml-0.5 sm:ml-1' : ''
                   }`}
                 >
                   <div className="flex items-center justify-between gap-3 text-xs text-slate-400">
@@ -2217,14 +2219,14 @@ export function GuideDetailView({
       {/* Report Content Modal */}
       {reportTarget && (
         <div
-          className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4 print:hidden"
+          className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-end sm:items-center justify-center sm:p-4 print:hidden"
           role="dialog"
           aria-modal="true"
           aria-labelledby="report-modal-title"
           onClick={() => setReportTarget(null)}
         >
           <div
-            className="w-full max-w-md bg-[#131720] border border-white/10 rounded-2xl p-5 sm:p-6 space-y-4"
+            className="w-full max-w-md max-h-[90dvh] overflow-y-auto bg-[#131720] border border-white/10 rounded-t-3xl sm:rounded-2xl p-5 sm:p-6 space-y-4"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between">
@@ -2344,7 +2346,7 @@ export function GuideDetailView({
               src={lightboxUrl.url}
               alt={lightboxUrl.caption}
               referrerPolicy="no-referrer"
-              className="w-full max-h-[75vh] object-contain bg-black"
+              className="w-full max-h-[75dvh] object-contain bg-black"
             />
           </div>
         </div>

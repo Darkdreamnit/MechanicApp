@@ -306,7 +306,7 @@ export function PostGuideModal({
       aria-modal="true"
       aria-label={editingGuide ? 'Edit repair guide' : 'Post your fix'}
     >
-      <div className="w-full max-w-2xl max-h-[92vh] bg-[#131720] border border-white/10 rounded-t-3xl sm:rounded-2xl flex flex-col overflow-hidden">
+      <div className="w-full max-w-2xl max-h-[92dvh] bg-[#131720] border border-white/10 rounded-t-3xl sm:rounded-2xl flex flex-col overflow-hidden">
         {/* Sticky Modal Header */}
         <div className="px-5 py-4 border-b border-white/10 flex items-center justify-between gap-4 shrink-0">
           <div>

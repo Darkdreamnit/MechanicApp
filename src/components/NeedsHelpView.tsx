@@ -397,7 +397,7 @@ export function NeedsHelpView({
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Search car, OBD-II code, symptom..."
-              className="min-h-[40px] px-3.5 rounded-xl bg-[#0B0D10] border border-white/10 text-xs text-white placeholder:text-slate-500 min-w-[220px]"
+              className="min-h-[40px] px-3.5 rounded-xl bg-[#0B0D10] border border-white/10 text-xs text-white placeholder:text-slate-500 w-full sm:w-auto sm:min-w-[220px]"
             />
           </div>
         </div>
@@ -701,12 +701,12 @@ export function NeedsHelpView({
       {/* Ask a Question Modal */}
       {askOpen && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4"
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/75 backdrop-blur-sm sm:p-4"
           role="dialog"
           aria-modal="true"
           aria-label="Ask a troubleshooting question"
         >
-          <div className="w-full max-w-lg max-h-[90vh] overflow-y-auto bg-[#131720] border border-white/10 rounded-2xl p-6 space-y-4">
+          <div className="w-full max-w-lg max-h-[90dvh] overflow-y-auto bg-[#131720] border border-white/10 rounded-t-3xl sm:rounded-2xl p-5 sm:p-6 space-y-4">
             <div className="flex items-start justify-between gap-4">
               <div>
                 <h2 className="text-lg font-semibold text-white">Ask for Troubleshooting Help</h2>

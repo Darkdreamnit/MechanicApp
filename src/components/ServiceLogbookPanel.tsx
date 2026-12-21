@@ -621,7 +621,7 @@ export function ServiceLogbookPanel({
           aria-modal="true"
           aria-label={editingLog ? 'Edit service log entry' : 'Log maintenance service'}
         >
-          <div className="w-full max-w-lg max-h-[92vh] overflow-y-auto bg-[#131720] border border-white/10 rounded-t-3xl sm:rounded-2xl p-6 space-y-4">
+          <div className="w-full max-w-lg max-h-[92dvh] overflow-y-auto bg-[#131720] border border-white/10 rounded-t-3xl sm:rounded-2xl p-5 sm:p-6 space-y-4">
             <div className="flex items-start justify-between gap-4">
               <div>
                 <h3 className="text-lg font-semibold text-white flex items-center gap-2">
@@ -682,7 +682,7 @@ export function ServiceLogbookPanel({
                 </label>
               )}
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <label className="block space-y-1">
                   <span className="text-xs font-medium text-slate-300">Mileage Done</span>
                   <input
@@ -707,7 +707,7 @@ export function ServiceLogbookPanel({
                 </label>
               </div>
 
-              <div className="grid grid-cols-3 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <label className="block space-y-1">
                   <span className="text-xs font-medium text-slate-300">Remind Every (mi)</span>
                   <input

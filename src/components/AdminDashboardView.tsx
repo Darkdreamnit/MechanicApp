@@ -17,7 +17,7 @@ import {
   Wrench,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
-import { BOOTSTRAP_ADMIN_EMAIL } from '../lib/firebase';
+import { isBootstrapAdminEmail } from '../lib/firebase';
 import {
   createVehicle,
   deleteGuideComment,
@@ -540,7 +540,7 @@ export function AdminDashboardView({
 
       {/* Workspace Split: Sidebar Tabs + Main Console */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        <aside className="lg:col-span-3 bg-[#131720] border border-white/10 rounded-2xl p-2 flex lg:flex-col gap-1 overflow-x-auto">
+        <aside className="lg:col-span-3 min-w-0 max-w-full bg-[#131720] border border-white/10 rounded-2xl p-2 flex lg:flex-col gap-1 overflow-x-auto">
           {navTabs.map((tab) => {
             const Icon = tab.icon;
             const active = section === tab.id;
@@ -549,7 +549,7 @@ export function AdminDashboardView({
                 key={tab.id}
                 type="button"
                 onClick={() => setSection(tab.id)}
-                className={`min-h-[44px] px-3.5 rounded-xl flex items-center gap-2.5 text-xs sm:text-sm font-medium whitespace-nowrap transition-colors cursor-pointer ${
+                className={`min-h-[44px] px-3.5 rounded-xl flex items-center gap-2.5 text-xs sm:text-sm font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
                   active
                     ? 'bg-blue-600 text-white'
                     : 'text-slate-300 hover:bg-white/5 hover:text-white'
@@ -562,7 +562,7 @@ export function AdminDashboardView({
           })}
         </aside>
 
-        <div className="lg:col-span-9 space-y-6">
+        <div className="lg:col-span-9 min-w-0 space-y-6">
           {/* 1. OVERVIEW & SETTINGS */}
           {section === 'overview' && (
             <div className="space-y-6">
@@ -1005,7 +1005,204 @@ export function AdminDashboardView({
                 />
               </div>
 
-              <div className="overflow-x-auto">
+              {/* Mobile stacked user cards */}
+              <div className="md:hidden divide-y divide-white/10">
+                {filteredUsers.map((u) => {
+                  const priv = privateUsers[u.uid];
+                  const email = priv?.email || '—';
+                  const isBootstrap = isBootstrapAdminEmail(email);
+                  const isRoleAdmin = isBootstrap || Boolean(admins[u.uid]);
+                  const isRoleModerator = !isRoleAdmin && Boolean(moderators[u.uid]);
+                  const roleLabel = isRoleAdmin
+                    ? 'Admin'
+                    : isRoleModerator
+                      ? 'Moderator'
+                      : 'Member';
+
+                  return (
+                    <div key={`m-${u.uid}`} className="p-4 space-y-3 text-xs">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="font-semibold text-white truncate">{u.username}</div>
+                          <div className="text-[11px] text-slate-400">
+                            <span
+                              className={
+                                isRoleAdmin
+                                  ? 'text-amber-300 font-medium'
+                                  : isRoleModerator
+                                    ? 'text-blue-300 font-medium'
+                                    : 'text-slate-400'
+                              }
+                            >
+                              {roleLabel}
+                            </span>
+                            {' · '}
+                            <span>{u.accountType}</span>
+                            {u.isVerifiedMechanic ? ' · Verified Mechanic' : ''}
+                          </div>
+                          <div className="text-[11px] text-slate-400 font-mono truncate mt-0.5">
+                            {email}
+                          </div>
+                          {u.certification && (
+                            <div className="text-[11px] text-blue-300 mt-0.5 truncate">
+                              Certs: {u.certification}
+                            </div>
+                          )}
+                        </div>
+                        <span
+                          className={`shrink-0 font-medium ${
+                            u.isSuspended ? 'text-red-400' : 'text-emerald-400'
+                          }`}
+                        >
+                          {u.isSuspended ? 'Suspended' : 'Active'}
+                        </span>
+                      </div>
+
+                      <div className="flex items-center gap-3 text-[11px] text-slate-400 tabular-nums">
+                        <span>
+                          Rep <strong className="text-[#F97316]">{u.reputationScore}</strong>
+                        </span>
+                        <span>·</span>
+                        <span>
+                          Guides <strong className="text-slate-200">{u.guidesCount}</strong>
+                        </span>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            await adminUpdateUser(u.uid, {
+                              isVerifiedMechanic: !u.isVerifiedMechanic,
+                            });
+                            await loadAdminData();
+                          }}
+                          className={`min-h-[36px] px-2.5 rounded-lg border text-[11px] font-medium whitespace-nowrap transition-colors ${
+                            u.isVerifiedMechanic
+                              ? 'bg-blue-600/20 border-blue-500/40 text-blue-300'
+                              : 'bg-[#0B0D10] border-white/10 text-slate-300 hover:text-white'
+                          }`}
+                        >
+                          <ShieldCheck className="w-3.5 h-3.5 inline mr-1" />
+                          {u.isVerifiedMechanic ? 'Verified' : 'Verify'}
+                        </button>
+
+                        {!isRoleAdmin && (
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              setErrorMsg(null);
+                              setStatusMsg(null);
+                              try {
+                                const granting = !moderators[u.uid];
+                                await adminSetModeratorRole(
+                                  u.uid,
+                                  u.username,
+                                  firebaseUser.uid,
+                                  granting,
+                                );
+                                setStatusMsg(
+                                  granting
+                                    ? `${u.username} is now a Moderator.`
+                                    : `Revoked Moderator role from ${u.username}.`,
+                                );
+                                await loadAdminData();
+                              } catch (err) {
+                                setErrorMsg(
+                                  err instanceof Error ? err.message : 'Failed to update Moderator role.',
+                                );
+                              }
+                            }}
+                            className={`min-h-[36px] px-2.5 rounded-lg border text-[11px] font-medium whitespace-nowrap transition-colors ${
+                              isRoleModerator
+                                ? 'bg-blue-500/20 border-blue-400/40 text-blue-200'
+                                : 'bg-[#0B0D10] border-white/10 text-slate-300 hover:text-white'
+                            }`}
+                          >
+                            {isRoleModerator ? 'Revoke Mod' : 'Make Mod'}
+                          </button>
+                        )}
+
+                        {!isBootstrap && (
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              setErrorMsg(null);
+                              setStatusMsg(null);
+                              try {
+                                const grantingAdmin = !admins[u.uid];
+                                await adminSetAdminRole(
+                                  u.uid,
+                                  email,
+                                  firebaseUser.uid,
+                                  grantingAdmin,
+                                );
+                                if (grantingAdmin && moderators[u.uid]) {
+                                  await adminSetModeratorRole(
+                                    u.uid,
+                                    u.username,
+                                    firebaseUser.uid,
+                                    false,
+                                  );
+                                }
+                                setStatusMsg(
+                                  grantingAdmin
+                                    ? `${u.username} granted Admin role.`
+                                    : `Revoked Admin role from ${u.username}.`,
+                                );
+                                await loadAdminData();
+                              } catch (err) {
+                                setErrorMsg(
+                                  err instanceof Error ? err.message : 'Failed to update Admin role.',
+                                );
+                              }
+                            }}
+                            className={`min-h-[36px] px-2.5 rounded-lg border text-[11px] font-medium whitespace-nowrap transition-colors ${
+                              admins[u.uid]
+                                ? 'bg-amber-500/20 border-amber-500/40 text-amber-300'
+                                : 'bg-[#0B0D10] border-white/10 text-slate-300 hover:text-white'
+                            }`}
+                          >
+                            {admins[u.uid] ? 'Revoke Admin' : 'Make Admin'}
+                          </button>
+                        )}
+
+                        {!isBootstrap && (
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              await adminUpdateUser(u.uid, {
+                                isSuspended: !u.isSuspended,
+                              });
+                              await loadAdminData();
+                            }}
+                            className="min-h-[36px] px-2.5 rounded-lg bg-[#0B0D10] border border-white/10 text-[11px] text-slate-300 hover:text-amber-300 whitespace-nowrap"
+                          >
+                            <Ban className="w-3.5 h-3.5 inline mr-1" />
+                            {u.isSuspended ? 'Restore' : 'Suspend'}
+                          </button>
+                        )}
+
+                        {!isBootstrap && u.uid !== firebaseUser.uid && (
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              await adminDeleteUserRecords(u.uid);
+                              await loadAdminData();
+                            }}
+                            aria-label={`Delete user ${u.username}`}
+                            className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-lg bg-red-500/10 text-red-400 hover:bg-red-500/20"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              <div className="hidden md:block overflow-x-auto">
                 <table className="w-full text-left border-collapse">
                   <thead>
                     <tr className="border-b border-white/10 text-[11px] font-semibold text-slate-400">
@@ -1021,7 +1218,7 @@ export function AdminDashboardView({
                     {filteredUsers.map((u) => {
                       const priv = privateUsers[u.uid];
                       const email = priv?.email || '—';
-                      const isBootstrap = email.toLowerCase() === BOOTSTRAP_ADMIN_EMAIL.toLowerCase();
+                      const isBootstrap = isBootstrapAdminEmail(email);
                       const isRoleAdmin = isBootstrap || Boolean(admins[u.uid]);
                       const isRoleModerator = !isRoleAdmin && Boolean(moderators[u.uid]);
                       const roleLabel = isRoleAdmin
@@ -1225,7 +1422,7 @@ export function AdminDashboardView({
                 <h2 className="text-base font-semibold text-white">
                   {editingVehicleId ? 'Edit Vehicle' : 'Add Vehicle to Catalog'}
                 </h2>
-                <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <input
                     type="number"
                     required

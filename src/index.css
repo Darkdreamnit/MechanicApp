@@ -11,11 +11,12 @@
     color-scheme: dark;
   }
 
-  html {
+  html, body {
     font-family: var(--font-sans);
     background-color: #0b0d10;
     color: #f1f5f9;
     scroll-behavior: smooth;
+    overflow-x: clip;
   }
 
   h1, h2, h3, h4 {

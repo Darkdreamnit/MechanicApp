@@ -35,14 +35,14 @@ export function LegalSafetyModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4"
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/75 backdrop-blur-sm sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby="legal-safety-modal-title"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-xl max-h-[90vh] overflow-y-auto bg-[#131720] border border-white/15 rounded-2xl p-5 sm:p-6 space-y-5 shadow-2xl"
+        className="w-full max-w-xl max-h-[90dvh] overflow-y-auto bg-[#131720] border border-white/15 rounded-t-3xl sm:rounded-2xl p-5 sm:p-6 space-y-5 shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-start justify-between gap-4">

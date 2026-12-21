@@ -717,7 +717,7 @@ export function MyGarageView({
                               setSavingMileageId(null);
                             }
                           }}
-                          className="flex items-center gap-1.5 pt-0.5"
+                          className="flex flex-wrap items-center gap-1.5 pt-0.5"
                         >
                           <input
                             type="number"
@@ -988,12 +988,12 @@ export function MyGarageView({
 
       {showAdd && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4"
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/75 backdrop-blur-sm sm:p-4"
           role="dialog"
           aria-modal="true"
           aria-label="Add car to My Garage"
         >
-          <div className="w-full max-w-lg max-h-[92vh] overflow-y-auto bg-[#131720] border border-white/10 rounded-2xl p-6 space-y-4">
+          <div className="w-full max-w-lg max-h-[92dvh] overflow-y-auto bg-[#131720] border border-white/10 rounded-t-3xl sm:rounded-2xl p-5 sm:p-6 space-y-4">
             <div className="flex items-start justify-between gap-4">
               <div>
                 <h3 className="text-lg font-semibold text-white">Add Car to My Garage</h3>
@@ -1152,7 +1152,7 @@ export function MyGarageView({
               ) : (
                 <div className="space-y-3">
                   <div className="p-3.5 rounded-xl bg-[#0B0D10] border border-white/10 space-y-3">
-                    <div className="grid grid-cols-3 gap-2">
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 sm:gap-2">
                       <label className="space-y-1">
                         <span className="text-[11px] text-slate-400">Year</span>
                         <input
@@ -1316,7 +1316,7 @@ export function MyGarageView({
 
                     {customProblemEnabled && (
                       <div className="space-y-2.5 pt-2 border-t border-white/10">
-                        <div className="grid grid-cols-2 gap-2">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                           <select
                             value={probCategory}
                             onChange={(e) => setProbCategory(e.target.value as ProblemCategory)}
@@ -1372,7 +1372,7 @@ export function MyGarageView({
                 </div>
               )}
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <label className="block space-y-1">
                   <span className="text-xs font-medium text-slate-300">Nickname (optional)</span>
                   <input

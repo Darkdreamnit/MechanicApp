@@ -240,7 +240,7 @@ export function ModeratorDashboardView({
       )}
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        <aside className="lg:col-span-3 bg-[#131720] border border-white/10 rounded-2xl p-2 flex lg:flex-col gap-1 overflow-x-auto">
+        <aside className="lg:col-span-3 min-w-0 max-w-full bg-[#131720] border border-white/10 rounded-2xl p-2 flex lg:flex-col gap-1 overflow-x-auto">
           {navTabs.map((tab) => {
             const Icon = tab.icon;
             const active = section === tab.id;
@@ -249,7 +249,7 @@ export function ModeratorDashboardView({
                 key={tab.id}
                 type="button"
                 onClick={() => setSection(tab.id)}
-                className={`min-h-[44px] px-3.5 rounded-xl flex items-center gap-2.5 text-xs sm:text-sm font-medium whitespace-nowrap transition-colors cursor-pointer ${
+                className={`min-h-[44px] px-3.5 rounded-xl flex items-center gap-2.5 text-xs sm:text-sm font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
                   active
                     ? 'bg-blue-600 text-white'
                     : 'text-slate-300 hover:bg-white/5 hover:text-white'
@@ -262,7 +262,7 @@ export function ModeratorDashboardView({
           })}
         </aside>
 
-        <div className="lg:col-span-9 space-y-6">
+        <div className="lg:col-span-9 min-w-0 space-y-6">
           {/* 1. OVERVIEW */}
           {section === 'overview' && (
             <div className="space-y-6">
@@ -1115,7 +1115,118 @@ export function ModeratorDashboardView({
                 />
               </div>
 
-              <div className="overflow-x-auto">
+              {/* Mobile stacked member cards */}
+              <div className="md:hidden divide-y divide-white/10">
+                {filteredMembers.map((u) => {
+                  const isSelf = u.uid === firebaseUser.uid;
+                  return (
+                    <div key={`m-${u.uid}`} className="p-4 space-y-3 text-xs">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="font-semibold text-white truncate">
+                            {u.username}
+                            {isSelf && (
+                              <span className="text-[11px] text-slate-400 font-normal ml-1.5">
+                                (You)
+                              </span>
+                            )}
+                          </div>
+                          <div className="text-[11px] text-slate-400">
+                            {u.accountType}
+                            {u.isVerifiedMechanic ? ' · Verified Mechanic' : ''}
+                          </div>
+                          {u.certification && (
+                            <div className="text-[11px] text-blue-300 mt-0.5 truncate">
+                              Certs: {u.certification}
+                            </div>
+                          )}
+                        </div>
+                        <span
+                          className={`shrink-0 font-medium ${
+                            u.isSuspended ? 'text-red-400' : 'text-emerald-400'
+                          }`}
+                        >
+                          {u.isSuspended ? 'Suspended' : 'Active'}
+                        </span>
+                      </div>
+
+                      <div className="flex items-center justify-between gap-3">
+                        <div className="flex items-center gap-3 text-[11px] text-slate-400 tabular-nums">
+                          <span>
+                            Rep <strong className="text-[#F97316]">{u.reputationScore}</strong>
+                          </span>
+                          <span>·</span>
+                          <span>
+                            Guides <strong className="text-slate-200">{u.guidesCount}</strong>
+                          </span>
+                        </div>
+
+                        {isSelf ? (
+                          <span className="text-[11px] text-slate-500">Own account</span>
+                        ) : (
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                setErrorMsg(null);
+                                setStatusMsg(null);
+                                try {
+                                  await moderatorUpdateMemberFlags(u.uid, {
+                                    isVerifiedMechanic: !u.isVerifiedMechanic,
+                                  });
+                                  setStatusMsg(
+                                    !u.isVerifiedMechanic
+                                      ? `Verified ${u.username} as a mechanic.`
+                                      : `Removed Verified Mechanic badge from ${u.username}.`,
+                                  );
+                                  await loadModeratorData();
+                                } catch {
+                                  setErrorMsg('Action blocked: moderators cannot alter staff accounts.');
+                                }
+                              }}
+                              className={`min-h-[36px] px-2.5 rounded-lg border text-[11px] font-medium whitespace-nowrap transition-colors ${
+                                u.isVerifiedMechanic
+                                  ? 'bg-blue-600/20 border-blue-500/40 text-blue-300'
+                                  : 'bg-[#0B0D10] border-white/10 text-slate-300 hover:text-white'
+                              }`}
+                            >
+                              <ShieldCheck className="w-3.5 h-3.5 inline mr-1" />
+                              {u.isVerifiedMechanic ? 'Verified' : 'Verify'}
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                setErrorMsg(null);
+                                setStatusMsg(null);
+                                try {
+                                  await moderatorUpdateMemberFlags(u.uid, {
+                                    isSuspended: !u.isSuspended,
+                                  });
+                                  setStatusMsg(
+                                    !u.isSuspended
+                                      ? `Suspended ${u.username}.`
+                                      : `Restored ${u.username}.`,
+                                  );
+                                  await loadModeratorData();
+                                } catch {
+                                  setErrorMsg('Action blocked: moderators cannot suspend Admin or Moderator accounts.');
+                                }
+                              }}
+                              className="min-h-[36px] px-2.5 rounded-lg bg-[#0B0D10] border border-white/10 text-[11px] text-slate-300 hover:text-amber-300 whitespace-nowrap"
+                            >
+                              <Ban className="w-3.5 h-3.5 inline mr-1" />
+                              {u.isSuspended ? 'Restore' : 'Suspend'}
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              <div className="hidden md:block overflow-x-auto">
                 <table className="w-full text-left border-collapse">
                   <thead>
                     <tr className="border-b border-white/10 text-[11px] font-semibold text-slate-400">

@@ -44,6 +44,12 @@
         "isSuspended": {
           "type": "boolean"
         },
+        "lastRepRef": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
         "joinedAt": {
           "type": "string",
           "format": "date-time"
@@ -448,6 +454,9 @@
           "type": "array"
         },
         "photos": {
+          "type": "array"
+        },
+        "videos": {
           "type": "array"
         },
         "ratingSum": {

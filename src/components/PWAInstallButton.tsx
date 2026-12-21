@@ -35,10 +35,10 @@ export function PWAInstallButton({ variant = 'header' }: PWAInstallButtonProps) 
           type="button"
           onClick={handleClick}
           aria-label="Install WrenchItGuide App"
-          className="inline-flex items-center gap-1.5 min-h-[40px] md:min-h-[44px] px-3 md:px-3.5 py-2 rounded-xl bg-[#181D27] hover:bg-[#232A38] border border-white/15 text-slate-100 text-xs font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer"
+          className="inline-flex items-center justify-center gap-1.5 min-h-[40px] min-w-[40px] md:min-h-[44px] px-2.5 sm:px-3 md:px-3.5 py-2 rounded-xl bg-[#181D27] hover:bg-[#232A38] border border-white/15 text-slate-100 text-xs font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer"
         >
-          <Download className="w-3.5 h-3.5 text-[#F97316] shrink-0" />
-          <span className="sm:hidden">Install</span>
+          <Download className="w-4 h-4 sm:w-3.5 sm:h-3.5 text-[#F97316] shrink-0" />
+          <span className="hidden min-[400px]:inline sm:hidden">Install</span>
           <span className="hidden sm:inline">Install App</span>
         </button>
       ) : (
@@ -61,7 +61,7 @@ export function PWAInstallButton({ variant = 'header' }: PWAInstallButtonProps) 
           onClick={() => setShowIOSGuide(false)}
         >
           <div
-            className="w-full max-w-sm bg-[#131720] border border-white/15 rounded-2xl p-6 space-y-4 shadow-2xl"
+            className="w-full max-w-sm max-h-[90dvh] overflow-y-auto bg-[#131720] border border-white/15 rounded-2xl p-5 sm:p-6 space-y-4 shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-start justify-between gap-3">
@@ -75,7 +75,7 @@ export function PWAInstallButton({ variant = 'header' }: PWAInstallButtonProps) 
                 type="button"
                 onClick={() => setShowIOSGuide(false)}
                 aria-label="Close install instructions"
-                className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-slate-400 hover:text-white hover:bg-white/5 cursor-pointer"
+                className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-slate-400 hover:text-white hover:bg-white/5 cursor-pointer"
               >
                 <X className="w-5 h-5" />
               </button>
