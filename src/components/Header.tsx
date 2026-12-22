@@ -1,5 +1,13 @@
-import React from 'react';
-import { Wrench } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import {
+  ChevronDown,
+  Cpu,
+  Shield,
+  ShieldCheck,
+  Trophy,
+  User,
+  Wrench,
+} from 'lucide-react';
 import { type AppNotification } from '../types/repair';
 import { NotificationsBell } from './NotificationsBell';
 import { PWAInstallButton } from './PWAInstallButton';
@@ -48,26 +56,86 @@ export function Header({
   onManageFollowed,
   showLeaderboard = true,
 }: HeaderProps) {
-  const navItems: Array<{ id: ActiveTab; label: string }> = [
+  const [moreOpen, setMoreOpen] = useState(false);
+  const moreRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!moreOpen) return;
+    function handleOutside(e: MouseEvent) {
+      if (moreRef.current && !moreRef.current.contains(e.target as Node)) {
+        setMoreOpen(false);
+      }
+    }
+    function handleEscape(e: KeyboardEvent) {
+      if (e.key === 'Escape') setMoreOpen(false);
+    }
+    document.addEventListener('mousedown', handleOutside);
+    document.addEventListener('keydown', handleEscape);
+    return () => {
+      document.removeEventListener('mousedown', handleOutside);
+      document.removeEventListener('keydown', handleEscape);
+    };
+  }, [moreOpen]);
+
+  const primaryItems: Array<{ id: ActiveTab; label: string }> = [
     { id: 'lookup', label: 'Lookup' },
-    { id: 'obd-codes', label: 'OBD2 Codes' },
     { id: 'guides', label: 'Guides' },
     { id: 'needs-help', label: 'Needs Help' },
-    ...(showLeaderboard ? [{ id: 'leaderboard' as ActiveTab, label: 'Top Wrench' }] : []),
     { id: 'garage', label: 'My Garage' },
-    { id: 'profile', label: 'Profile' },
+  ];
+
+  const moreItems: Array<{
+    id: ActiveTab;
+    label: string;
+    description: string;
+    icon: React.ComponentType<{ className?: string }>;
+  }> = [
+    {
+      id: 'obd-codes',
+      label: 'OBD2 Codes',
+      description: 'Decode check-engine fault codes',
+      icon: Cpu,
+    },
+    ...(showLeaderboard
+      ? [
+          {
+            id: 'leaderboard' as ActiveTab,
+            label: 'Top Wrench',
+            description: 'Monthly community leaderboard',
+            icon: Trophy,
+          },
+        ]
+      : []),
+    {
+      id: 'profile',
+      label: 'Profile',
+      description: 'Badges, bio & your guides',
+      icon: User,
+    },
   ];
 
   if (isAdmin) {
-    navItems.push({ id: 'admin', label: 'Admin' });
+    moreItems.push({
+      id: 'admin',
+      label: 'Admin Console',
+      description: 'Site controls & moderation',
+      icon: Shield,
+    });
   } else if (isModerator) {
-    navItems.push({ id: 'moderate', label: 'Moderate' });
+    moreItems.push({
+      id: 'moderate',
+      label: 'Moderator Tools',
+      description: 'Review reports & flagged posts',
+      icon: ShieldCheck,
+    });
   }
+
+  const isMoreActive = moreItems.some((item) => item.id === activeTab);
 
   return (
     <header className="sticky top-0 z-30 h-[52px] md:h-16 bg-[#0B0D10]/95 backdrop-blur-md border-b border-white/10 print:hidden">
       <div className="max-w-7xl mx-auto h-full px-3 sm:px-4 md:px-6 flex items-center justify-between gap-2 sm:gap-4 md:gap-8">
-        {/* Zone 1: Brand wordmark (single text element) */}
+        {/* Zone 1: Brand wordmark */}
         <button
           type="button"
           onClick={() => onNavigate('lookup')}
@@ -76,15 +144,18 @@ export function Header({
           Wrench<span className="text-red-500">It</span>Guide
         </button>
 
-        {/* Zone 2: 4-5 concise single-line nav links */}
+        {/* Zone 2: 4 clean primary links + More dropdown */}
         <nav className="hidden md:flex items-center gap-6" aria-label="Primary navigation">
-          {navItems.map((item) => {
+          {primaryItems.map((item) => {
             const active = activeTab === item.id;
             return (
               <button
                 key={item.id}
                 type="button"
-                onClick={() => onNavigate(item.id)}
+                onClick={() => {
+                  setMoreOpen(false);
+                  onNavigate(item.id);
+                }}
                 className={`min-h-[44px] px-1 text-sm font-medium whitespace-nowrap shrink-0 border-b-2 transition-colors cursor-pointer ${
                   active
                     ? 'text-white border-[#F97316]'
@@ -95,9 +166,71 @@ export function Header({
               </button>
             );
           })}
+
+          <div ref={moreRef} className="relative">
+            <button
+              type="button"
+              aria-haspopup="menu"
+              aria-expanded={moreOpen}
+              onClick={() => setMoreOpen((v) => !v)}
+              className={`min-h-[44px] px-1 inline-flex items-center gap-1 text-sm font-medium whitespace-nowrap shrink-0 border-b-2 transition-colors cursor-pointer ${
+                isMoreActive || moreOpen
+                  ? 'text-white border-[#F97316]'
+                  : 'text-slate-400 border-transparent hover:text-white hover:border-white/30'
+              }`}
+            >
+              <span>More</span>
+              <ChevronDown
+                className={`w-4 h-4 transition-transform duration-150 ${
+                  moreOpen ? 'rotate-180 text-[#F97316]' : 'text-slate-500'
+                }`}
+              />
+            </button>
+
+            {moreOpen && (
+              <div
+                role="menu"
+                aria-label="More navigation"
+                className="absolute right-0 top-full mt-2 w-64 rounded-2xl bg-[#131720] border border-white/15 shadow-2xl p-1.5 z-40"
+              >
+                {moreItems.map((item) => {
+                  const Icon = item.icon;
+                  const active = activeTab === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setMoreOpen(false);
+                        onNavigate(item.id);
+                      }}
+                      className={`w-full flex items-start gap-3 px-3 py-2.5 rounded-xl text-left transition-colors cursor-pointer ${
+                        active
+                          ? 'bg-orange-500/15 text-white'
+                          : 'text-slate-200 hover:bg-white/[0.06]'
+                      }`}
+                    >
+                      <Icon
+                        className={`w-4 h-4 mt-0.5 shrink-0 ${
+                          active ? 'text-[#F97316]' : 'text-slate-400'
+                        }`}
+                      />
+                      <div className="min-w-0">
+                        <div className="text-sm font-medium leading-tight">{item.label}</div>
+                        <div className="text-[11px] text-slate-400 leading-snug mt-0.5">
+                          {item.description}
+                        </div>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
         </nav>
 
-        {/* Zone 3: Install App + Notifications Bell (when signed in) + Primary Action CTA */}
+        {/* Zone 3: Install App + Notifications Bell + Primary Action CTA */}
         <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
           <PWAInstallButton variant="header" />
           {isSignedIn && (

@@ -266,6 +266,7 @@ export function ProfileView({
     setCertification(activeProfile.certification);
     setMessage(null);
     setEditing(true);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
   async function handleAvatarUpload(e: React.ChangeEvent<HTMLInputElement>) {
@@ -475,11 +476,15 @@ export function ProfileView({
               )}
               <button
                 type="button"
-                onClick={startEditing}
-                className="inline-flex items-center gap-1.5 min-h-[42px] px-4 rounded-xl bg-[#1D2432] hover:bg-[#273145] text-white text-xs font-medium transition-colors"
+                onClick={editing ? handleCancelEditing : startEditing}
+                className={`inline-flex items-center gap-1.5 min-h-[42px] px-4 rounded-xl text-xs font-medium transition-colors ${
+                  editing
+                    ? 'bg-orange-500/20 border border-orange-500/40 text-orange-200 hover:bg-orange-500/30'
+                    : 'bg-[#1D2432] hover:bg-[#273145] text-white'
+                }`}
               >
                 <Edit3 className="w-3.5 h-3.5" />
-                Edit Profile
+                {editing ? 'Close Editor' : 'Edit Profile'}
               </button>
               {onOpenQuickTour && (
                 <button
@@ -502,6 +507,128 @@ export function ProfileView({
             </div>
           )}
         </div>
+
+        {/* Inline Profile Editor */}
+        {editing && isViewingOwn && (
+          <form
+            onSubmit={handleSaveProfile}
+            className="rounded-xl bg-[#0B0D10]/70 border border-orange-500/30 p-4 sm:p-5 space-y-4"
+          >
+            <div className="flex items-center justify-between gap-2 pb-2 border-b border-white/10">
+              <div>
+                <h2 className="text-sm font-bold text-white">Edit Profile Details</h2>
+                <p className="text-[11px] text-slate-400">
+                  Update your username, photo, role, certifications, and bio.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={handleCancelEditing}
+                className="min-h-[34px] px-3 rounded-lg bg-[#1D2432] hover:bg-[#273145] text-slate-200 text-xs font-medium"
+              >
+                Cancel
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <label className="block space-y-1">
+                <span className="text-xs font-medium text-slate-300">Username</span>
+                <input
+                  type="text"
+                  required
+                  minLength={2}
+                  maxLength={40}
+                  value={username}
+                  onChange={(e) => setUsername(e.target.value)}
+                  className="w-full min-h-[44px] px-3.5 rounded-xl bg-[#131720] border border-white/10 text-sm text-white"
+                />
+              </label>
+
+              <div className="space-y-1">
+                <span className="text-xs font-medium text-slate-300 block">Profile Picture</span>
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    maxLength={500}
+                    value={photoUrl}
+                    onChange={(e) => setPhotoUrl(e.target.value)}
+                    placeholder="Image URL or upload..."
+                    className="flex-1 min-w-0 min-h-[44px] px-3 rounded-xl bg-[#131720] border border-white/10 text-xs text-white"
+                  />
+                  <label className="inline-flex items-center gap-1.5 min-h-[44px] px-3.5 rounded-xl bg-[#1D2432] hover:bg-[#273145] text-xs font-medium text-white cursor-pointer shrink-0">
+                    <Camera className="w-4 h-4" />
+                    {avatarUploading ? '...' : 'Upload'}
+                    <input
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp"
+                      onChange={handleAvatarUpload}
+                      className="hidden"
+                    />
+                  </label>
+                </div>
+                <p className="text-[11px] text-slate-400">
+                  Auto-resized (max 512px), compressed, &amp; EXIF/GPS stripped.
+                </p>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <label className="block space-y-1">
+                <span className="text-xs font-medium text-slate-300">Experience Role</span>
+                <select
+                  value={accountType}
+                  onChange={(e) => setAccountType(e.target.value as AccountType)}
+                  className="w-full min-h-[44px] px-3.5 rounded-xl bg-[#131720] border border-white/10 text-sm text-white"
+                >
+                  <option value="DIYer">DIYer / Car Owner</option>
+                  <option value="Mechanic">Actual Mechanic / Pro Technician</option>
+                </select>
+              </label>
+
+              <label className="block space-y-1">
+                <span className="text-xs font-medium text-slate-300">
+                  Certifications (leave blank if none)
+                </span>
+                <input
+                  type="text"
+                  maxLength={VALIDATION_LIMITS.certificationMax}
+                  value={certification}
+                  onChange={(e) => setCertification(e.target.value)}
+                  placeholder="e.g. ASE Master Technician, OEM Certified"
+                  className="w-full min-h-[44px] px-3.5 rounded-xl bg-[#131720] border border-white/10 text-sm text-white placeholder:text-slate-500"
+                />
+              </label>
+            </div>
+
+            <label className="block space-y-1">
+              <span className="text-xs font-medium text-slate-300">Shop Bio &amp; Specialties</span>
+              <textarea
+                rows={2}
+                maxLength={300}
+                value={bio}
+                onChange={(e) => setBio(e.target.value)}
+                className="w-full p-3.5 rounded-xl bg-[#131720] border border-white/10 text-sm text-white"
+              />
+            </label>
+
+            <div className="flex justify-end gap-2.5">
+              <button
+                type="button"
+                onClick={handleCancelEditing}
+                className="min-h-[42px] px-4 rounded-xl bg-[#1D2432] text-slate-200 text-xs font-medium"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={saveBusy || avatarUploading}
+                className="min-h-[42px] px-5 rounded-xl bg-[#F97316] hover:bg-[#EA580C] text-slate-950 text-xs font-semibold disabled:opacity-50"
+              >
+                {saveBusy ? 'Saving...' : 'Save Profile'}
+              </button>
+            </div>
+          </form>
+        )}
 
         {/* Reputation & Post Metrics Row */}
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 pt-5 border-t border-white/10">
@@ -784,111 +911,6 @@ export function ProfileView({
           </div>
         )}
 
-        {/* Inline Profile Editor */}
-        {editing && isViewingOwn && (
-          <form
-            onSubmit={handleSaveProfile}
-            className="pt-5 border-t border-white/10 space-y-4"
-          >
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <label className="block space-y-1">
-                <span className="text-xs font-medium text-slate-300">Username</span>
-                <input
-                  type="text"
-                  required
-                  minLength={2}
-                  maxLength={40}
-                  value={username}
-                  onChange={(e) => setUsername(e.target.value)}
-                  className="w-full min-h-[44px] px-3.5 rounded-xl bg-[#0B0D10] border border-white/10 text-sm text-white"
-                />
-              </label>
-
-              <div className="space-y-1">
-                <span className="text-xs font-medium text-slate-300 block">Profile Picture</span>
-                <div className="flex gap-2">
-                  <input
-                    type="text"
-                    maxLength={500}
-                    value={photoUrl}
-                    onChange={(e) => setPhotoUrl(e.target.value)}
-                    placeholder="Image URL or upload..."
-                    className="flex-1 min-w-0 min-h-[44px] px-3 rounded-xl bg-[#0B0D10] border border-white/10 text-xs text-white"
-                  />
-                  <label className="inline-flex items-center gap-1.5 min-h-[44px] px-3.5 rounded-xl bg-[#1D2432] hover:bg-[#273145] text-xs font-medium text-white cursor-pointer shrink-0">
-                    <Camera className="w-4 h-4" />
-                    {avatarUploading ? '...' : 'Upload'}
-                    <input
-                      type="file"
-                      accept="image/jpeg,image/png,image/webp"
-                      onChange={handleAvatarUpload}
-                      className="hidden"
-                    />
-                  </label>
-                </div>
-                <p className="text-[11px] text-slate-400">
-                  Auto-resized (max 512px), compressed, &amp; EXIF/GPS stripped.
-                </p>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <label className="block space-y-1">
-                <span className="text-xs font-medium text-slate-300">Experience Role</span>
-                <select
-                  value={accountType}
-                  onChange={(e) => setAccountType(e.target.value as AccountType)}
-                  className="w-full min-h-[44px] px-3.5 rounded-xl bg-[#0B0D10] border border-white/10 text-sm text-white"
-                >
-                  <option value="DIYer">DIYer / Car Owner</option>
-                  <option value="Mechanic">Actual Mechanic / Pro Technician</option>
-                </select>
-              </label>
-
-              <label className="block space-y-1">
-                <span className="text-xs font-medium text-slate-300">
-                  Certifications (leave blank if none)
-                </span>
-                <input
-                  type="text"
-                  maxLength={VALIDATION_LIMITS.certificationMax}
-                  value={certification}
-                  onChange={(e) => setCertification(e.target.value)}
-                  placeholder="e.g. ASE Master Technician, OEM Certified"
-                  className="w-full min-h-[44px] px-3.5 rounded-xl bg-[#0B0D10] border border-white/10 text-sm text-white placeholder:text-slate-500"
-                />
-              </label>
-            </div>
-
-            <label className="block space-y-1">
-              <span className="text-xs font-medium text-slate-300">Shop Bio &amp; Specialties</span>
-              <textarea
-                rows={2}
-                maxLength={300}
-                value={bio}
-                onChange={(e) => setBio(e.target.value)}
-                className="w-full p-3.5 rounded-xl bg-[#0B0D10] border border-white/10 text-sm text-white"
-              />
-            </label>
-
-            <div className="flex justify-end gap-2.5">
-              <button
-                type="button"
-                onClick={handleCancelEditing}
-                className="min-h-[42px] px-4 rounded-xl bg-[#1D2432] text-slate-200 text-xs font-medium"
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                disabled={saveBusy || avatarUploading}
-                className="min-h-[42px] px-5 rounded-xl bg-[#F97316] hover:bg-[#EA580C] text-slate-950 text-xs font-semibold disabled:opacity-50"
-              >
-                {saveBusy ? 'Saving...' : 'Save Profile'}
-              </button>
-            </div>
-          </form>
-        )}
       </section>
 
       {/* Post History */}

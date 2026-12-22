@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
   Award,
@@ -10,11 +10,35 @@ import {
   X,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { recordSignupAbandoned } from '../services/signupEventsService';
 import {
   type AccountType,
   COMMON_CERTIFICATIONS,
+  type SignupEventMethod,
+  type SignupEventStep,
   VALIDATION_LIMITS,
 } from '../types/repair';
+
+const STEP_RANK: Record<SignupEventStep, number> = {
+  opened_signup: 0,
+  selected_role: 1,
+  filled_username: 2,
+  filled_email: 3,
+  google_popup: 4,
+  submitted: 5,
+  completed: 6,
+};
+
+function sanitizeAuthStopReason(raw: string): string {
+  if (raw.includes('popup-closed-by-user')) return 'Closed Google sign-up popup';
+  if (raw.includes('cancelled-popup-request')) return 'Cancelled Google sign-up popup';
+  if (raw.includes('email-already-in-use')) return 'Email already in use';
+  if (raw.includes('weak-password')) return 'Password too weak';
+  if (raw.includes('invalid-email')) return 'Invalid email format';
+  if (raw.includes('operation-not-allowed')) return 'Email sign-up disabled';
+  if (raw.includes('network-request-failed')) return 'Network error';
+  return raw.slice(0, 140);
+}
 
 interface AuthModalProps {
   open: boolean;
@@ -38,6 +62,106 @@ export function AuthModal({ open, onClose, onOpenLegalPage }: AuthModalProps) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
+
+  const signupActiveRef = useRef(false);
+  const signupCompletedRef = useRef(false);
+  const abandonedSentRef = useRef(false);
+  const highestStepRef = useRef<SignupEventStep>('opened_signup');
+  const methodRef = useRef<SignupEventMethod>('unknown');
+  const snapshotRef = useRef({
+    username: '',
+    accountType: 'DIYer' as AccountType,
+    hasCertification: false,
+  });
+
+  useEffect(() => {
+    snapshotRef.current = {
+      username,
+      accountType,
+      hasCertification,
+    };
+  }, [username, accountType, hasCertification]);
+
+  const markStep = useCallback((step: SignupEventStep, method?: SignupEventMethod) => {
+    if (method) methodRef.current = method;
+    if (STEP_RANK[step] > STEP_RANK[highestStepRef.current]) {
+      highestStepRef.current = step;
+    }
+  }, []);
+
+  const resetAttemptTracking = useCallback(() => {
+    signupActiveRef.current = mode === 'signup';
+    signupCompletedRef.current = false;
+    abandonedSentRef.current = false;
+    highestStepRef.current = 'opened_signup';
+    methodRef.current = 'unknown';
+  }, [mode]);
+
+  const emitAbandoned = useCallback((reason: string, force = false) => {
+    if (!signupActiveRef.current || signupCompletedRef.current) return;
+    if (!force && abandonedSentRef.current) return;
+    abandonedSentRef.current = true;
+    const snap = snapshotRef.current;
+    void recordSignupAbandoned({
+      displayName: snap.username,
+      method: methodRef.current,
+      accountType: snap.accountType,
+      hasCertification: snap.hasCertification,
+      stepReached: highestStepRef.current,
+      stopReason: sanitizeAuthStopReason(reason),
+    });
+  }, []);
+
+  useEffect(() => {
+    if (!open) return;
+    if (mode === 'signup') {
+      signupActiveRef.current = true;
+      signupCompletedRef.current = false;
+      abandonedSentRef.current = false;
+      highestStepRef.current = 'opened_signup';
+      methodRef.current = 'unknown';
+    }
+  }, [open, mode]);
+
+  useEffect(() => {
+    if (!open) return;
+    const handlePageHide = () => {
+      if (mode === 'signup') {
+        emitAbandoned('Closed tab or navigated away');
+      }
+    };
+    window.addEventListener('pagehide', handlePageHide);
+    return () => {
+      window.removeEventListener('pagehide', handlePageHide);
+    };
+  }, [open, mode, emitAbandoned]);
+
+  function handleCloseModal() {
+    if (mode === 'signup') {
+      emitAbandoned('Closed signup dialog');
+    }
+    resetAttemptTracking();
+    onClose();
+  }
+
+  function handleSwitchMode(nextMode: AuthMode) {
+    if (mode === 'signup' && nextMode !== 'signup') {
+      emitAbandoned(
+        nextMode === 'signin' ? 'Switched from signup to Sign In' : 'Switched to Forgot Password',
+      );
+      signupActiveRef.current = false;
+    }
+    if (nextMode === 'signup') {
+      signupActiveRef.current = true;
+      signupCompletedRef.current = false;
+      abandonedSentRef.current = false;
+      highestStepRef.current = 'opened_signup';
+      methodRef.current = 'unknown';
+    }
+    setMode(nextMode);
+    setError(null);
+    setInfo(null);
+  }
 
   if (!open) return null;
 
@@ -65,14 +189,21 @@ export function AuthModal({ open, onClose, onOpenLegalPage }: AuthModalProps) {
       setError('Select or enter at least one certification, or choose "No certification".');
       return;
     }
+    if (mode === 'signup') {
+      markStep('google_popup', 'google');
+    }
     setBusy(true);
     try {
       await signInWithGoogle(
         mode === 'signup' ? { accountType, certification: certText } : undefined,
       );
+      signupCompletedRef.current = true;
       onClose();
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Google sign-in failed.';
+      if (mode === 'signup') {
+        emitAbandoned(msg, true);
+      }
       setError(msg);
     } finally {
       setBusy(false);
@@ -89,6 +220,7 @@ export function AuthModal({ open, onClose, onOpenLegalPage }: AuthModalProps) {
         await signInWithEmail(email, password);
         onClose();
       } else if (mode === 'signup') {
+        markStep('submitted', 'email');
         if (username.trim().length < 2) {
           throw new Error('Choose a username of at least 2 characters.');
         }
@@ -105,6 +237,7 @@ export function AuthModal({ open, onClose, onOpenLegalPage }: AuthModalProps) {
           accountType,
           certification: certText,
         });
+        signupCompletedRef.current = true;
         onClose();
       } else {
         await sendResetEmail(email);
@@ -112,6 +245,9 @@ export function AuthModal({ open, onClose, onOpenLegalPage }: AuthModalProps) {
       }
     } catch (err) {
       const raw = err instanceof Error ? err.message : 'Authentication failed.';
+      if (mode === 'signup') {
+        emitAbandoned(raw, true);
+      }
       if (raw.includes('auth/operation-not-allowed')) {
         setError(
           'Email/Password sign-in is not enabled yet in Firebase Console. Enable it under Authentication -> Sign-in method -> Email/Password, or use Google Sign-In below.',
@@ -155,7 +291,7 @@ export function AuthModal({ open, onClose, onOpenLegalPage }: AuthModalProps) {
           </div>
           <button
             type="button"
-            onClick={onClose}
+            onClick={handleCloseModal}
             aria-label="Close sign in dialog"
             className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-slate-400 hover:text-white hover:bg-white/5 transition-colors"
           >
@@ -167,11 +303,7 @@ export function AuthModal({ open, onClose, onOpenLegalPage }: AuthModalProps) {
         <div className="grid grid-cols-2 gap-1 p-1 bg-[#0B0D10] rounded-xl border border-white/10">
           <button
             type="button"
-            onClick={() => {
-              setMode('signin');
-              setError(null);
-              setInfo(null);
-            }}
+            onClick={() => handleSwitchMode('signin')}
             className={`min-h-[40px] rounded-lg text-sm font-medium transition-colors ${
               mode === 'signin'
                 ? 'bg-[#1D2330] text-white'
@@ -182,11 +314,7 @@ export function AuthModal({ open, onClose, onOpenLegalPage }: AuthModalProps) {
           </button>
           <button
             type="button"
-            onClick={() => {
-              setMode('signup');
-              setError(null);
-              setInfo(null);
-            }}
+            onClick={() => handleSwitchMode('signup')}
             className={`min-h-[40px] rounded-lg text-sm font-medium transition-colors ${
               mode === 'signup'
                 ? 'bg-[#1D2330] text-white'
@@ -222,7 +350,10 @@ export function AuthModal({ open, onClose, onOpenLegalPage }: AuthModalProps) {
               <div className="grid grid-cols-2 gap-2">
                 <button
                   type="button"
-                  onClick={() => setAccountType('DIYer')}
+                  onClick={() => {
+                    setAccountType('DIYer');
+                    markStep('selected_role');
+                  }}
                   className={`min-h-[48px] px-3 py-2 rounded-xl border text-left transition-colors ${
                     accountType === 'DIYer'
                       ? 'bg-[#F97316]/15 border-[#F97316] text-white'
@@ -234,7 +365,10 @@ export function AuthModal({ open, onClose, onOpenLegalPage }: AuthModalProps) {
                 </button>
                 <button
                   type="button"
-                  onClick={() => setAccountType('Mechanic')}
+                  onClick={() => {
+                    setAccountType('Mechanic');
+                    markStep('selected_role');
+                  }}
                   className={`min-h-[48px] px-3 py-2 rounded-xl border text-left transition-colors ${
                     accountType === 'Mechanic'
                       ? 'bg-blue-600/20 border-blue-500 text-white'
@@ -357,7 +491,12 @@ export function AuthModal({ open, onClose, onOpenLegalPage }: AuthModalProps) {
                   minLength={2}
                   maxLength={40}
                   value={username}
-                  onChange={(e) => setUsername(e.target.value)}
+                  onChange={(e) => {
+                    setUsername(e.target.value);
+                    if (e.target.value.trim().length > 0) {
+                      markStep('filled_username', 'email');
+                    }
+                  }}
                   placeholder="e.g. GarageWrench99"
                   className="w-full min-h-[44px] pl-10 pr-3.5 rounded-xl bg-[#0B0D10] border border-white/10 text-sm text-white placeholder:text-slate-500 focus:outline-none focus:border-blue-500"
                 />
@@ -373,7 +512,12 @@ export function AuthModal({ open, onClose, onOpenLegalPage }: AuthModalProps) {
                 type="email"
                 required
                 value={email}
-                onChange={(e) => setEmail(e.target.value)}
+                onChange={(e) => {
+                  setEmail(e.target.value);
+                  if (mode === 'signup' && e.target.value.trim().length > 0) {
+                    markStep('filled_email', 'email');
+                  }
+                }}
                 placeholder="you@example.com"
                 className="w-full min-h-[44px] pl-10 pr-3.5 rounded-xl bg-[#0B0D10] border border-white/10 text-sm text-white placeholder:text-slate-500 focus:outline-none focus:border-blue-500"
               />
@@ -417,11 +561,7 @@ export function AuthModal({ open, onClose, onOpenLegalPage }: AuthModalProps) {
           {mode !== 'reset' ? (
             <button
               type="button"
-              onClick={() => {
-                setMode('reset');
-                setError(null);
-                setInfo(null);
-              }}
+              onClick={() => handleSwitchMode('reset')}
               className="hover:text-white transition-colors"
             >
               Forgot password?
@@ -429,11 +569,7 @@ export function AuthModal({ open, onClose, onOpenLegalPage }: AuthModalProps) {
           ) : (
             <button
               type="button"
-              onClick={() => {
-                setMode('signin');
-                setError(null);
-                setInfo(null);
-              }}
+              onClick={() => handleSwitchMode('signin')}
               className="hover:text-white transition-colors"
             >
               Back to sign in

@@ -20,6 +20,7 @@ import {
   seedStarterCatalogIfNeeded,
   updateOwnUserProfile,
 } from '../services/firestoreService';
+import { recordSignupCompleted } from '../services/signupEventsService';
 import {
   type AccountType,
   DEFAULT_MODERATOR_PERMISSIONS,
@@ -86,6 +87,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     username?: string;
     accountType?: AccountType;
     certification?: string;
+    method?: 'email' | 'google';
   } | undefined>(undefined);
 
   const syncUserState = useCallback(async (user: User | null) => {
@@ -121,6 +123,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           : effectiveMod
             ? await fetchMyModeratorPermissions(user.uid)
             : { ...DEFAULT_MODERATOR_PERMISSIONS };
+        const pendingPrefsSnapshot = pendingSignupPrefsRef.current;
         pendingSignupPrefsRef.current = undefined;
         setProfile(publicProfile);
         setPrivateInfo(priv);
@@ -128,6 +131,21 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         setIsModerator(effectiveMod);
         setModeratorPermissions(modPerms);
         if (isNewUser) {
+          const providerId = user.providerData?.[0]?.providerId || '';
+          const inferredMethod =
+            pendingPrefsSnapshot?.method ||
+            (providerId === 'google.com'
+              ? 'google'
+              : providerId === 'password'
+                ? 'email'
+                : 'unknown');
+          void recordSignupCompleted({
+            userId: user.uid,
+            displayName: publicProfile.username,
+            method: inferredMethod,
+            accountType: publicProfile.accountType,
+            hasCertification: Boolean(publicProfile.certification),
+          });
           try {
             const seenUser = window.localStorage.getItem(`torquebay_tour_seen_${user.uid}`);
             const seenGuest = window.localStorage.getItem('torquebay_guest_tour_seen_v1');
@@ -167,12 +185,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const signInWithGoogle = useCallback(
     async (prefs?: SignupProfilePrefs) => {
-      if (prefs) {
-        pendingSignupPrefsRef.current = {
-          accountType: prefs.accountType,
-          certification: prefs.certification,
-        };
-      }
+      pendingSignupPrefsRef.current = {
+        accountType: prefs?.accountType,
+        certification: prefs?.certification,
+        method: 'google',
+      };
       const provider = new GoogleAuthProvider();
       provider.setCustomParameters({ prompt: 'select_account' });
       const cred = await signInWithPopup(auth, provider);
@@ -196,6 +213,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         username: cleanName,
         accountType: prefs?.accountType ?? 'DIYer',
         certification: prefs?.certification ?? '',
+        method: 'email',
       };
       const cred = await createUserWithEmailAndPassword(auth, email.trim(), password);
       if (cleanName) {

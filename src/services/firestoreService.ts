@@ -388,8 +388,8 @@ export function mapHelpAnswer(id: string, data: Record<string, unknown>): HelpAn
 // Auth, Profile & Admin Role Helpers
 // ---------------------------------------------------------------------------
 export async function checkIsAdmin(user: User | null): Promise<boolean> {
-  if (!user) return false;
-  if (isBootstrapAdminEmail(user.email) && user.emailVerified) {
+  if (!user || !user.emailVerified) return false;
+  if (isBootstrapAdminEmail(user.email)) {
     return true;
   }
   const path = `admins/${user.uid}`;

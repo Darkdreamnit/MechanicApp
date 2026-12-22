@@ -1,5 +1,5 @@
 import React, { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
-import { AlertCircle, ExternalLink, Eye, Lock, Star } from 'lucide-react';
+import { AlertCircle, ChevronDown, ChevronUp, ExternalLink, Eye, Lock, Star, X } from 'lucide-react';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { type ActiveTab, Header } from './components/Header';
 import { MobileNav } from './components/MobileNav';
@@ -85,6 +85,13 @@ import {
   updateServiceLog,
 } from './services/firestoreService';
 import {
+  deleteSignupEvent,
+  markAllSignupEventsRead,
+  markSignupEventRead,
+  signupEventToNotification,
+  subscribeToSignupEvents,
+} from './services/signupEventsService';
+import {
   getSavedOfflineGuides,
   loadCatalogOfflineSnapshot,
   removeGuideOffline,
@@ -117,6 +124,7 @@ import type {
   ProblemSeverity,
   RepairGuide,
   ServiceLog,
+  SignupEvent,
   SiteSettings,
   SymptomTag,
   Vehicle,
@@ -131,6 +139,49 @@ const EMPTY_WALLET_SUMMARY: WalletSavingsSummary = {
   byGuideDollars: {},
   byGuideCount: {},
 };
+
+const LAST_VEHICLE_STORAGE_KEY = 'torquebay_last_vehicle_v1';
+const FEATURED_OPEN_STORAGE_KEY = 'torquebay_featured_guides_open_v1';
+const DISMISSED_ALERTS_STORAGE_KEY = 'torquebay_dismissed_alerts_v1';
+
+function readLastSavedVehicleId(): string | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    return window.localStorage.getItem(LAST_VEHICLE_STORAGE_KEY) || null;
+  } catch {
+    return null;
+  }
+}
+
+function saveLastVehicleId(vehicleId: string) {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(LAST_VEHICLE_STORAGE_KEY, vehicleId);
+  } catch {
+    // Ignore storage quota / privacy errors
+  }
+}
+
+function readInitialFeaturedOpen(): boolean {
+  if (typeof window === 'undefined') return true;
+  try {
+    return window.localStorage.getItem(FEATURED_OPEN_STORAGE_KEY) !== '0';
+  } catch {
+    return true;
+  }
+}
+
+function readDismissedAlerts(): string[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = window.sessionStorage.getItem(DISMISSED_ALERTS_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === 'string') : [];
+  } catch {
+    return [];
+  }
+}
 
 function pickRandomVehicleId(vehicles: Vehicle[], problems: Problem[]): string | null {
   if (vehicles.length === 0) return null;
@@ -166,6 +217,10 @@ function WrenchItGuideShell() {
   const [serviceLogs, setServiceLogs] = useState<ServiceLog[]>([]);
   const [vehicleFollows, setVehicleFollows] = useState<VehicleFollow[]>([]);
   const [notifications, setNotifications] = useState<AppNotification[]>([]);
+  const [signupEvents, setSignupEvents] = useState<SignupEvent[]>([]);
+  const [adminFocus, setAdminFocus] = useState<{ section: 'signup-alerts'; nonce: number } | null>(
+    null,
+  );
   const [walletSavingsSummary, setWalletSavingsSummary] =
     useState<WalletSavingsSummary>(EMPTY_WALLET_SUMMARY);
   const [helpQuestions, setHelpQuestions] = useState<HelpQuestion[]>([]);
@@ -194,14 +249,29 @@ function WrenchItGuideShell() {
   const [postModalProblem, setPostModalProblem] = useState<Problem | null>(null);
   const [editingGuide, setEditingGuide] = useState<RepairGuide | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [dismissedAlertIds, setDismissedAlertIds] = useState<string[]>(readDismissedAlerts);
+  const [alertsExpanded, setAlertsExpanded] = useState(false);
+  const [featuredOpen, setFeaturedOpen] = useState<boolean>(readInitialFeaturedOpen);
+  const [hasSavedLastVehicle, setHasSavedLastVehicle] = useState<boolean>(() =>
+    Boolean(readLastSavedVehicleId()),
+  );
 
   const followedVehicleIds = useMemo(
     () => new Set(vehicleFollows.map((f) => f.vehicleId)),
     [vehicleFollows],
   );
+  const mergedNotifications = useMemo(() => {
+    if (!isAdmin || !firebaseUser || viewAsRole.mode !== 'off') return notifications;
+    const signupNotifs = signupEvents
+      .slice(0, 20)
+      .map((ev) => signupEventToNotification(ev, firebaseUser.uid));
+    return [...signupNotifs, ...notifications].sort(
+      (a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt),
+    );
+  }, [isAdmin, firebaseUser, viewAsRole.mode, signupEvents, notifications]);
   const unreadNotificationCount = useMemo(
-    () => notifications.filter((n) => !n.isRead).length,
-    [notifications],
+    () => mergedNotifications.filter((n) => !n.isRead).length,
+    [mergedNotifications],
   );
 
   const loadCatalog = useCallback(async () => {
@@ -226,6 +296,10 @@ function WrenchItGuideShell() {
         if (prev && data.vehicles.some((v) => v.id === prev)) return prev;
         if (prev && !data.vehicles.some((v) => v.id === prev)) {
           setSelectedVehicleFromUrl(false);
+        }
+        const remembered = readLastSavedVehicleId();
+        if (remembered && data.vehicles.some((v) => v.id === remembered)) {
+          return remembered;
         }
         return pickRandomVehicleId(data.vehicles, data.problems);
       });
@@ -333,6 +407,25 @@ function WrenchItGuideShell() {
     const unsub = subscribeToNotifications(firebaseUser.uid, setNotifications);
     return () => unsub();
   }, [authReady, firebaseUser]);
+
+  useEffect(() => {
+    if (!authReady || !firebaseUser || !firebaseUser.emailVerified || !isAdmin) {
+      setSignupEvents([]);
+      return;
+    }
+    const unsub = subscribeToSignupEvents(
+      (items) => setSignupEvents(items),
+      (fresh) => {
+        const who = fresh.displayName || (fresh.status === 'completed' ? 'New Member' : 'A visitor');
+        if (fresh.status === 'completed') {
+          notify(`New user signed up: ${who} (${fresh.accountType})`);
+        } else {
+          notify(`Signup stopped early: ${who} — ${fresh.stopReason || 'closed before finishing'}`);
+        }
+      },
+    );
+    return () => unsub();
+  }, [authReady, firebaseUser, isAdmin]);
 
   useEffect(() => {
     if (!authReady || !firebaseUser) {
@@ -527,6 +620,8 @@ function WrenchItGuideShell() {
     setSelectedVehicleFromUrl(true);
     setSelectedProblem(null);
     setActiveTab('lookup');
+    saveLastVehicleId(vehicleId);
+    setHasSavedLastVehicle(true);
     pushPath(buildVehiclePath(vehicleId));
   }
 
@@ -667,6 +762,19 @@ function WrenchItGuideShell() {
   }
 
   async function handleNotificationClick(item: AppNotification) {
+    if (item.targetType === 'signup_event') {
+      if (!item.isRead) {
+        setSignupEvents((prev) =>
+          prev.map((ev) => (ev.id === item.id ? { ...ev, isReadByAdmin: true } : ev)),
+        );
+        void markSignupEventRead(item.id).catch(() => {});
+      }
+      setActiveGuide(null);
+      setAdminFocus({ section: 'signup-alerts', nonce: Date.now() });
+      handleNavigate('admin');
+      return;
+    }
+
     if (!item.isRead) {
       setNotifications((prev) =>
         prev.map((n) => (n.id === item.id ? { ...n, isRead: true } : n)),
@@ -1176,79 +1284,181 @@ function WrenchItGuideShell() {
         isAdmin={effectiveIsAdmin}
         isModerator={effectiveIsModerator}
         showLeaderboard={siteSettings?.showLeaderboardSection !== false}
-        notifications={notifications}
+        notifications={mergedNotifications}
         unreadNotificationCount={unreadNotificationCount}
         followedVehicleCount={vehicleFollows.length}
         onNotificationClick={handleNotificationClick}
         onMarkAllNotificationsRead={() => {
           setNotifications((prev) => prev.map((n) => ({ ...n, isRead: true })));
           void markAllNotificationsRead(notifications).catch(() => {});
+          if (isAdmin && signupEvents.some((e) => !e.isReadByAdmin)) {
+            setSignupEvents((prev) => prev.map((e) => ({ ...e, isReadByAdmin: true })));
+            void markAllSignupEventsRead(signupEvents).catch(() => {});
+          }
         }}
         onDeleteNotification={(id) => {
+          if (signupEvents.some((e) => e.id === id)) {
+            setSignupEvents((prev) => prev.filter((e) => e.id !== id));
+            void deleteSignupEvent(id).catch(() => {});
+            return;
+          }
           setNotifications((prev) => prev.filter((n) => n.id !== id));
           void deleteNotification(id).catch(() => {});
         }}
         onManageFollowed={() => handleNavigate('garage')}
       />
 
-      {/* Optional Admin Announcement Banner (respects schedule window) */}
-      {isAnnouncementActiveNow(siteSettings) && siteSettings && (() => {
-        const tone = siteSettings.announcementTone || 'info';
-        const toneClass =
-          tone === 'urgent'
-            ? 'bg-red-600/20 border-red-500/35 text-red-100'
-            : tone === 'warning'
-              ? 'bg-amber-500/15 border-amber-500/30 text-amber-100'
-              : 'bg-blue-600/15 border-blue-500/25 text-blue-200';
-        const rawLink = (siteSettings.announcementLink || '').trim();
-        const safeRelative = rawLink.startsWith('/') && !rawLink.startsWith('//');
-        let safeExternal = false;
-        if (!safeRelative && rawLink) {
-          try {
-            const parsed = new URL(rawLink);
-            safeExternal = parsed.protocol === 'https:' || parsed.protocol === 'http:';
-          } catch {
-            safeExternal = false;
+      {/* Single Consolidated Dismissible Alert Strip */}
+      {(() => {
+        type StripAlert = {
+          id: string;
+          toneClass: string;
+          icon: React.ReactNode;
+          text: string;
+          link?: { href: string; label: string; external: boolean };
+          dismissible: boolean;
+        };
+        const alerts: StripAlert[] = [];
+
+        if (siteSettings?.readOnlyMode) {
+          alerts.push({
+            id: 'readonly',
+            toneClass: 'bg-red-500/15 border-red-500/35 text-red-200',
+            icon: <Lock className="w-3.5 h-3.5 shrink-0" />,
+            text: 'Read-only mode is active. Browsing works normally while new posts are paused.',
+            dismissible: false,
+          });
+        }
+
+        if (isAnnouncementActiveNow(siteSettings) && siteSettings) {
+          const tone = siteSettings.announcementTone || 'info';
+          const toneClass =
+            tone === 'urgent'
+              ? 'bg-red-600/20 border-red-500/35 text-red-100'
+              : tone === 'warning'
+                ? 'bg-amber-500/15 border-amber-500/30 text-amber-100'
+                : 'bg-blue-600/15 border-blue-500/25 text-blue-200';
+          const rawLink = (siteSettings.announcementLink || '').trim();
+          const safeRelative = rawLink.startsWith('/') && !rawLink.startsWith('//');
+          let safeExternal = false;
+          if (!safeRelative && rawLink) {
+            try {
+              const parsed = new URL(rawLink);
+              safeExternal = parsed.protocol === 'https:' || parsed.protocol === 'http:';
+            } catch {
+              safeExternal = false;
+            }
+          }
+          const annId = `ann:${siteSettings.announcement.slice(0, 48)}`;
+          if (!dismissedAlertIds.includes(annId)) {
+            alerts.push({
+              id: annId,
+              toneClass,
+              icon: null,
+              text: siteSettings.announcement,
+              link: safeRelative
+                ? { href: rawLink, label: 'Learn more', external: false }
+                : safeExternal
+                  ? { href: rawLink, label: 'Learn more', external: true }
+                  : undefined,
+              dismissible: true,
+            });
           }
         }
+
+        if (siteSettings?.maintenanceNotice && !dismissedAlertIds.includes('maintenance')) {
+          alerts.push({
+            id: 'maintenance',
+            toneClass: 'bg-amber-500/15 border-amber-500/30 text-amber-200',
+            icon: <AlertCircle className="w-3.5 h-3.5 shrink-0" />,
+            text: 'Scheduled catalog maintenance notice active.',
+            dismissible: true,
+          });
+        }
+
+        if (alerts.length === 0) return null;
+
+        const dismissAlert = (id: string) => {
+          setDismissedAlertIds((prev) => {
+            const next = prev.includes(id) ? prev : [...prev, id];
+            try {
+              window.sessionStorage.setItem(DISMISSED_ALERTS_STORAGE_KEY, JSON.stringify(next));
+            } catch {
+              // Ignore storage errors
+            }
+            return next;
+          });
+        };
+
+        const visibleAlerts = alertsExpanded ? alerts : [alerts[0]];
+        const hiddenCount = alerts.length - visibleAlerts.length;
+
         return (
-          <div className={`${toneClass} border-b px-4 py-2.5 text-center text-xs sm:text-sm print:hidden`}>
-            <span>{siteSettings.announcement}</span>
-            {safeRelative ? (
-              <a
-                href={rawLink}
-                className="ml-2 inline-flex items-center gap-1 underline font-semibold hover:opacity-80"
+          <div className="print:hidden">
+            {visibleAlerts.map((alert, idx) => (
+              <div
+                key={alert.id}
+                className={`${alert.toneClass} border-b px-4 py-2 text-xs sm:text-[13px]`}
               >
-                Learn more
-              </a>
-            ) : safeExternal ? (
-              <a
-                href={rawLink}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="ml-2 inline-flex items-center gap-1 underline font-semibold hover:opacity-80"
-              >
-                Learn more
-                <ExternalLink className="w-3 h-3" />
-              </a>
-            ) : null}
+                <div className="max-w-7xl mx-auto flex items-center justify-center gap-2">
+                  <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-1 text-center min-w-0 flex-1">
+                    {alert.icon}
+                    <span>{alert.text}</span>
+                    {alert.link && (
+                      alert.link.external ? (
+                        <a
+                          href={alert.link.href}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 underline font-semibold hover:opacity-80"
+                        >
+                          {alert.link.label}
+                          <ExternalLink className="w-3 h-3" />
+                        </a>
+                      ) : (
+                        <a
+                          href={alert.link.href}
+                          className="inline-flex items-center gap-1 underline font-semibold hover:opacity-80"
+                        >
+                          {alert.link.label}
+                        </a>
+                      )
+                    )}
+                    {idx === 0 && hiddenCount > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setAlertsExpanded(true)}
+                        className="ml-1 inline-flex items-center px-2 py-0.5 rounded-full bg-white/10 hover:bg-white/20 text-[11px] font-semibold cursor-pointer"
+                      >
+                        +{hiddenCount} more
+                      </button>
+                    )}
+                    {idx === 0 && alertsExpanded && alerts.length > 1 && (
+                      <button
+                        type="button"
+                        onClick={() => setAlertsExpanded(false)}
+                        className="ml-1 inline-flex items-center px-2 py-0.5 rounded-full bg-white/10 hover:bg-white/20 text-[11px] font-semibold cursor-pointer"
+                      >
+                        Collapse
+                      </button>
+                    )}
+                  </div>
+                  {alert.dismissible && (
+                    <button
+                      type="button"
+                      onClick={() => dismissAlert(alert.id)}
+                      aria-label="Dismiss notice"
+                      className="p-1 rounded-lg hover:bg-white/10 transition-colors shrink-0 cursor-pointer"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+              </div>
+            ))}
           </div>
         );
       })()}
-
-      {siteSettings?.readOnlyMode && (
-        <div className="bg-red-500/15 border-b border-red-500/35 px-4 py-2 text-center text-xs text-red-200 flex items-center justify-center gap-2 print:hidden">
-          <Lock className="w-3.5 h-3.5 shrink-0" />
-          <span>Read-only mode is active. Browsing works normally while new posts are paused.</span>
-        </div>
-      )}
-
-      {siteSettings?.maintenanceNotice && (
-        <div className="bg-amber-500/15 border-b border-amber-500/30 px-4 py-2 text-center text-xs text-amber-200 flex items-center justify-center gap-2 print:hidden">
-          <AlertCircle className="w-4 h-4 shrink-0" />
-          <span>Scheduled catalog maintenance notice active.</span>
-        </div>
-      )}
 
       {toastMessage && (
         <div className="fixed bottom-20 md:bottom-6 left-4 right-4 sm:left-auto sm:right-4 z-50 sm:max-w-sm bg-[#18202C] border border-blue-500/40 text-white text-xs sm:text-sm font-medium px-4 py-3 rounded-xl shadow-xl print:hidden">
@@ -1283,50 +1493,14 @@ function WrenchItGuideShell() {
           </div>
         ) : activeTab === 'lookup' ? (
           <div className="space-y-6">
-            {siteSettings?.featuredGuideIds &&
-              siteSettings.featuredGuideIds.length > 0 && (() => {
-                const pinned = siteSettings.featuredGuideIds
-                  .map((id) => guides.find((g) => g.id === id))
-                  .filter((g): g is RepairGuide => Boolean(g));
-                if (pinned.length === 0) return null;
-                return (
-                  <section className="rounded-2xl bg-[#131720] border border-orange-500/25 p-4 sm:p-5 space-y-3">
-                    <div className="flex items-center justify-between gap-2">
-                      <h2 className="text-sm font-bold text-white flex items-center gap-2">
-                        <Star className="w-4 h-4 text-orange-400 fill-orange-400" />
-                        Featured Repair Guides
-                      </h2>
-                      <span className="text-[11px] text-slate-400">Pinned by WrenchItGuide</span>
-                    </div>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-                      {pinned.map((g) => (
-                        <button
-                          key={g.id}
-                          type="button"
-                          onClick={() => openGuidePage(g)}
-                          className="p-3.5 rounded-xl bg-[#0B0D10] border border-white/10 hover:border-orange-500/40 text-left transition-colors cursor-pointer space-y-1"
-                        >
-                          <div className="text-[11px] font-semibold text-orange-400 truncate">
-                            {g.vehicleLabel}
-                          </div>
-                          <div className="text-sm font-bold text-white line-clamp-2">
-                            {g.title}
-                          </div>
-                          <div className="text-[11px] text-slate-400">
-                            {g.difficulty} · {g.estimatedTime} · {g.authorName}
-                          </div>
-                        </button>
-                      ))}
-                    </div>
-                  </section>
-                );
-              })()}
             <VehicleLookupView
               vehicles={vehicles}
               problems={problems}
               garageCars={garageCars}
               followedVehicleIds={followedVehicleIds}
               selectedVehicleId={selectedVehicleId}
+              selectedVehicleFromUrl={selectedVehicleFromUrl}
+              hasSavedLastVehicle={hasSavedLastVehicle}
               walletSavingsSummary={walletSavingsSummary}
               openQuestionsCount={helpQuestions.filter((q) => q.status === 'open').length}
               onSelectVehicle={(id) => {
@@ -1345,11 +1519,79 @@ function WrenchItGuideShell() {
               onAddVehicle={handleAddVehicle}
               onOpenPostFix={handleOpenPostFix}
               onNavigateNeedsHelp={() => handleNavigate('needs-help')}
+              onNavigateObdCodes={() => handleNavigate('obd-codes')}
               onRequireAuth={() => setAuthModalOpen(true)}
               isSignedIn={effectiveIsSignedIn}
               allowCommunityVehicles={siteSettings?.allowCommunityVehicles ?? true}
               siteSettings={siteSettings}
             />
+
+            {/* Collapsible Featured Repair Guides Shelf (below the hero so search stays first) */}
+            {siteSettings?.featuredGuideIds &&
+              siteSettings.featuredGuideIds.length > 0 && (() => {
+                const pinned = siteSettings.featuredGuideIds
+                  .map((id) => guides.find((g) => g.id === id))
+                  .filter((g): g is RepairGuide => Boolean(g));
+                if (pinned.length === 0) return null;
+                const toggleFeatured = () => {
+                  setFeaturedOpen((prev) => {
+                    const next = !prev;
+                    try {
+                      window.localStorage.setItem(FEATURED_OPEN_STORAGE_KEY, next ? '1' : '0');
+                    } catch {
+                      // Ignore storage errors
+                    }
+                    return next;
+                  });
+                };
+                return (
+                  <section className="rounded-2xl bg-[#131720] border border-orange-500/20 p-4 sm:p-5 space-y-3 mb-10">
+                    <button
+                      type="button"
+                      onClick={toggleFeatured}
+                      aria-expanded={featuredOpen}
+                      className="w-full flex items-center justify-between gap-2 text-left cursor-pointer"
+                    >
+                      <div className="flex items-center gap-2 min-w-0">
+                        <Star className="w-4 h-4 text-orange-400 fill-orange-400 shrink-0" />
+                        <h2 className="text-sm font-bold text-white truncate">
+                          Featured Repair Guides ({pinned.length})
+                        </h2>
+                      </div>
+                      <span className="inline-flex items-center gap-1 text-xs font-medium text-slate-400 hover:text-white shrink-0">
+                        {featuredOpen ? 'Hide' : 'Show'}
+                        {featuredOpen ? (
+                          <ChevronUp className="w-4 h-4" />
+                        ) : (
+                          <ChevronDown className="w-4 h-4" />
+                        )}
+                      </span>
+                    </button>
+                    {featuredOpen && (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 pt-1">
+                        {pinned.map((g) => (
+                          <button
+                            key={g.id}
+                            type="button"
+                            onClick={() => openGuidePage(g)}
+                            className="p-3.5 rounded-xl bg-[#0B0D10] border border-white/10 hover:border-orange-500/40 text-left transition-colors cursor-pointer space-y-1"
+                          >
+                            <div className="text-[11px] font-semibold text-orange-400 truncate">
+                              {g.vehicleLabel}
+                            </div>
+                            <div className="text-sm font-bold text-white line-clamp-2">
+                              {g.title}
+                            </div>
+                            <div className="text-[11px] text-slate-400">
+                              {g.difficulty} · {g.estimatedTime} · {g.authorName}
+                            </div>
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </section>
+                );
+              })()}
           </div>
         ) : (
           <Suspense
@@ -1606,6 +1848,7 @@ function WrenchItGuideShell() {
             onOpenModeratorTools={() => handleNavigate('moderate')}
             viewAsRole={viewAsRole}
             onSetViewAsRole={setViewAsRole}
+            initialFocus={adminFocus}
           />
             )}
           </Suspense>
@@ -1745,8 +1988,9 @@ function WrenchItGuideShell() {
       <MobileNav
         activeTab={activeTab}
         onNavigate={handleNavigate}
-        isAdmin={isAdmin}
-        isModerator={isModerator}
+        isAdmin={effectiveIsAdmin}
+        isModerator={effectiveIsModerator}
+        showLeaderboard={siteSettings?.showLeaderboardSection !== false}
       />
 
       {authModalOpen && (

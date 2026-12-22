@@ -421,9 +421,11 @@ export type NotificationType =
   | 'guide_vote'
   | 'wallet_saved'
   | 'admin_notice'
-  | 'admin_warning';
+  | 'admin_warning'
+  | 'signup_completed'
+  | 'signup_abandoned';
 
-export type NotificationTargetType = 'guide' | 'help_question' | 'vehicle' | 'site';
+export type NotificationTargetType = 'guide' | 'help_question' | 'vehicle' | 'site' | 'signup_event';
 
 export interface AppNotification {
   id: string;
@@ -789,5 +791,31 @@ export interface ContentQualityTagRecord {
   tags: string[];
   updatedBy: string;
   updatedByName: string;
+  updatedAt: string;
+}
+
+export type SignupEventStatus = 'completed' | 'abandoned';
+export type SignupEventMethod = 'email' | 'google' | 'unknown';
+export type SignupEventStep =
+  | 'opened_signup'
+  | 'selected_role'
+  | 'filled_username'
+  | 'filled_email'
+  | 'google_popup'
+  | 'submitted'
+  | 'completed';
+
+export interface SignupEvent {
+  id: string;
+  status: SignupEventStatus;
+  method: SignupEventMethod;
+  accountType: AccountType;
+  hasCertification: boolean;
+  stepReached: SignupEventStep;
+  stopReason: string;
+  displayName: string;
+  userId: string;
+  isReadByAdmin: boolean;
+  createdAt: string;
   updatedAt: string;
 }

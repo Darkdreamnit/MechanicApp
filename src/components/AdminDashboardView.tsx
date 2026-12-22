@@ -34,6 +34,7 @@ import {
   Sparkles,
   Trash2,
   Trophy,
+  UserPlus,
   Users,
   Volume2,
   VolumeX,
@@ -84,6 +85,12 @@ import {
   saveEscalationRule,
 } from '../services/adminControlsService';
 import {
+  deleteSignupEvent,
+  fetchSignupEvents,
+  markAllSignupEventsRead,
+  markSignupEventRead,
+} from '../services/signupEventsService';
+import {
   adminBulkDeleteComments,
   adminBulkDeleteGuides,
   adminClearAuditLogs,
@@ -124,6 +131,7 @@ import { AdminBadgesLeaderboardPanel } from './admin/AdminBadgesLeaderboardPanel
 import { AdminBroadcastPanel } from './admin/AdminBroadcastPanel';
 import { AdminDuplicatesPanel } from './admin/AdminDuplicatesPanel';
 import { AdminEscalationRulesPanel } from './admin/AdminEscalationRulesPanel';
+import { AdminSignupAlertsPanel } from './admin/AdminSignupAlertsPanel';
 import { AdminStaffNotesPanel } from './admin/AdminStaffNotesPanel';
 import {
   AdminProblemMergeCard,
@@ -172,6 +180,7 @@ import {
   type ProblemCategory,
   type ProblemSeverity,
   type RepairGuide,
+  type SignupEvent,
   type SiteSettings,
   type StaffNote,
   type UserPrivateInfo,
@@ -184,6 +193,7 @@ import {
 
 type AdminSection =
   | 'overview'
+  | 'signup-alerts'
   | 'garage-insights'
   | 'settings'
   | 'broadcast'
@@ -224,6 +234,7 @@ interface AdminDashboardViewProps {
   onOpenModeratorTools?: () => void;
   viewAsRole?: ViewAsRoleState;
   onSetViewAsRole?: (next: ViewAsRoleState) => void;
+  initialFocus?: { section: 'signup-alerts'; nonce: number } | null;
 }
 
 export function AdminDashboardView({
@@ -238,9 +249,16 @@ export function AdminDashboardView({
   onOpenModeratorTools,
   viewAsRole = { mode: 'off' },
   onSetViewAsRole,
+  initialFocus = null,
 }: AdminDashboardViewProps) {
   const { firebaseUser, profile, isAdmin } = useAuth();
   const [section, setSection] = useState<AdminSection>('overview');
+
+  useEffect(() => {
+    if (initialFocus?.section) {
+      setSection(initialFocus.section);
+    }
+  }, [initialFocus?.section, initialFocus?.nonce]);
   const [loading, setLoading] = useState(false);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -265,6 +283,7 @@ export function AdminDashboardView({
   const [lbSnapshots, setLbSnapshots] = useState<LeaderboardSnapshot[]>([]);
   const [staffNotes, setStaffNotes] = useState<StaffNote[]>([]);
   const [qualityTags, setQualityTags] = useState<ContentQualityTagRecord[]>([]);
+  const [signupEvents, setSignupEvents] = useState<SignupEvent[]>([]);
   const [governanceBusyId, setGovernanceBusyId] = useState<string | null>(null);
   const [auditBusyId, setAuditBusyId] = useState<string | null>(null);
   const [cleanupBusyId, setCleanupBusyId] = useState<string | null>(null);
@@ -386,6 +405,7 @@ export function AdminDashboardView({
         nextSnapshots,
         nextNotes,
         nextTags,
+        nextSignups,
       ] = await Promise.all([
         adminFetchDashboardData(),
         fetchTrashItems().catch(() => [] as AdminTrashItem[]),
@@ -397,6 +417,7 @@ export function AdminDashboardView({
         fetchLeaderboardSnapshots().catch(() => [] as LeaderboardSnapshot[]),
         fetchStaffNotes().catch(() => [] as StaffNote[]),
         fetchContentQualityTags().catch(() => [] as ContentQualityTagRecord[]),
+        fetchSignupEvents().catch(() => [] as SignupEvent[]),
       ]);
       setUsers(data.users);
       setPrivateUsers(data.privateUsers);
@@ -419,6 +440,7 @@ export function AdminDashboardView({
       setLbSnapshots(nextSnapshots);
       setStaffNotes(nextNotes);
       setQualityTags(nextTags);
+      setSignupEvents(nextSignups);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Failed to load admin records.');
     } finally {
@@ -1113,6 +1135,7 @@ export function AdminDashboardView({
   const pendingCleanupCount = mediaCleanupQueue.length;
   const pendingApprovalCount = approvalQueue.filter((q) => q.status === 'pending').length;
   const openAppealsCount = appeals.filter((a) => a.status === 'open').length;
+  const unreadSignupAlertsCount = signupEvents.filter((e) => !e.isReadByAdmin).length;
   const trashCount = trashItems.length;
   const navGroups: Array<{
     group: string;
@@ -1127,6 +1150,15 @@ export function AdminDashboardView({
       group: 'Overview',
       items: [
         { id: 'overview', label: 'Overview & Trends', icon: Database },
+        {
+          id: 'signup-alerts',
+          label:
+            unreadSignupAlertsCount > 0
+              ? `Signup Alerts (${unreadSignupAlertsCount})`
+              : 'Signup Alerts',
+          icon: UserPlus,
+          alert: unreadSignupAlertsCount > 0,
+        },
         { id: 'garage-insights', label: 'Garage Insights', icon: BarChart3 },
       ],
     },
@@ -1597,6 +1629,62 @@ export function AdminDashboardView({
                   `${type === 'admin_warning' ? 'Warning' : 'Notice'}: "${title}" (${count} delivered)`,
                 );
                 return count;
+              }}
+            />
+          )}
+
+          {/* 1A0. SIGNUP & ABANDONED-SIGNUP ALERTS */}
+          {section === 'signup-alerts' && (
+            <AdminSignupAlertsPanel
+              events={signupEvents}
+              busyId={governanceBusyId}
+              onInspectUser={(uid) => setDossierUserId(uid)}
+              onMarkRead={async (ev) => {
+                setGovernanceBusyId(ev.id);
+                try {
+                  await markSignupEventRead(ev.id);
+                  setSignupEvents((prev) =>
+                    prev.map((item) =>
+                      item.id === ev.id ? { ...item, isReadByAdmin: true } : item,
+                    ),
+                  );
+                } catch (err) {
+                  setErrorMsg(
+                    err instanceof Error ? err.message : 'Failed to mark alert read.',
+                  );
+                } finally {
+                  setGovernanceBusyId(null);
+                }
+              }}
+              onMarkAllRead={async () => {
+                setGovernanceBusyId('signup-mark-all');
+                try {
+                  await markAllSignupEventsRead(signupEvents);
+                  setSignupEvents((prev) =>
+                    prev.map((item) => ({ ...item, isReadByAdmin: true })),
+                  );
+                  setStatusMsg('Marked all signup alerts as read.');
+                } catch (err) {
+                  setErrorMsg(
+                    err instanceof Error ? err.message : 'Failed to mark alerts read.',
+                  );
+                } finally {
+                  setGovernanceBusyId(null);
+                }
+              }}
+              onDelete={async (ev) => {
+                setGovernanceBusyId(ev.id);
+                try {
+                  await deleteSignupEvent(ev.id);
+                  setSignupEvents((prev) => prev.filter((item) => item.id !== ev.id));
+                  setStatusMsg('Deleted signup alert.');
+                } catch (err) {
+                  setErrorMsg(
+                    err instanceof Error ? err.message : 'Failed to delete alert.',
+                  );
+                } finally {
+                  setGovernanceBusyId(null);
+                }
               }}
             />
           )}

@@ -687,6 +687,34 @@ service cloud.firestore {
         data.updatedAt is timestamp;
     }
 
+    function isValidSignupEvent(data) {
+      return data.keys().hasAll([
+          'id', 'status', 'method', 'accountType', 'hasCertification',
+          'stepReached', 'stopReason', 'displayName', 'userId',
+          'isReadByAdmin', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'status', 'method', 'accountType', 'hasCertification',
+          'stepReached', 'stopReason', 'displayName', 'userId',
+          'isReadByAdmin', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        data.status in ['completed', 'abandoned'] &&
+        data.method in ['email', 'google', 'unknown'] &&
+        data.accountType in ['DIYer', 'Mechanic'] &&
+        data.hasCertification is bool &&
+        data.stepReached in [
+          'opened_signup', 'selected_role', 'filled_username',
+          'filled_email', 'google_popup', 'submitted', 'completed'
+        ] &&
+        data.stopReason is string && data.stopReason.size() <= 160 &&
+        data.displayName is string && data.displayName.size() <= 50 &&
+        (data.userId == '' || isValidId(data.userId)) &&
+        data.isReadByAdmin is bool &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
     function isValidSeedMeta(data) {
       return data.keys().hasAll(['seeded', 'seededBy', 'seededAt']) &&
         data.keys().hasOnly(['seeded', 'seededBy', 'seededAt']) &&
@@ -2014,6 +2042,30 @@ service cloud.firestore {
         incoming().updatedAt == request.time;
 
       allow delete: if isAdmin() && isValidId(tagDocId);
+    }
+
+    // 31. Admin Signup & Abandoned-Signup Alerts (strictly admin-read; zero PII stored)
+    match /signup_events/{eventId} {
+      allow get: if isAdmin() && isValidId(eventId);
+      allow list: if isAdmin();
+
+      allow create: if isValidId(eventId) &&
+        isValidSignupEvent(incoming()) &&
+        incoming().id == eventId &&
+        incoming().isReadByAdmin == false &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time && (
+          (incoming().status == 'completed' && isSignedIn() && incoming().userId == request.auth.uid) ||
+          (incoming().status == 'abandoned' && incoming().userId == '')
+        );
+
+      allow update: if isAdmin() &&
+        isValidId(eventId) &&
+        isValidSignupEvent(incoming()) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['isReadByAdmin', 'updatedAt']) &&
+        incoming().updatedAt == request.time;
+
+      allow delete: if isAdmin() && isValidId(eventId);
     }
   }
 }

@@ -8,6 +8,8 @@ import {
   Megaphone,
   MessageSquare,
   ThumbsUp,
+  UserPlus,
+  UserX,
   Wallet,
   Wrench,
   X,
@@ -54,6 +56,10 @@ function NotificationTypeIcon({ type }: { type: NotificationType }) {
       return <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" />;
     case 'admin_notice':
       return <Megaphone className="w-4 h-4 text-sky-400 shrink-0" />;
+    case 'signup_completed':
+      return <UserPlus className="w-4 h-4 text-emerald-400 shrink-0" />;
+    case 'signup_abandoned':
+      return <UserX className="w-4 h-4 text-rose-400 shrink-0" />;
     case 'comment_reply':
     case 'guide_comment':
     default:

@@ -1554,6 +1554,10 @@
     "/content_quality_tags/{tagDocId}": {
       "schema": { "type": "object" },
       "description": "Private staff-only content quality flags such as Missing Torque Specs, Needs Photos, or Needs Fact-Check."
+    },
+    "/signup_events/{eventId}": {
+      "schema": { "type": "object" },
+      "description": "Admin-only real-time alerts for completed new user signups and abandoned signup attempts (stores no email or password)."
     }
   }
 }

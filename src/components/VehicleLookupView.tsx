@@ -8,11 +8,14 @@ import {
   Car,
   Check,
   ChevronDown,
+  Cpu,
   DollarSign,
   HelpCircle,
+  MoreVertical,
   Plus,
   Search,
   Shuffle,
+  SlidersHorizontal,
   Wrench,
   X,
 } from 'lucide-react';
@@ -45,6 +48,8 @@ interface VehicleLookupViewProps {
   garageCars: GarageCar[];
   followedVehicleIds: Set<string>;
   selectedVehicleId: string | null;
+  selectedVehicleFromUrl?: boolean;
+  hasSavedLastVehicle?: boolean;
   walletSavingsSummary: WalletSavingsSummary;
   openQuestionsCount: number;
   onSelectVehicle: (vehicleId: string) => void;
@@ -81,6 +86,7 @@ interface VehicleLookupViewProps {
   }) => Promise<Vehicle>;
   onOpenPostFix: (vehicle?: Vehicle, problem?: Problem) => void;
   onNavigateNeedsHelp: () => void;
+  onNavigateObdCodes: () => void;
   onRequireAuth: () => void;
   isSignedIn: boolean;
   allowCommunityVehicles: boolean;
@@ -93,6 +99,8 @@ export function VehicleLookupView({
   garageCars,
   followedVehicleIds,
   selectedVehicleId,
+  selectedVehicleFromUrl = false,
+  hasSavedLastVehicle = false,
   walletSavingsSummary,
   openQuestionsCount,
   onSelectVehicle,
@@ -103,6 +111,7 @@ export function VehicleLookupView({
   onAddVehicle,
   onOpenPostFix,
   onNavigateNeedsHelp,
+  onNavigateObdCodes,
   onRequireAuth,
   isSignedIn,
   allowCommunityVehicles,
@@ -117,18 +126,35 @@ export function VehicleLookupView({
   const [activeSymptom, setActiveSymptom] = useState<'All' | SymptomTag>('All');
   const [heroImgFailed, setHeroImgFailed] = useState(false);
   const [vehicleMenuOpen, setVehicleMenuOpen] = useState(false);
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const [symptomsOpen, setSymptomsOpen] = useState(false);
+  const [actionsMenuOpen, setActionsMenuOpen] = useState(false);
+  const [workspaceUnlocked, setWorkspaceUnlocked] = useState(
+    () => Boolean(selectedVehicleFromUrl || hasSavedLastVehicle || garageCars.length > 0),
+  );
   const vehicleMenuRef = useRef<HTMLDivElement | null>(null);
+  const actionsMenuRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
-    if (!vehicleMenuOpen) return;
+    if (selectedVehicleFromUrl || hasSavedLastVehicle || garageCars.length > 0) {
+      setWorkspaceUnlocked(true);
+    }
+  }, [selectedVehicleFromUrl, hasSavedLastVehicle, garageCars.length]);
+
+  useEffect(() => {
+    if (!vehicleMenuOpen && !actionsMenuOpen) return;
     function handleOutsideClick(e: MouseEvent) {
       if (vehicleMenuRef.current && !vehicleMenuRef.current.contains(e.target as Node)) {
         setVehicleMenuOpen(false);
+      }
+      if (actionsMenuRef.current && !actionsMenuRef.current.contains(e.target as Node)) {
+        setActionsMenuOpen(false);
       }
     }
     function handleEscape(e: KeyboardEvent) {
       if (e.key === 'Escape') {
         setVehicleMenuOpen(false);
+        setActionsMenuOpen(false);
       }
     }
     document.addEventListener('mousedown', handleOutsideClick);
@@ -137,7 +163,7 @@ export function VehicleLookupView({
       document.removeEventListener('mousedown', handleOutsideClick);
       document.removeEventListener('keydown', handleEscape);
     };
-  }, [vehicleMenuOpen]);
+  }, [vehicleMenuOpen, actionsMenuOpen]);
 
   // Add Missing Problem modal state
   const [showAddProblem, setShowAddProblem] = useState(false);
@@ -425,8 +451,20 @@ export function VehicleLookupView({
     await submitNewVehicle(false);
   }
 
+  const activeFilterCount = [filterYear, filterMake, filterModel, filterEngine].filter(Boolean).length;
+  const showStartHere =
+    !workspaceUnlocked && !searchQuery.trim() && activeFilterCount === 0 && garageCars.length === 0;
+
+  function resetAllFilters() {
+    setSearchQuery('');
+    setFilterYear('');
+    setFilterMake('');
+    setFilterModel('');
+    setFilterEngine('');
+  }
+
   return (
-    <div className="space-y-8 pb-12">
+    <div className="space-y-6 pb-8">
       {/* Hero & Search Bay */}
       <section className="relative overflow-hidden rounded-2xl border border-white/10 bg-[#131720]">
         {!heroImgFailed ? (
@@ -483,23 +521,49 @@ export function VehicleLookupView({
             </div>
           </div>
 
-          {/* Search Bar & Vehicle Filters */}
+          {/* Unified Smart Search Bar + Collapsible Filters Toggle */}
           <div className="space-y-3 max-w-4xl">
-            <div className="flex gap-2">
-              <div className="relative flex-1 min-w-0">
+            <div className="flex flex-wrap sm:flex-nowrap gap-2">
+              <div className="relative flex-1 min-w-[200px]">
                 <Search className="w-5 h-5 text-slate-400 absolute left-3.5 sm:left-4 top-1/2 -translate-y-1/2 pointer-events-none" />
                 <input
                   type="search"
                   value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Search vehicle, part, or symptom..."
+                  onChange={(e) => {
+                    setSearchQuery(e.target.value);
+                    if (e.target.value.trim()) setWorkspaceUnlocked(true);
+                  }}
+                  placeholder="Search year, make, model, OBD2 code (P0300), or symptom..."
                   className="w-full min-h-[50px] pl-11 sm:pl-12 pr-4 rounded-xl bg-[#0B0D10]/90 border border-white/15 text-sm sm:text-base text-white placeholder:text-slate-400 focus:outline-none focus:border-blue-500"
                 />
               </div>
-              {searchQuery && (
+
+              <button
+                type="button"
+                aria-expanded={filtersOpen}
+                onClick={() => {
+                  setFiltersOpen((v) => !v);
+                  setWorkspaceUnlocked(true);
+                }}
+                className={`inline-flex items-center justify-center gap-2 min-h-[50px] px-4 rounded-xl border text-xs sm:text-sm font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                  filtersOpen || activeFilterCount > 0
+                    ? 'bg-blue-600/20 border-blue-500/50 text-blue-100'
+                    : 'bg-[#0B0D10]/90 border-white/15 text-slate-200 hover:bg-[#181D27]'
+                }`}
+              >
+                <SlidersHorizontal className="w-4 h-4 shrink-0" />
+                <span>Filters</span>
+                {activeFilterCount > 0 && (
+                  <span className="inline-flex items-center justify-center min-w-[20px] h-5 px-1.5 rounded-full bg-blue-500 text-white text-[11px] font-bold tabular-nums">
+                    {activeFilterCount}
+                  </span>
+                )}
+              </button>
+
+              {(searchQuery || activeFilterCount > 0) && (
                 <button
                   type="button"
-                  onClick={() => setSearchQuery('')}
+                  onClick={resetAllFilters}
                   className="min-h-[50px] px-3.5 rounded-xl bg-[#1C222E] hover:bg-[#252D3D] text-slate-200 text-xs font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer"
                 >
                   Clear
@@ -507,78 +571,140 @@ export function VehicleLookupView({
               )}
             </div>
 
-            {/* Cascading Vehicle Filters */}
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
-              <select
-                aria-label="Filter by Year"
-                value={filterYear}
-                onChange={(e) => {
-                  setFilterYear(e.target.value);
-                  setFilterMake('');
-                  setFilterModel('');
-                  setFilterEngine('');
-                }}
-                className="w-full min-w-0 min-h-[44px] px-3 sm:px-3.5 rounded-xl bg-[#0B0D10]/90 border border-white/10 text-xs sm:text-sm text-slate-200 focus:outline-none focus:border-blue-500"
-              >
-                <option value="">All Years</option>
-                {years.map((y) => (
-                  <option key={y} value={y}>
-                    {y}
-                  </option>
-                ))}
-              </select>
+            {/* Active Filter Summary Chips (when collapsed) */}
+            {!filtersOpen && activeFilterCount > 0 && (
+              <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                <span className="text-slate-400 mr-1">Active:</span>
+                {filterYear && (
+                  <button
+                    type="button"
+                    onClick={() => setFilterYear('')}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-blue-500/15 border border-blue-500/30 text-blue-200 cursor-pointer"
+                  >
+                    {filterYear}
+                    <X className="w-3 h-3" />
+                  </button>
+                )}
+                {filterMake && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setFilterMake('');
+                      setFilterModel('');
+                      setFilterEngine('');
+                    }}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-blue-500/15 border border-blue-500/30 text-blue-200 cursor-pointer"
+                  >
+                    {filterMake}
+                    <X className="w-3 h-3" />
+                  </button>
+                )}
+                {filterModel && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setFilterModel('');
+                      setFilterEngine('');
+                    }}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-blue-500/15 border border-blue-500/30 text-blue-200 cursor-pointer"
+                  >
+                    {filterModel}
+                    <X className="w-3 h-3" />
+                  </button>
+                )}
+                {filterEngine && (
+                  <button
+                    type="button"
+                    onClick={() => setFilterEngine('')}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-blue-500/15 border border-blue-500/30 text-blue-200 cursor-pointer"
+                  >
+                    {filterEngine}
+                    <X className="w-3 h-3" />
+                  </button>
+                )}
+              </div>
+            )}
 
-              <select
-                aria-label="Filter by Make"
-                value={filterMake}
-                onChange={(e) => {
-                  setFilterMake(e.target.value);
-                  setFilterModel('');
-                  setFilterEngine('');
-                }}
-                className="w-full min-w-0 min-h-[44px] px-3 sm:px-3.5 rounded-xl bg-[#0B0D10]/90 border border-white/10 text-xs sm:text-sm text-slate-200 focus:outline-none focus:border-blue-500"
-              >
-                <option value="">All Makes</option>
-                {makes.map((m) => (
-                  <option key={m} value={m}>
-                    {m}
-                  </option>
-                ))}
-              </select>
+            {/* Collapsible Cascading Vehicle Filters */}
+            {filtersOpen && (
+              <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 pt-1">
+                <select
+                  aria-label="Filter by Year"
+                  value={filterYear}
+                  onChange={(e) => {
+                    setFilterYear(e.target.value);
+                    setFilterMake('');
+                    setFilterModel('');
+                    setFilterEngine('');
+                    setWorkspaceUnlocked(true);
+                  }}
+                  className="w-full min-w-0 min-h-[44px] px-3 sm:px-3.5 rounded-xl bg-[#0B0D10]/90 border border-white/15 text-xs sm:text-sm text-slate-200 focus:outline-none focus:border-blue-500"
+                >
+                  <option value="">All Years</option>
+                  {years.map((y) => (
+                    <option key={y} value={y}>
+                      {y}
+                    </option>
+                  ))}
+                </select>
 
-              <select
-                aria-label="Filter by Model"
-                value={filterModel}
-                onChange={(e) => {
-                  setFilterModel(e.target.value);
-                  setFilterEngine('');
-                }}
-                className="w-full min-w-0 min-h-[44px] px-3 sm:px-3.5 rounded-xl bg-[#0B0D10]/90 border border-white/10 text-xs sm:text-sm text-slate-200 focus:outline-none focus:border-blue-500"
-              >
-                <option value="">All Models</option>
-                {models.map((m) => (
-                  <option key={m} value={m}>
-                    {m}
-                  </option>
-                ))}
-              </select>
+                <select
+                  aria-label="Filter by Make"
+                  value={filterMake}
+                  onChange={(e) => {
+                    setFilterMake(e.target.value);
+                    setFilterModel('');
+                    setFilterEngine('');
+                    setWorkspaceUnlocked(true);
+                  }}
+                  className="w-full min-w-0 min-h-[44px] px-3 sm:px-3.5 rounded-xl bg-[#0B0D10]/90 border border-white/15 text-xs sm:text-sm text-slate-200 focus:outline-none focus:border-blue-500"
+                >
+                  <option value="">All Makes</option>
+                  {makes.map((m) => (
+                    <option key={m} value={m}>
+                      {m}
+                    </option>
+                  ))}
+                </select>
 
-              <select
-                aria-label="Filter by Engine"
-                value={filterEngine}
-                onChange={(e) => setFilterEngine(e.target.value)}
-                className="w-full min-w-0 min-h-[44px] px-3 sm:px-3.5 rounded-xl bg-[#0B0D10]/90 border border-white/10 text-xs sm:text-sm text-slate-200 focus:outline-none focus:border-blue-500"
-              >
-                <option value="">All Engines</option>
-                {engines.map((eng) => (
-                  <option key={eng} value={eng}>
-                    {eng}
-                  </option>
-                ))}
-              </select>
-            </div>
+                <select
+                  aria-label="Filter by Model"
+                  value={filterModel}
+                  onChange={(e) => {
+                    setFilterModel(e.target.value);
+                    setFilterEngine('');
+                    setWorkspaceUnlocked(true);
+                  }}
+                  className="w-full min-w-0 min-h-[44px] px-3 sm:px-3.5 rounded-xl bg-[#0B0D10]/90 border border-white/15 text-xs sm:text-sm text-slate-200 focus:outline-none focus:border-blue-500"
+                >
+                  <option value="">All Models</option>
+                  {models.map((m) => (
+                    <option key={m} value={m}>
+                      {m}
+                    </option>
+                  ))}
+                </select>
 
-            {/* One-Click My Garage Shortcuts */}
+                <select
+                  aria-label="Filter by Engine"
+                  value={filterEngine}
+                  onChange={(e) => {
+                    setFilterEngine(e.target.value);
+                    setWorkspaceUnlocked(true);
+                  }}
+                  className="w-full min-w-0 min-h-[44px] px-3 sm:px-3.5 rounded-xl bg-[#0B0D10]/90 border border-white/15 text-xs sm:text-sm text-slate-200 focus:outline-none focus:border-blue-500"
+                >
+                  <option value="">All Engines</option>
+                  {engines.map((eng) => (
+                    <option key={eng} value={eng}>
+                      {eng}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+
+            {/* One-Click "My Car" Focus Shortcuts */}
             {isSignedIn && garageCars.length > 0 && (
               <div className="pt-1 flex flex-wrap items-center gap-2">
                 <span className="text-xs font-medium text-slate-400 mr-1">My Garage:</span>
@@ -588,7 +714,12 @@ export function VehicleLookupView({
                     <button
                       key={gc.id}
                       type="button"
-                      onClick={() => matched && onSelectVehicle(matched.id)}
+                      onClick={() => {
+                        if (matched) {
+                          onSelectVehicle(matched.id);
+                          setWorkspaceUnlocked(true);
+                        }
+                      }}
                       disabled={!matched}
                       className={`min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                         matched && selectedVehicle?.id === matched.id
@@ -607,120 +738,313 @@ export function VehicleLookupView({
         </div>
       </section>
 
-      {/* Compact Vehicles Dropdown Selector + Full-Width Problem Inspector */}
-      <div className="space-y-6">
-        <div ref={vehicleMenuRef} className="relative">
-          <div className="bg-[#131720] border border-white/10 rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3.5">
-            <div className="flex items-center gap-3 shrink-0">
-              <div className="w-10 h-10 rounded-xl bg-[#0B0D10] border border-white/10 flex items-center justify-center text-[#F97316] shrink-0">
+      {/* Start Here Quick-Start Cards (shown for new visitors before they pick a car) */}
+      {showStartHere ? (
+        <section className="space-y-3" aria-label="Quick start choices">
+          <div className="flex items-center justify-between gap-2 px-1">
+            <h2 className="text-sm font-semibold text-slate-300">Where would you like to start?</h2>
+            <span className="text-xs text-slate-500">Pick one to get going</span>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <button
+              type="button"
+              onClick={() => {
+                setWorkspaceUnlocked(true);
+                setFiltersOpen(true);
+              }}
+              className="group rounded-2xl bg-[#131720] hover:bg-[#181E2B] border border-white/10 hover:border-[#F97316]/50 p-5 sm:p-6 text-left transition-colors cursor-pointer space-y-3"
+            >
+              <div className="w-11 h-11 rounded-xl bg-orange-500/15 border border-orange-500/30 flex items-center justify-center text-[#F97316]">
                 <Car className="w-5 h-5" />
               </div>
-              <div>
-                <h2 className="text-sm sm:text-base font-semibold text-white">Vehicles</h2>
-                <p className="text-xs text-slate-400 tabular-nums">
-                  {filteredVehicles.length}{' '}
-                  {filteredVehicles.length === 1 ? 'matching model' : 'matching models'}
+              <div className="space-y-1">
+                <h3 className="text-base font-bold text-white flex items-center justify-between gap-2">
+                  <span>Look Up My Car</span>
+                  <ArrowRight className="w-4 h-4 text-slate-500 group-hover:text-[#F97316] transition-colors" />
+                </h3>
+                <p className="text-xs sm:text-sm text-slate-400 leading-relaxed">
+                  Browse common problems and step-by-step photo repair guides for your exact vehicle.
                 </p>
               </div>
-            </div>
+            </button>
 
-            <div className="flex flex-1 flex-col sm:flex-row sm:items-center gap-2.5 sm:justify-end min-w-0">
-              {filteredVehicles.length === 0 ? (
-                <div className="flex flex-1 sm:max-w-md items-center justify-between gap-3 px-4 py-2.5 rounded-xl bg-[#0B0D10] border border-white/10">
-                  <span className="text-xs sm:text-sm text-slate-300 truncate">
-                    No catalog vehicles match your filters.
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSearchQuery('');
-                      setFilterYear('');
-                      setFilterMake('');
-                      setFilterModel('');
-                      setFilterEngine('');
-                    }}
-                    className="min-h-[36px] px-3 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer"
-                  >
-                    Reset Filters
-                  </button>
+            <button
+              type="button"
+              onClick={onNavigateObdCodes}
+              className="group rounded-2xl bg-[#131720] hover:bg-[#181E2B] border border-white/10 hover:border-blue-500/50 p-5 sm:p-6 text-left transition-colors cursor-pointer space-y-3"
+            >
+              <div className="w-11 h-11 rounded-xl bg-blue-500/15 border border-blue-500/30 flex items-center justify-center text-blue-400">
+                <Cpu className="w-5 h-5" />
+              </div>
+              <div className="space-y-1">
+                <h3 className="text-base font-bold text-white flex items-center justify-between gap-2">
+                  <span>Check an Engine Code</span>
+                  <ArrowRight className="w-4 h-4 text-slate-500 group-hover:text-blue-400 transition-colors" />
+                </h3>
+                <p className="text-xs sm:text-sm text-slate-400 leading-relaxed">
+                  Have a check-engine light? Enter an OBD2 code like P0300 or P0420 to see fixes.
+                </p>
+              </div>
+            </button>
+
+            <button
+              type="button"
+              onClick={onNavigateNeedsHelp}
+              className="group rounded-2xl bg-[#131720] hover:bg-[#181E2B] border border-white/10 hover:border-emerald-500/50 p-5 sm:p-6 text-left transition-colors cursor-pointer space-y-3"
+            >
+              <div className="w-11 h-11 rounded-xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-emerald-400">
+                <HelpCircle className="w-5 h-5" />
+              </div>
+              <div className="space-y-1">
+                <h3 className="text-base font-bold text-white flex items-center justify-between gap-2">
+                  <span>Ask the Community</span>
+                  <ArrowRight className="w-4 h-4 text-slate-500 group-hover:text-emerald-400 transition-colors" />
+                </h3>
+                <p className="text-xs sm:text-sm text-slate-400 leading-relaxed">
+                  Not sure what&apos;s wrong? Post symptoms and get diagnostic help from fellow mechanics.
+                </p>
+              </div>
+            </button>
+          </div>
+        </section>
+      ) : (
+      /* Merged Single Vehicle Header Bar + Full-Width Problem Inspector */
+      <div className="space-y-5">
+        <div ref={vehicleMenuRef} className="relative">
+          <div className="bg-[#131720] border border-white/10 rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            {/* Left: Clickable Selected Vehicle Switcher */}
+            {filteredVehicles.length === 0 ? (
+              <div className="flex flex-1 flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h2 className="text-base font-bold text-white">No matching vehicles</h2>
+                  <p className="text-xs text-slate-400 mt-0.5">
+                    Try clearing your search or filters to browse the full catalog.
+                  </p>
                 </div>
-              ) : (
                 <button
                   type="button"
-                  aria-haspopup="listbox"
-                  aria-expanded={vehicleMenuOpen}
-                  onClick={() => setVehicleMenuOpen((prev) => !prev)}
-                  className={`w-full sm:w-auto flex-1 sm:max-w-lg min-w-0 min-h-[48px] px-4 py-2 rounded-xl bg-[#0B0D10] hover:bg-[#10141D] border text-left flex items-center justify-between gap-3 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
-                    vehicleMenuOpen ? 'border-[#F97316]/70' : 'border-white/15'
-                  }`}
+                  onClick={resetAllFilters}
+                  className="min-h-[40px] px-4 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer"
                 >
-                  <div className="min-w-0">
-                    <div className="text-sm font-semibold text-white truncate">
+                  Reset Filters
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                aria-haspopup="listbox"
+                aria-expanded={vehicleMenuOpen}
+                onClick={() => {
+                  setActionsMenuOpen(false);
+                  setVehicleMenuOpen((prev) => !prev);
+                }}
+                className="group flex items-center gap-3.5 text-left min-w-0 flex-1 rounded-xl -m-1.5 p-1.5 hover:bg-white/[0.03] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+              >
+                <div className="w-11 h-11 rounded-xl bg-[#0B0D10] border border-white/10 flex items-center justify-center text-[#F97316] shrink-0">
+                  <Car className="w-5 h-5" />
+                </div>
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2 text-xs text-blue-400 font-medium tabular-nums">
+                    <span>Selected Vehicle</span>
+                    <span aria-hidden="true" className="text-slate-600">·</span>
+                    <span className="text-slate-400">
+                      {filteredVehicles.length} {filteredVehicles.length === 1 ? 'model' : 'models'}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2 min-w-0">
+                    <h2 className="text-lg sm:text-xl font-bold text-white truncate">
                       {selectedVehicle
                         ? `${selectedVehicle.year} ${selectedVehicle.make} ${selectedVehicle.model}`
                         : 'Select a vehicle'}
-                    </div>
-                    {selectedVehicle && (
-                      <div className="text-xs text-slate-400 truncate tabular-nums">
-                        {selectedVehicle.engine || selectedVehicle.bodyStyle}
-                        {' · '}
-                        {problemCountByVehicle.get(selectedVehicle.id) || 0} problems
-                        {' · '}
-                        {selectedVehicle.guideCount} fixes
-                      </div>
-                    )}
+                    </h2>
+                    <ChevronDown
+                      className={`w-4 h-4 shrink-0 transition-transform duration-150 ${
+                        vehicleMenuOpen ? 'rotate-180 text-[#F97316]' : 'text-slate-400 group-hover:text-white'
+                      }`}
+                    />
                   </div>
-                  <ChevronDown
-                    className={`w-4 h-4 shrink-0 transition-transform duration-150 ${
-                      vehicleMenuOpen ? 'rotate-180 text-[#F97316]' : 'text-slate-400'
-                    }`}
-                  />
-                </button>
-              )}
+                  {selectedVehicle && (
+                    <div className="flex flex-wrap items-center gap-x-2 text-xs text-slate-400 tabular-nums truncate">
+                      {selectedVehicle.engine && (
+                        <span className="font-mono text-slate-300">{selectedVehicle.engine}</span>
+                      )}
+                      {selectedVehicle.trim && (
+                        <>
+                          {selectedVehicle.engine && <span aria-hidden="true">·</span>}
+                          <span>{selectedVehicle.trim}</span>
+                        </>
+                      )}
+                      <span aria-hidden="true">·</span>
+                      <span>
+                        {problemCountByVehicle.get(selectedVehicle.id) || 0} problems ·{' '}
+                        {selectedVehicle.guideCount} fixes
+                      </span>
+                    </div>
+                  )}
+                </div>
+              </button>
+            )}
 
-              {filteredVehicles.length > 1 && (
+            {/* Right: Primary "Post a Fix" CTA + Compact Overflow Menu */}
+            {filteredVehicles.length > 0 && selectedVehicle && (
+              <div className="flex items-center gap-2 shrink-0 justify-end">
                 <button
                   type="button"
-                  onClick={() => {
-                    const others = filteredVehicles.filter((v) => v.id !== selectedVehicle?.id);
-                    const pool = others.length > 0 ? others : filteredVehicles;
-                    const withProblems = pool.filter(
-                      (v) => (problemCountByVehicle.get(v.id) || 0) > 0,
-                    );
-                    const candidates = withProblems.length > 0 ? withProblems : pool;
-                    const next = candidates[Math.floor(Math.random() * candidates.length)];
-                    if (next) {
-                      onSelectVehicle(next.id);
-                      setActiveCategory('All');
-                      setActiveSymptom('All');
+                  onClick={() => onOpenPostFix(selectedVehicle, vehicleProblems[0])}
+                  className="inline-flex items-center justify-center gap-2 min-h-[44px] px-4 rounded-xl bg-[#F97316] hover:bg-[#EA580C] text-slate-950 text-xs font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer"
+                >
+                  <Wrench className="w-4 h-4" />
+                  Post a Fix
+                </button>
+
+                <div ref={actionsMenuRef} className="relative">
+                  <button
+                    type="button"
+                    aria-haspopup="menu"
+                    aria-expanded={actionsMenuOpen}
+                    aria-label="More vehicle actions"
+                    onClick={() => {
                       setVehicleMenuOpen(false);
-                    }
-                  }}
-                  className="inline-flex items-center justify-center gap-1.5 min-h-[48px] px-3.5 rounded-xl bg-[#181D27] hover:bg-[#202735] border border-white/10 text-xs font-semibold text-slate-200 whitespace-nowrap shrink-0 transition-colors cursor-pointer"
-                >
-                  <Shuffle className="w-4 h-4 text-[#F97316]" />
-                  Random Car
-                </button>
-              )}
+                      setActionsMenuOpen((v) => !v);
+                    }}
+                    className={`inline-flex items-center justify-center gap-1.5 min-h-[44px] px-3 rounded-xl border text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer ${
+                      actionsMenuOpen
+                        ? 'bg-[#222A3B] border-orange-500/50 text-white'
+                        : 'bg-[#191F2C] hover:bg-[#222A3B] border-white/10 text-slate-200'
+                    }`}
+                  >
+                    <MoreVertical className="w-4 h-4" />
+                    <span className="hidden sm:inline">More</span>
+                  </button>
 
-              {allowCommunityVehicles && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setVehicleMenuOpen(false);
-                    if (!isSignedIn) {
-                      onRequireAuth();
-                      return;
-                    }
-                    setShowAddVehicle(true);
-                  }}
-                  className="inline-flex items-center justify-center gap-1.5 min-h-[48px] px-4 rounded-xl bg-[#181D27] hover:bg-[#202735] border border-white/10 text-xs font-semibold text-slate-200 whitespace-nowrap shrink-0 transition-colors cursor-pointer"
-                >
-                  <Plus className="w-4 h-4 text-[#F97316]" />
-                  Add Car
-                </button>
-              )}
-            </div>
+                  {actionsMenuOpen && (
+                    <div
+                      role="menu"
+                      aria-label="Vehicle actions"
+                      className="absolute right-0 top-full mt-2 w-60 rounded-2xl bg-[#131720] border border-white/15 shadow-2xl p-1.5 z-40"
+                    >
+                      <button
+                        type="button"
+                        role="menuitem"
+                        disabled={savingGarageId === selectedVehicle.id || isSavedInGarage}
+                        onClick={async () => {
+                          setActionsMenuOpen(false);
+                          if (!isSignedIn) {
+                            onRequireAuth();
+                            return;
+                          }
+                          setSavingGarageId(selectedVehicle.id);
+                          try {
+                            await onSaveToGarage(selectedVehicle);
+                          } finally {
+                            setSavingGarageId(null);
+                          }
+                        }}
+                        className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-left text-xs font-medium text-slate-200 hover:bg-white/[0.06] disabled:text-emerald-300 disabled:hover:bg-transparent cursor-pointer"
+                      >
+                        {isSavedInGarage ? (
+                          <Check className="w-4 h-4 text-emerald-400 shrink-0" />
+                        ) : (
+                          <Bookmark className="w-4 h-4 text-blue-400 shrink-0" />
+                        )}
+                        <span>{isSavedInGarage ? 'Saved in My Garage' : 'Save to My Garage'}</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        role="menuitem"
+                        disabled={togglingFollowId === selectedVehicle.id}
+                        onClick={async () => {
+                          setActionsMenuOpen(false);
+                          if (!isSignedIn) {
+                            onRequireAuth();
+                            return;
+                          }
+                          setTogglingFollowId(selectedVehicle.id);
+                          try {
+                            await onToggleFollowVehicle(selectedVehicle);
+                          } finally {
+                            setTogglingFollowId(null);
+                          }
+                        }}
+                        className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-left text-xs font-medium text-slate-200 hover:bg-white/[0.06] cursor-pointer"
+                      >
+                        {isFollowingSelected ? (
+                          <BellRing className="w-4 h-4 text-blue-400 shrink-0" />
+                        ) : (
+                          <Bell className="w-4 h-4 text-[#F97316] shrink-0" />
+                        )}
+                        <span>{isFollowingSelected ? 'Following (Mute alerts)' : 'Follow Vehicle Alerts'}</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          setActionsMenuOpen(false);
+                          if (!isSignedIn) {
+                            onRequireAuth();
+                            return;
+                          }
+                          setShowAddProblem(true);
+                        }}
+                        className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-left text-xs font-medium text-slate-200 hover:bg-white/[0.06] cursor-pointer"
+                      >
+                        <Plus className="w-4 h-4 text-blue-400 shrink-0" />
+                        <span>Add Missing Problem</span>
+                      </button>
+
+                      {filteredVehicles.length > 1 && (
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={() => {
+                            setActionsMenuOpen(false);
+                            const others = filteredVehicles.filter((v) => v.id !== selectedVehicle?.id);
+                            const pool = others.length > 0 ? others : filteredVehicles;
+                            const withProblems = pool.filter(
+                              (v) => (problemCountByVehicle.get(v.id) || 0) > 0,
+                            );
+                            const candidates = withProblems.length > 0 ? withProblems : pool;
+                            const next = candidates[Math.floor(Math.random() * candidates.length)];
+                            if (next) {
+                              onSelectVehicle(next.id);
+                              setActiveCategory('All');
+                              setActiveSymptom('All');
+                            }
+                          }}
+                          className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-left text-xs font-medium text-slate-200 hover:bg-white/[0.06] cursor-pointer"
+                        >
+                          <Shuffle className="w-4 h-4 text-[#F97316] shrink-0" />
+                          <span>Pick a Random Car</span>
+                        </button>
+                      )}
+
+                      {allowCommunityVehicles && (
+                        <div className="mt-1 pt-1 border-t border-white/10">
+                          <button
+                            type="button"
+                            role="menuitem"
+                            onClick={() => {
+                              setActionsMenuOpen(false);
+                              if (!isSignedIn) {
+                                onRequireAuth();
+                                return;
+                              }
+                              setShowAddVehicle(true);
+                            }}
+                            className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-left text-xs font-medium text-slate-200 hover:bg-white/[0.06] cursor-pointer"
+                          >
+                            <Car className="w-4 h-4 text-emerald-400 shrink-0" />
+                            <span>Add New Car to Catalog</span>
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
           </div>
 
           {vehicleMenuOpen && filteredVehicles.length > 0 && (
@@ -730,7 +1054,7 @@ export function VehicleLookupView({
               className="absolute left-0 right-0 top-full mt-2 z-30 bg-[#131720] border border-white/15 rounded-2xl shadow-2xl overflow-hidden"
             >
               <div className="px-4 py-2.5 border-b border-white/10 flex items-center justify-between text-xs text-slate-400 bg-[#0F131B]">
-                <span>Choose a vehicle ({filteredVehicles.length} matching models)</span>
+                <span>Switch vehicle ({filteredVehicles.length} matching models)</span>
                 <span>Select to view common problems</span>
               </div>
               <div className="max-h-80 overflow-y-auto divide-y divide-white/10">
@@ -783,130 +1107,10 @@ export function VehicleLookupView({
         </div>
 
         {/* Common Problems Organized by Category */}
-        <section className="space-y-5">
+        <section className="space-y-4">
           {selectedVehicle ? (
             <>
-              {/* Selected Vehicle Summary Header */}
-              <div className="bg-[#131720] border border-white/10 rounded-2xl p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                <div className="space-y-1">
-                  <div className="text-xs font-medium text-blue-400">Selected Vehicle</div>
-                  <h2 className="text-2xl font-bold text-white">
-                    {selectedVehicle.year} {selectedVehicle.make} {selectedVehicle.model}
-                  </h2>
-                  <div className="flex flex-wrap items-center gap-2 text-xs sm:text-sm text-slate-400">
-                    <span className="font-mono text-slate-300">{selectedVehicle.engine}</span>
-                    {selectedVehicle.trim && (
-                      <>
-                        <span aria-hidden="true">·</span>
-                        <span>{selectedVehicle.trim}</span>
-                      </>
-                    )}
-                    <span aria-hidden="true">·</span>
-                    <span>{selectedVehicle.bodyStyle}</span>
-                  </div>
-                </div>
-
-                <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-                  <button
-                    type="button"
-                    disabled={savingGarageId === selectedVehicle.id || isSavedInGarage}
-                    onClick={async () => {
-                      if (!isSignedIn) {
-                        onRequireAuth();
-                        return;
-                      }
-                      setSavingGarageId(selectedVehicle.id);
-                      try {
-                        await onSaveToGarage(selectedVehicle);
-                      } finally {
-                        setSavingGarageId(null);
-                      }
-                    }}
-                    className={`inline-flex items-center gap-2 min-h-[44px] px-4 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 transition-colors border ${
-                      isSavedInGarage
-                        ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300'
-                        : 'bg-[#191F2C] hover:bg-[#222A3B] border-white/10 text-slate-200'
-                    }`}
-                  >
-                    {isSavedInGarage ? (
-                      <>
-                        <Check className="w-4 h-4" />
-                        In My Garage
-                      </>
-                    ) : (
-                      <>
-                        <Bookmark className="w-4 h-4 text-blue-400" />
-                        Save to My Garage
-                      </>
-                    )}
-                  </button>
-
-                  <button
-                    type="button"
-                    disabled={togglingFollowId === selectedVehicle.id}
-                    title={
-                      isFollowingSelected
-                        ? 'You receive notifications when new fixes are posted — click to unfollow'
-                        : 'Get notified when new repair guides are published for this vehicle'
-                    }
-                    onClick={async () => {
-                      if (!isSignedIn) {
-                        onRequireAuth();
-                        return;
-                      }
-                      setTogglingFollowId(selectedVehicle.id);
-                      try {
-                        await onToggleFollowVehicle(selectedVehicle);
-                      } finally {
-                        setTogglingFollowId(null);
-                      }
-                    }}
-                    className={`inline-flex items-center gap-2 min-h-[44px] px-4 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 transition-colors border cursor-pointer disabled:opacity-50 ${
-                      isFollowingSelected
-                        ? 'bg-blue-500/15 hover:bg-blue-500/25 border-blue-500/40 text-blue-200'
-                        : 'bg-[#191F2C] hover:bg-[#222A3B] border-white/10 text-slate-200'
-                    }`}
-                  >
-                    {isFollowingSelected ? (
-                      <>
-                        <BellRing className="w-4 h-4 text-blue-400" />
-                        Following
-                      </>
-                    ) : (
-                      <>
-                        <Bell className="w-4 h-4 text-[#F97316]" />
-                        Follow Vehicle
-                      </>
-                    )}
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (!isSignedIn) {
-                        onRequireAuth();
-                        return;
-                      }
-                      setShowAddProblem(true);
-                    }}
-                    className="inline-flex items-center gap-2 min-h-[44px] px-4 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer"
-                  >
-                    <Plus className="w-4 h-4" />
-                    Add Missing Problem
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => onOpenPostFix(selectedVehicle, vehicleProblems[0])}
-                    className="inline-flex items-center gap-2 min-h-[44px] px-4 rounded-xl bg-[#F97316] hover:bg-[#EA580C] text-slate-950 text-xs font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer"
-                  >
-                    <Wrench className="w-4 h-4" />
-                    Post a Fix
-                  </button>
-                </div>
-              </div>
-
-              {/* System Category Filter Tabs */}
+              {/* Single Filter Row: Category Tabs + Collapsible Symptoms Drawer Toggle */}
               <div className="space-y-2.5">
                 <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
                   {(['All', ...PROBLEM_CATEGORIES] as const).map((cat) => {
@@ -917,7 +1121,7 @@ export function VehicleLookupView({
                         key={cat}
                         type="button"
                         onClick={() => setActiveCategory(cat)}
-                        className={`min-h-[42px] px-3.5 py-2 rounded-xl text-xs font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                        className={`min-h-[40px] px-3.5 py-2 rounded-xl text-xs font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
                           active
                             ? 'bg-[#F97316] text-slate-950 font-semibold'
                             : 'bg-[#131720] text-slate-300 hover:text-white border border-white/10'
@@ -927,56 +1131,80 @@ export function VehicleLookupView({
                       </button>
                     );
                   })}
+
+                  <button
+                    type="button"
+                    aria-expanded={symptomsOpen}
+                    onClick={() => setSymptomsOpen((v) => !v)}
+                    className={`ml-auto inline-flex items-center gap-1.5 min-h-[40px] px-3.5 py-2 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 border transition-colors cursor-pointer ${
+                      symptomsOpen || activeSymptom !== 'All'
+                        ? 'bg-blue-600/20 border-blue-500/50 text-blue-200'
+                        : 'bg-[#131720] border-white/10 text-slate-200 hover:text-white'
+                    }`}
+                  >
+                    <SlidersHorizontal className="w-3.5 h-3.5 shrink-0" />
+                    <span>
+                      {activeSymptom !== 'All' ? `Symptom: ${activeSymptom}` : 'Symptoms'}
+                    </span>
+                    <ChevronDown
+                      className={`w-3.5 h-3.5 transition-transform duration-150 ${
+                        symptomsOpen ? 'rotate-180' : ''
+                      }`}
+                    />
+                  </button>
                 </div>
 
-                {/* Symptom Finder ("What's happening?") */}
-                <div className="bg-[#131720] border border-white/10 rounded-xl p-3 space-y-2">
-                  <div className="flex items-center justify-between gap-2 text-xs">
-                    <span className="font-semibold text-slate-200">
-                      What&apos;s happening? <span className="font-normal text-slate-400">(Filter by symptom)</span>
-                    </span>
-                    {activeSymptom !== 'All' && (
+                {/* Collapsible Symptom Drawer */}
+                {symptomsOpen && (
+                  <div className="bg-[#131720] border border-white/10 rounded-xl p-3 space-y-2">
+                    <div className="flex items-center justify-between gap-2 text-xs">
+                      <span className="font-semibold text-slate-200">
+                        What&apos;s happening?{' '}
+                        <span className="font-normal text-slate-400">(Filter by symptom)</span>
+                      </span>
+                      {activeSymptom !== 'All' && (
+                        <button
+                          type="button"
+                          onClick={() => setActiveSymptom('All')}
+                          className="text-blue-400 hover:text-blue-300 font-medium cursor-pointer"
+                        >
+                          Reset symptom
+                        </button>
+                      )}
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5">
                       <button
                         type="button"
                         onClick={() => setActiveSymptom('All')}
-                        className="text-blue-400 hover:text-blue-300 font-medium cursor-pointer"
+                        className={`min-h-[34px] px-3 rounded-lg text-xs font-medium whitespace-nowrap transition-colors cursor-pointer ${
+                          activeSymptom === 'All'
+                            ? 'bg-blue-600 text-white'
+                            : 'bg-[#0B0D10] text-slate-300 hover:text-white border border-white/10'
+                        }`}
                       >
-                        Reset symptom
+                        All Symptoms
                       </button>
-                    )}
+                      {SYMPTOM_TAGS.map((sym) => {
+                        const active = activeSymptom === sym;
+                        const count = symptomCounts[sym] || 0;
+                        return (
+                          <button
+                            key={sym}
+                            type="button"
+                            onClick={() => setActiveSymptom(active ? 'All' : sym)}
+                            className={`min-h-[34px] px-3 rounded-lg text-xs font-medium whitespace-nowrap transition-colors cursor-pointer ${
+                              active
+                                ? 'bg-blue-600 text-white font-semibold'
+                                : 'bg-[#0B0D10] text-slate-300 hover:text-white border border-white/10'
+                            }`}
+                          >
+                            {sym} <span className="tabular-nums opacity-75">({count})</span>
+                          </button>
+                        );
+                      })}
+                    </div>
                   </div>
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => setActiveSymptom('All')}
-                      className={`min-h-[34px] px-3 rounded-lg text-xs font-medium whitespace-nowrap transition-colors cursor-pointer ${
-                        activeSymptom === 'All'
-                          ? 'bg-blue-600 text-white'
-                          : 'bg-[#0B0D10] text-slate-300 hover:text-white border border-white/10'
-                      }`}
-                    >
-                      All Symptoms
-                    </button>
-                    {SYMPTOM_TAGS.map((sym) => {
-                      const active = activeSymptom === sym;
-                      const count = symptomCounts[sym] || 0;
-                      return (
-                        <button
-                          key={sym}
-                          type="button"
-                          onClick={() => setActiveSymptom(active ? 'All' : sym)}
-                          className={`min-h-[34px] px-3 rounded-lg text-xs font-medium whitespace-nowrap transition-colors cursor-pointer ${
-                            active
-                              ? 'bg-blue-600 text-white font-semibold'
-                              : 'bg-[#0B0D10] text-slate-300 hover:text-white border border-white/10'
-                          }`}
-                        >
-                          {sym} <span className="tabular-nums opacity-75">({count})</span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
+                )}
               </div>
 
               {/* Problems List */}
@@ -1105,6 +1333,7 @@ export function VehicleLookupView({
           ) : null}
         </section>
       </div>
+      )}
 
       {/* Add Missing Problem Modal */}
       {showAddProblem && selectedVehicle && (
