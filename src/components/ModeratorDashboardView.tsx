@@ -25,6 +25,7 @@ import {
   adminToggleVerifyGuide,
   adminUpdateProblem,
   adminUpdateVehicle,
+  logStaffAction,
   moderatorFetchToolsData,
   moderatorUpdateGuideMeta,
   moderatorUpdateMemberFlags,
@@ -71,8 +72,41 @@ export function ModeratorDashboardView({
   onRefreshCatalog,
   onOpenGuide,
 }: ModeratorDashboardViewProps) {
-  const { firebaseUser, profile, isAdmin, isModerator } = useAuth();
+  const { firebaseUser, profile, isAdmin, isModerator, moderatorPermissions } = useAuth();
   const canAccess = isModerator || isAdmin;
+  const perms = isAdmin
+    ? {
+        editVerifyGuides: true,
+        deleteGuides: true,
+        deleteComments: true,
+        editProblems: true,
+        manageUsers: true,
+        resolveReports: true,
+      }
+    : moderatorPermissions;
+
+  const recordModAudit = useCallback(
+    async (
+      action: string,
+      targetType: string,
+      targetId: string,
+      targetLabel?: string,
+      details?: string,
+    ) => {
+      if (!firebaseUser) return;
+      await logStaffAction({
+        actorId: firebaseUser.uid,
+        actorName: profile?.username || (isAdmin ? 'Admin' : 'Moderator'),
+        actorRole: isAdmin ? 'admin' : 'moderator',
+        action,
+        targetType,
+        targetId,
+        targetLabel,
+        details,
+      });
+    },
+    [firebaseUser, profile?.username, isAdmin],
+  );
 
   const [section, setSection] = useState<ModeratorSection>('overview');
   const [loading, setLoading] = useState(false);
@@ -288,29 +322,37 @@ export function ModeratorDashboardView({
               </div>
 
               <div className="bg-[#131720] border border-white/10 rounded-2xl p-5 space-y-3">
-                <h2 className="text-base font-semibold text-white">Moderator Scope &amp; Permissions</h2>
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs leading-relaxed">
-                  <div className="bg-[#0B0D10] border border-white/10 rounded-xl p-4 space-y-1.5">
-                    <div className="font-semibold text-emerald-300">Included Moderator Actions</div>
-                    <ul className="space-y-1 text-slate-300">
-                      <li>• Review flagged guides &amp; comments in the Reports Queue</li>
-                      <li>• Mark repair guides as Verified Fix &amp; tidy guide metadata</li>
-                      <li>• Edit or remove duplicate/unsafe guides &amp; problems</li>
-                      <li>• Fix typos in vehicle year, make, model, engine &amp; trim</li>
-                      <li>• Verify mechanic badges or suspend non-staff accounts</li>
-                    </ul>
-                  </div>
-                  <div className="bg-[#0B0D10] border border-white/10 rounded-xl p-4 space-y-1.5">
-                    <div className="font-semibold text-slate-300">Reserved Strictly for Admins</div>
-                    <ul className="space-y-1 text-slate-400">
-                      <li>• Assigning or revoking Admin &amp; Moderator roles</li>
-                      <li>• Viewing private user emails &amp; PII records</li>
-                      <li>• Deleting user accounts or catalog vehicles</li>
-                      <li>• Adjusting user reputation scores or site settings</li>
-                      <li>• Modifying or suspending other staff accounts</li>
-                    </ul>
-                  </div>
+                <h2 className="text-base font-semibold text-white">Your Active Permissions</h2>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 text-xs">
+                  {([
+                    ['editVerifyGuides', 'Edit & verify guides'],
+                    ['deleteGuides', 'Delete repair guides'],
+                    ['deleteComments', 'Delete guide comments'],
+                    ['editProblems', 'Edit / delete problems'],
+                    ['manageUsers', 'Verify / suspend members'],
+                    ['resolveReports', 'Resolve / dismiss reports'],
+                  ] as const).map(([key, label]) => {
+                    const allowed = perms[key];
+                    return (
+                      <div
+                        key={key}
+                        className={`p-3 rounded-xl border flex items-center justify-between gap-2 ${
+                          allowed
+                            ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-200'
+                            : 'bg-[#0B0D10] border-white/10 text-slate-500'
+                        }`}
+                      >
+                        <span className="font-medium">{label}</span>
+                        <span className="text-[10px] font-bold uppercase tracking-wider">
+                          {allowed ? 'Allowed' : 'Locked'}
+                        </span>
+                      </div>
+                    );
+                  })}
                 </div>
+                <p className="text-[11px] text-slate-400">
+                  Admin-only controls (role changes, private emails, vehicle deletion, site settings, and broadcasts) are always reserved for administrators.
+                </p>
               </div>
             </div>
           )}
@@ -421,7 +463,7 @@ export function ModeratorDashboardView({
                             </button>
                           )}
 
-                          {r.status === 'open' && (
+                          {r.status === 'open' && perms.resolveReports && (
                             <>
                               <button
                                 type="button"
@@ -435,6 +477,7 @@ export function ModeratorDashboardView({
                                       firebaseUser.uid,
                                       reviewerLabel,
                                     );
+                                    await recordModAudit('report_resolve', 'report', r.id, r.targetTitle, r.reason);
                                     setStatusMsg('Report marked resolved.');
                                     await loadModeratorData();
                                   } catch (err) {
@@ -462,6 +505,7 @@ export function ModeratorDashboardView({
                                       firebaseUser.uid,
                                       reviewerLabel,
                                     );
+                                    await recordModAudit('report_dismiss', 'report', r.id, r.targetTitle, r.reason);
                                     setStatusMsg('Report dismissed.');
                                     await loadModeratorData();
                                   } catch (err) {
@@ -477,7 +521,8 @@ export function ModeratorDashboardView({
                                 Dismiss
                               </button>
 
-                              {(r.targetType === 'guide' ? Boolean(targetGuide) : Boolean(targetComment)) && (
+                              {((r.targetType === 'guide' && Boolean(targetGuide) && perms.deleteGuides) ||
+                                (r.targetType === 'comment' && Boolean(targetComment) && perms.deleteComments)) && (
                                 <button
                                   type="button"
                                   onClick={async () => {
@@ -492,8 +537,10 @@ export function ModeratorDashboardView({
                                           queueOnFailure: true,
                                         });
                                         queuedForCleanup = delRes.queuedForCleanup;
+                                        await recordModAudit('guide_delete', 'guide', targetGuide.id, targetGuide.title, `Via report: ${r.reason}`);
                                       } else if (r.targetType === 'comment' && targetComment) {
                                         await deleteGuideComment(targetComment);
+                                        await recordModAudit('comment_delete', 'comment', targetComment.id, targetComment.authorName, `Via report: ${r.reason}`);
                                       }
                                       await updateReportStatus(
                                         r.id,
@@ -521,6 +568,11 @@ export function ModeratorDashboardView({
                                 </button>
                               )}
                             </>
+                          )}
+                          {r.status === 'open' && !perms.resolveReports && (
+                            <span className="text-[11px] text-slate-500">
+                              Resolving reports is restricted for your account.
+                            </span>
                           )}
                         </div>
                       </div>
@@ -619,6 +671,7 @@ export function ModeratorDashboardView({
                             difficulty: editingGuide.difficulty,
                             estimatedTime: editingGuide.estimatedTime,
                           });
+                          await recordModAudit('guide_edit', 'guide', editingGuide.id, editingGuide.title, 'Updated guide metadata');
                           setEditingGuide(null);
                           setStatusMsg('Guide metadata updated.');
                           await onRefreshCatalog();
@@ -680,65 +733,87 @@ export function ModeratorDashboardView({
                       </div>
 
                       <div className="flex flex-wrap items-center gap-2 shrink-0">
-                        <button
-                          type="button"
-                          onClick={async () => {
-                            setErrorMsg(null);
-                            try {
-                              await adminToggleVerifyGuide(g.id, !g.isVerifiedGuide);
-                              await onRefreshCatalog();
-                            } catch (err) {
-                              setErrorMsg(
-                                err instanceof Error ? err.message : 'Unable to verify guide.',
-                              );
-                            }
-                          }}
-                          className={`min-h-[36px] px-3 rounded-lg border text-xs font-medium ${
-                            g.isVerifiedGuide
-                              ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
-                              : 'bg-[#0B0D10] border-white/10 text-slate-300'
-                          }`}
-                        >
-                          {g.isVerifiedGuide ? 'Verified Fix' : 'Mark Verified'}
-                        </button>
+                        {perms.editVerifyGuides && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                setErrorMsg(null);
+                                try {
+                                  await adminToggleVerifyGuide(g.id, !g.isVerifiedGuide);
+                                  await recordModAudit(
+                                    'guide_verify',
+                                    'guide',
+                                    g.id,
+                                    g.title,
+                                    !g.isVerifiedGuide ? 'Marked verified fix' : 'Removed verified fix badge',
+                                  );
+                                  await onRefreshCatalog();
+                                } catch (err) {
+                                  setErrorMsg(
+                                    err instanceof Error ? err.message : 'Unable to verify guide.',
+                                  );
+                                }
+                              }}
+                              className={`min-h-[36px] px-3 rounded-lg border text-xs font-medium ${
+                                g.isVerifiedGuide
+                                  ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
+                                  : 'bg-[#0B0D10] border-white/10 text-slate-300'
+                              }`}
+                            >
+                              {g.isVerifiedGuide ? 'Verified Fix' : 'Mark Verified'}
+                            </button>
 
-                        <button
-                          type="button"
-                          onClick={() => setEditingGuide(g)}
-                          className="min-h-[36px] px-3 rounded-lg bg-[#1D2432] text-xs text-white inline-flex items-center gap-1"
-                        >
-                          <Edit3 className="w-3.5 h-3.5" />
-                          Edit
-                        </button>
+                            <button
+                              type="button"
+                              onClick={() => setEditingGuide(g)}
+                              className="min-h-[36px] px-3 rounded-lg bg-[#1D2432] text-xs text-white inline-flex items-center gap-1"
+                            >
+                              <Edit3 className="w-3.5 h-3.5" />
+                              Edit
+                            </button>
+                          </>
+                        )}
 
-                        <button
-                          type="button"
-                          onClick={async () => {
-                            setErrorMsg(null);
-                            setStatusMsg(null);
-                            try {
-                              const actorName = profile?.username || 'Moderator';
-                              const delRes = await deleteRepairGuide(g, {
-                                deletedByUid: firebaseUser.uid,
-                                deletedByName: actorName,
-                                queueOnFailure: true,
-                              });
-                              setStatusMsg(
-                                delRes.queuedForCleanup > 0
-                                  ? `Removed guide "${g.title}". ${delRes.queuedForCleanup} file${delRes.queuedForCleanup === 1 ? '' : 's'} queued for admin storage cleanup.`
-                                  : `Removed guide "${g.title}".`,
-                              );
-                              await Promise.all([onRefreshCatalog(), loadModeratorData()]);
-                            } catch (err) {
-                              setErrorMsg(
-                                err instanceof Error ? err.message : 'Unable to delete guide.',
-                              );
-                            }
-                          }}
-                          className="min-h-[36px] px-3 rounded-lg bg-red-500/10 text-xs text-red-300"
-                        >
-                          Delete
-                        </button>
+                        {perms.deleteGuides && (
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              setErrorMsg(null);
+                              setStatusMsg(null);
+                              try {
+                                const actorName = profile?.username || 'Moderator';
+                                const delRes = await deleteRepairGuide(g, {
+                                  deletedByUid: firebaseUser.uid,
+                                  deletedByName: actorName,
+                                  queueOnFailure: true,
+                                });
+                                await recordModAudit(
+                                  'guide_delete',
+                                  'guide',
+                                  g.id,
+                                  g.title,
+                                  delRes.queuedForCleanup > 0
+                                    ? `${delRes.queuedForCleanup} file(s) queued for cleanup`
+                                    : 'Guide removed',
+                                );
+                                setStatusMsg(
+                                  delRes.queuedForCleanup > 0
+                                    ? `Removed guide "${g.title}". ${delRes.queuedForCleanup} file${delRes.queuedForCleanup === 1 ? '' : 's'} queued for admin storage cleanup.`
+                                    : `Removed guide "${g.title}".`,
+                                );
+                                await Promise.all([onRefreshCatalog(), loadModeratorData()]);
+                              } catch (err) {
+                                setErrorMsg(
+                                  err instanceof Error ? err.message : 'Unable to delete guide.',
+                                );
+                              }
+                            }}
+                            className="min-h-[36px] px-3 rounded-lg bg-red-500/10 text-xs text-red-300"
+                          >
+                            Delete
+                          </button>
+                        )}
                       </div>
                     </div>
                   ))}
@@ -834,6 +909,7 @@ export function ModeratorDashboardView({
                             severity: editingProblem.severity,
                             dtcCodes: editingProblem.dtcCodes,
                           });
+                          await recordModAudit('problem_edit', 'problem', editingProblem.id, editingProblem.title);
                           setEditingProblem(null);
                           setStatusMsg('Problem entry updated.');
                           await onRefreshCatalog();
@@ -871,31 +947,38 @@ export function ModeratorDashboardView({
                       <div className="text-sm font-semibold text-white truncate">{p.title}</div>
                     </div>
                     <div className="flex items-center gap-2 shrink-0">
-                      <button
-                        type="button"
-                        onClick={() => setEditingProblem(p)}
-                        className="min-h-[36px] px-3 rounded-lg bg-[#1D2432] text-xs text-white"
-                      >
-                        Edit
-                      </button>
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          setErrorMsg(null);
-                          try {
-                            await adminDeleteProblem(p);
-                            setStatusMsg(`Deleted problem "${p.title}".`);
-                            await Promise.all([onRefreshCatalog(), loadModeratorData()]);
-                          } catch (err) {
-                            setErrorMsg(
-                              err instanceof Error ? err.message : 'Unable to delete problem.',
-                            );
-                          }
-                        }}
-                        className="min-h-[36px] px-3 rounded-lg bg-red-500/10 text-xs text-red-300"
-                      >
-                        Delete
-                      </button>
+                      {perms.editProblems ? (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => setEditingProblem(p)}
+                            className="min-h-[36px] px-3 rounded-lg bg-[#1D2432] text-xs text-white"
+                          >
+                            Edit
+                          </button>
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              setErrorMsg(null);
+                              try {
+                                await adminDeleteProblem(p);
+                                await recordModAudit('problem_delete', 'problem', p.id, p.title);
+                                setStatusMsg(`Deleted problem "${p.title}".`);
+                                await Promise.all([onRefreshCatalog(), loadModeratorData()]);
+                              } catch (err) {
+                                setErrorMsg(
+                                  err instanceof Error ? err.message : 'Unable to delete problem.',
+                                );
+                              }
+                            }}
+                            className="min-h-[36px] px-3 rounded-lg bg-red-500/10 text-xs text-red-300"
+                          >
+                            Delete
+                          </button>
+                        </>
+                      ) : (
+                        <span className="text-[11px] text-slate-500">View only</span>
+                      )}
                     </div>
                   </div>
                 ))}
@@ -1088,24 +1171,29 @@ export function ModeratorDashboardView({
                         </div>
                         <p className="text-sm text-slate-200">{c.body}</p>
                       </div>
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          setErrorMsg(null);
-                          try {
-                            await deleteGuideComment(c);
-                            setStatusMsg('Comment removed.');
-                            await Promise.all([loadModeratorData(), onRefreshCatalog()]);
-                          } catch (err) {
-                            setErrorMsg(
-                              err instanceof Error ? err.message : 'Unable to delete comment.',
-                            );
-                          }
-                        }}
-                        className="min-h-[36px] px-3 rounded-lg bg-red-500/10 text-xs text-red-300 shrink-0"
-                      >
-                        Delete
-                      </button>
+                      {perms.deleteComments ? (
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            setErrorMsg(null);
+                            try {
+                              await deleteGuideComment(c);
+                              await recordModAudit('comment_delete', 'comment', c.id, c.authorName, c.body.slice(0, 120));
+                              setStatusMsg('Comment removed.');
+                              await Promise.all([loadModeratorData(), onRefreshCatalog()]);
+                            } catch (err) {
+                              setErrorMsg(
+                                err instanceof Error ? err.message : 'Unable to delete comment.',
+                              );
+                            }
+                          }}
+                          className="min-h-[36px] px-3 rounded-lg bg-red-500/10 text-xs text-red-300 shrink-0"
+                        >
+                          Delete
+                        </button>
+                      ) : (
+                        <span className="text-[11px] text-slate-500 shrink-0">View only</span>
+                      )}
                     </div>
                   ))
                 )}
@@ -1182,6 +1270,8 @@ export function ModeratorDashboardView({
 
                         {isSelf ? (
                           <span className="text-[11px] text-slate-500">Own account</span>
+                        ) : !perms.manageUsers ? (
+                          <span className="text-[11px] text-slate-500">View only</span>
                         ) : (
                           <div className="flex flex-wrap items-center gap-1.5">
                             <button
@@ -1193,6 +1283,13 @@ export function ModeratorDashboardView({
                                   await moderatorUpdateMemberFlags(u.uid, {
                                     isVerifiedMechanic: !u.isVerifiedMechanic,
                                   });
+                                  await recordModAudit(
+                                    'user_verify',
+                                    'user',
+                                    u.uid,
+                                    u.username,
+                                    !u.isVerifiedMechanic ? 'Granted verified badge' : 'Removed verified badge',
+                                  );
                                   setStatusMsg(
                                     !u.isVerifiedMechanic
                                       ? `Verified ${u.username} as a mechanic.`
@@ -1222,6 +1319,12 @@ export function ModeratorDashboardView({
                                   await moderatorUpdateMemberFlags(u.uid, {
                                     isSuspended: !u.isSuspended,
                                   });
+                                  await recordModAudit(
+                                    !u.isSuspended ? 'user_suspend' : 'user_restore',
+                                    'user',
+                                    u.uid,
+                                    u.username,
+                                  );
                                   setStatusMsg(
                                     !u.isSuspended
                                       ? `Suspended ${u.username}.`
@@ -1300,6 +1403,10 @@ export function ModeratorDashboardView({
                               <div className="text-right text-[11px] text-slate-500">
                                 Own account
                               </div>
+                            ) : !perms.manageUsers ? (
+                              <div className="text-right text-[11px] text-slate-500">
+                                View only
+                              </div>
                             ) : (
                               <div className="flex items-center justify-end gap-1.5">
                                 <button
@@ -1311,6 +1418,13 @@ export function ModeratorDashboardView({
                                       await moderatorUpdateMemberFlags(u.uid, {
                                         isVerifiedMechanic: !u.isVerifiedMechanic,
                                       });
+                                      await recordModAudit(
+                                        'user_verify',
+                                        'user',
+                                        u.uid,
+                                        u.username,
+                                        !u.isVerifiedMechanic ? 'Granted verified badge' : 'Removed verified badge',
+                                      );
                                       setStatusMsg(
                                         !u.isVerifiedMechanic
                                           ? `Verified ${u.username} as a mechanic.`
@@ -1344,6 +1458,12 @@ export function ModeratorDashboardView({
                                       await moderatorUpdateMemberFlags(u.uid, {
                                         isSuspended: !u.isSuspended,
                                       });
+                                      await recordModAudit(
+                                        !u.isSuspended ? 'user_suspend' : 'user_restore',
+                                        'user',
+                                        u.uid,
+                                        u.username,
+                                      );
                                       setStatusMsg(
                                         !u.isSuspended
                                           ? `Suspended ${u.username}.`

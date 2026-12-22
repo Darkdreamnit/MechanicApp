@@ -54,6 +54,12 @@ service cloud.firestore {
         get(/databases/$(database)/documents/users/$(request.auth.uid)).data.isSuspended == false;
     }
 
+    function isNotMuted() {
+      return !exists(/databases/$(database)/documents/users/$(request.auth.uid)) ||
+        !('isMuted' in get(/databases/$(database)/documents/users/$(request.auth.uid)).data) ||
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.isMuted == false;
+    }
+
     function isModerator() {
       return isVerifiedUser() &&
         isNotSuspended() &&
@@ -62,6 +68,14 @@ service cloud.firestore {
 
     function isStaff() {
       return isAdmin() || isModerator();
+    }
+
+    function modHasPerm(permKey) {
+      return isModerator() && (
+        !('permissions' in get(/databases/$(database)/documents/moderators/$(request.auth.uid)).data) ||
+        !(permKey in get(/databases/$(database)/documents/moderators/$(request.auth.uid)).data.permissions) ||
+        get(/databases/$(database)/documents/moderators/$(request.auth.uid)).data.permissions[permKey] == true
+      );
     }
 
     function isBootstrapAdminUser(uid) {
@@ -197,7 +211,8 @@ service cloud.firestore {
         ]) &&
         data.keys().hasOnly([
           'uid', 'username', 'photoUrl', 'bio', 'accountType', 'certification', 'reputationScore',
-          'guidesCount', 'isVerifiedMechanic', 'isSuspended', 'lastRepRef', 'joinedAt', 'updatedAt'
+          'guidesCount', 'isVerifiedMechanic', 'isSuspended', 'isMuted', 'suspendedUntil',
+          'suspensionReason', 'lastRepRef', 'joinedAt', 'updatedAt'
         ]) &&
         isValidId(data.uid) &&
         data.username is string && data.username.size() >= 2 && data.username.size() <= 40 &&
@@ -209,6 +224,9 @@ service cloud.firestore {
         data.guidesCount is int && data.guidesCount >= 0 && data.guidesCount <= 100000 &&
         data.isVerifiedMechanic is bool &&
         data.isSuspended is bool &&
+        (!('isMuted' in data) || data.isMuted is bool) &&
+        (!('suspendedUntil' in data) || (data.suspendedUntil is string && data.suspendedUntil.size() <= 40)) &&
+        (!('suspensionReason' in data) || (data.suspensionReason is string && data.suspensionReason.size() <= 200)) &&
         (!('lastRepRef' in data) || isValidId(data.lastRepRef)) &&
         data.joinedAt is timestamp &&
         data.updatedAt is timestamp;
@@ -233,12 +251,27 @@ service cloud.firestore {
         data.createdAt is timestamp;
     }
 
+    function isValidModeratorPermissions(perms) {
+      return perms is map &&
+        perms.keys().hasOnly([
+          'editVerifyGuides', 'deleteGuides', 'deleteComments',
+          'editProblems', 'manageUsers', 'resolveReports'
+        ]) &&
+        (!('editVerifyGuides' in perms) || perms.editVerifyGuides is bool) &&
+        (!('deleteGuides' in perms) || perms.deleteGuides is bool) &&
+        (!('deleteComments' in perms) || perms.deleteComments is bool) &&
+        (!('editProblems' in perms) || perms.editProblems is bool) &&
+        (!('manageUsers' in perms) || perms.manageUsers is bool) &&
+        (!('resolveReports' in perms) || perms.resolveReports is bool);
+    }
+
     function isValidModeratorRole(data) {
       return data.keys().hasAll(['uid', 'username', 'grantedBy', 'createdAt']) &&
-        data.keys().hasOnly(['uid', 'username', 'grantedBy', 'createdAt']) &&
+        data.keys().hasOnly(['uid', 'username', 'grantedBy', 'permissions', 'createdAt']) &&
         isValidId(data.uid) &&
         data.username is string && data.username.size() >= 1 && data.username.size() <= 40 &&
         isValidId(data.grantedBy) &&
+        (!('permissions' in data) || isValidModeratorPermissions(data.permissions)) &&
         data.createdAt is timestamp;
     }
 
@@ -392,12 +425,38 @@ service cloud.firestore {
         data.updatedAt is timestamp;
     }
 
+    function isSafeAnnouncementLink(link) {
+      return link is string &&
+        link.size() <= 300 &&
+        (
+          link == '' ||
+          link.matches('^https://[^\\s]+$') ||
+          link.matches('^/[a-zA-Z0-9_\\-/?=&.#]*$')
+        );
+    }
+
     function isValidSiteSettings(data) {
       return data.keys().hasAll(['announcement', 'allowCommunityVehicles', 'maintenanceNotice', 'updatedBy', 'updatedAt']) &&
-        data.keys().hasOnly(['announcement', 'allowCommunityVehicles', 'maintenanceNotice', 'updatedBy', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'announcement', 'announcementTone', 'announcementLink',
+          'allowCommunityVehicles', 'maintenanceNotice', 'readOnlyMode',
+          'pauseNewGuides', 'pauseNewComments', 'pauseNewQuestions',
+          'featuredGuideIds', 'contactEmail', 'safetyNotice', 'blockedTerms',
+          'updatedBy', 'updatedAt'
+        ]) &&
         data.announcement is string && data.announcement.size() <= 240 &&
+        (!('announcementTone' in data) || data.announcementTone in ['info', 'warning', 'urgent']) &&
+        (!('announcementLink' in data) || isSafeAnnouncementLink(data.announcementLink)) &&
         data.allowCommunityVehicles is bool &&
         data.maintenanceNotice is bool &&
+        (!('readOnlyMode' in data) || data.readOnlyMode is bool) &&
+        (!('pauseNewGuides' in data) || data.pauseNewGuides is bool) &&
+        (!('pauseNewComments' in data) || data.pauseNewComments is bool) &&
+        (!('pauseNewQuestions' in data) || data.pauseNewQuestions is bool) &&
+        (!('featuredGuideIds' in data) || isBoundedStringList(data.featuredGuideIds, 6)) &&
+        (!('contactEmail' in data) || (data.contactEmail is string && data.contactEmail.size() <= 160)) &&
+        (!('safetyNotice' in data) || (data.safetyNotice is string && data.safetyNotice.size() <= 320)) &&
+        (!('blockedTerms' in data) || isBoundedStringList(data.blockedTerms, 100)) &&
         isValidId(data.updatedBy) &&
         data.updatedAt is timestamp;
     }
@@ -548,7 +607,9 @@ service cloud.firestore {
         'answer_accepted',
         'new_guide',
         'guide_vote',
-        'wallet_saved'
+        'wallet_saved',
+        'admin_notice',
+        'admin_warning'
       ];
     }
 
@@ -570,12 +631,33 @@ service cloud.firestore {
         isValidNotificationType(data.type) &&
         data.title is string && data.title.size() >= 3 && data.title.size() <= 140 &&
         data.body is string && data.body.size() >= 3 && data.body.size() <= 240 &&
-        data.targetType in ['guide', 'help_question', 'vehicle'] &&
+        data.targetType in ['guide', 'help_question', 'vehicle', 'site'] &&
         isValidId(data.targetId) &&
         data.vehicleLabel is string && data.vehicleLabel.size() <= 120 &&
         data.isRead is bool &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
+    }
+
+    function isValidAuditLog(data) {
+      return data.keys().hasAll([
+          'id', 'actorId', 'actorName', 'actorRole', 'action',
+          'targetType', 'targetId', 'targetLabel', 'details', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'actorId', 'actorName', 'actorRole', 'action',
+          'targetType', 'targetId', 'targetLabel', 'details', 'createdAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidId(data.actorId) &&
+        data.actorName is string && data.actorName.size() >= 1 && data.actorName.size() <= 50 &&
+        data.actorRole in ['admin', 'moderator'] &&
+        data.action is string && data.action.size() >= 2 && data.action.size() <= 60 &&
+        data.targetType is string && data.targetType.size() >= 2 && data.targetType.size() <= 40 &&
+        data.targetId is string && data.targetId.size() <= 128 &&
+        data.targetLabel is string && data.targetLabel.size() <= 160 &&
+        data.details is string && data.details.size() <= 400 &&
+        data.createdAt is timestamp;
     }
 
     function isValidServiceType(t) {
@@ -664,7 +746,10 @@ service cloud.firestore {
             incoming().reputationScore == 0 &&
             incoming().guidesCount == 0 &&
             incoming().isVerifiedMechanic == false &&
-            incoming().isSuspended == false
+            incoming().isSuspended == false &&
+            (!('isMuted' in incoming()) || incoming().isMuted == false) &&
+            (!('suspendedUntil' in incoming()) || incoming().suspendedUntil == '') &&
+            (!('suspensionReason' in incoming()) || incoming().suspensionReason == '')
           )
         );
 
@@ -677,13 +762,13 @@ service cloud.firestore {
           isAdmin() ||
           // Moderator can verify mechanics or suspend/restore non-staff members (cannot alter roles, rep, or staff)
           (
-            isModerator() &&
+            modHasPerm('manageUsers') &&
             !isPrivilegedUser(userId) &&
             incoming().diff(existing()).affectedKeys().hasOnly(['isSuspended', 'isVerifiedMechanic', 'updatedAt'])
           ) ||
           // Moderator may decrement guidesCount by 1 when deleting a non-compliant repair guide
           (
-            isModerator() &&
+            modHasPerm('deleteGuides') &&
             incoming().diff(existing()).affectedKeys().hasOnly(['guidesCount', 'updatedAt']) &&
             incoming().guidesCount >= existing().guidesCount - 1 &&
             incoming().guidesCount <= existing().guidesCount
@@ -894,13 +979,13 @@ service cloud.firestore {
         isValidId(problemId) &&
         isValidProblem(incoming()) &&
         incoming().id == existing().id &&
-        incoming().vehicleId == existing().vehicleId &&
+        (incoming().vehicleId == existing().vehicleId || isAdmin()) &&
         (incoming().createdBy == existing().createdBy || isAdmin()) &&
         incoming().createdAt == existing().createdAt &&
         incoming().updatedAt == request.time && (
           isAdmin() ||
           (
-            isModerator() &&
+            modHasPerm('editProblems') &&
             incoming().diff(existing()).affectedKeys().hasOnly([
               'category', 'title', 'symptoms', 'symptomTags', 'dtcCodes', 'severity', 'updatedAt'
             ])
@@ -913,7 +998,7 @@ service cloud.firestore {
           )
         );
 
-      allow delete: if isValidId(problemId) && isStaff();
+      allow delete: if isValidId(problemId) && (isAdmin() || modHasPerm('editProblems'));
     }
 
     // 7. Step-by-Step Repair Guides (public automotive community knowledge base)
@@ -931,6 +1016,7 @@ service cloud.firestore {
         exists(/databases/$(database)/documents/problems/$(incoming().problemId)) && (
           isAdmin() || (
             isNotSuspended() &&
+            isNotMuted() &&
             incoming().authorId == request.auth.uid &&
             incoming().ratingSum == 0 &&
             incoming().ratingCount == 0 &&
@@ -945,14 +1031,14 @@ service cloud.firestore {
         isValidId(guideId) &&
         isValidGuide(incoming()) &&
         incoming().id == existing().id &&
-        incoming().vehicleId == existing().vehicleId &&
-        incoming().problemId == existing().problemId &&
+        (incoming().vehicleId == existing().vehicleId || isAdmin()) &&
+        (incoming().problemId == existing().problemId || isAdmin()) &&
         (incoming().authorId == existing().authorId || isAdmin()) &&
         incoming().createdAt == existing().createdAt &&
         incoming().updatedAt == request.time && (
           isAdmin() ||
           (
-            isModerator() &&
+            modHasPerm('editVerifyGuides') &&
             incoming().diff(existing()).affectedKeys().hasOnly([
               'isVerifiedGuide', 'title', 'summary', 'difficulty', 'estimatedTime', 'category', 'updatedAt'
             ])
@@ -981,7 +1067,7 @@ service cloud.firestore {
         );
 
       allow delete: if isValidId(guideId) &&
-        (isStaff() || (isVerifiedUser() && existing().authorId == request.auth.uid && isNotSuspended()));
+        (isAdmin() || modHasPerm('deleteGuides') || (isVerifiedUser() && existing().authorId == request.auth.uid && isNotSuspended()));
     }
 
     // 8. Guide Votes & Star Ratings (deterministic composite ID: guideId_voterId)
@@ -1032,6 +1118,7 @@ service cloud.firestore {
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time &&
         isNotSuspended() &&
+        (isAdmin() || isNotMuted()) &&
         exists(/databases/$(database)/documents/guides/$(incoming().guideId));
 
       allow update: if isValidId(commentId) &&
@@ -1045,7 +1132,7 @@ service cloud.firestore {
         incoming().diff(existing()).affectedKeys().hasOnly(['body', 'isQuestion', 'updatedAt']);
 
       allow delete: if isValidId(commentId) &&
-        (isStaff() || (isVerifiedUser() && existing().authorId == request.auth.uid && isNotSuspended()));
+        (isAdmin() || modHasPerm('deleteComments') || (isVerifiedUser() && existing().authorId == request.auth.uid && isNotSuspended()));
     }
 
     // 10. Site Settings (Admin-only write)
@@ -1100,7 +1187,7 @@ service cloud.firestore {
             exists(/databases/$(database)/documents/guide_comments/$(incoming().targetId)))
         );
 
-      allow update: if isStaff() &&
+      allow update: if (isAdmin() || modHasPerm('resolveReports')) &&
         isValidVoteId(reportId) &&
         isValidContentReport(incoming()) &&
         incoming().id == existing().id &&
@@ -1164,6 +1251,7 @@ service cloud.firestore {
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time && (
           isAdmin() || (
+            isNotMuted() &&
             incoming().authorId == request.auth.uid &&
             incoming().status == 'open' &&
             incoming().answerCount == 0 &&
@@ -1178,7 +1266,7 @@ service cloud.firestore {
         isValidId(questionId) &&
         isValidHelpQuestion(incoming()) &&
         incoming().id == existing().id &&
-        incoming().vehicleId == existing().vehicleId &&
+        (incoming().vehicleId == existing().vehicleId || isAdmin()) &&
         incoming().authorId == existing().authorId &&
         incoming().createdAt == existing().createdAt &&
         incoming().updatedAt == request.time && (
@@ -1215,6 +1303,7 @@ service cloud.firestore {
 
       allow create: if isVerifiedUser() &&
         isNotSuspended() &&
+        (isAdmin() || isNotMuted()) &&
         isValidId(answerId) &&
         isValidHelpAnswer(incoming()) &&
         incoming().id == answerId &&
@@ -1306,12 +1395,18 @@ service cloud.firestore {
         isValidAppNotification(incoming()) &&
         incoming().id == notificationId &&
         incoming().actorId == request.auth.uid &&
-        incoming().recipientId != request.auth.uid &&
         incoming().isRead == false &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time &&
         exists(/databases/$(database)/documents/users/$(incoming().recipientId)) && (
           (
+            isAdmin() &&
+            incoming().targetType == 'site' &&
+            incoming().type in ['admin_notice', 'admin_warning']
+          ) ||
+          (
+            incoming().recipientId != request.auth.uid && (
+              (
             incoming().targetType == 'guide' &&
             exists(/databases/$(database)/documents/guides/$(incoming().targetId)) && (
               incoming().type == 'comment_reply' ||
@@ -1352,6 +1447,8 @@ service cloud.firestore {
                   isStaff()
                 )
               )
+            )
+          )
             )
           )
         );
@@ -1401,18 +1498,24 @@ service cloud.firestore {
         incoming().id == existing().id &&
         incoming().ownerId == existing().ownerId &&
         incoming().garageCarId == existing().garageCarId &&
-        incoming().vehicleId == existing().vehicleId &&
+        (incoming().vehicleId == existing().vehicleId || isAdmin()) &&
         incoming().createdAt == existing().createdAt &&
         incoming().updatedAt == request.time &&
-        incoming().diff(existing()).affectedKeys().hasOnly([
-          'serviceType', 'title', 'mileage', 'intervalMiles', 'intervalMonths',
-          'serviceDate', 'costDollars', 'notes', 'updatedAt'
-        ]) &&
         (
-          isAdmin() || (
+          (
+            isAdmin() &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'vehicleId', 'serviceType', 'title', 'mileage', 'intervalMiles', 'intervalMonths',
+              'serviceDate', 'costDollars', 'notes', 'updatedAt'
+            ])
+          ) || (
             isVerifiedUser() &&
             existing().ownerId == request.auth.uid &&
-            isNotSuspended()
+            isNotSuspended() &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'serviceType', 'title', 'mileage', 'intervalMiles', 'intervalMonths',
+              'serviceDate', 'costDollars', 'notes', 'updatedAt'
+            ])
           )
         );
 
@@ -1437,6 +1540,29 @@ service cloud.firestore {
       allow update: if false;
 
       allow delete: if isAdmin() && isValidId(itemId);
+    }
+
+    // 21. Immutable Staff Audit Log (staff append own entry; admin-only read/purge)
+    match /audit_logs/{logId} {
+      allow get: if isAdmin() && isValidId(logId);
+      allow list: if isAdmin();
+
+      allow create: if isStaff() &&
+        isVerifiedUser() &&
+        isNotSuspended() &&
+        isValidId(logId) &&
+        isValidAuditLog(incoming()) &&
+        incoming().id == logId &&
+        incoming().actorId == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        (
+          (incoming().actorRole == 'admin' && isAdmin()) ||
+          (incoming().actorRole == 'moderator' && isModerator())
+        );
+
+      allow update: if false;
+
+      allow delete: if isAdmin() && isValidId(logId);
     }
   }
 }

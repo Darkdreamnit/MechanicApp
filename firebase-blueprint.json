@@ -44,6 +44,17 @@
         "isSuspended": {
           "type": "boolean"
         },
+        "isMuted": {
+          "type": "boolean"
+        },
+        "suspendedUntil": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "suspensionReason": {
+          "type": "string",
+          "maxLength": 200
+        },
         "lastRepRef": {
           "type": "string",
           "minLength": 1,
@@ -145,6 +156,17 @@
         "grantedBy": {
           "type": "string",
           "maxLength": 128
+        },
+        "permissions": {
+          "type": "object",
+          "properties": {
+            "editVerifyGuides": { "type": "boolean" },
+            "deleteGuides": { "type": "boolean" },
+            "deleteComments": { "type": "boolean" },
+            "editProblems": { "type": "boolean" },
+            "manageUsers": { "type": "boolean" },
+            "resolveReports": { "type": "boolean" }
+          }
         },
         "createdAt": {
           "type": "string",
@@ -636,11 +658,55 @@
           "type": "string",
           "maxLength": 240
         },
+        "announcementTone": {
+          "type": "string",
+          "enum": ["info", "warning", "urgent"]
+        },
+        "announcementLink": {
+          "type": "string",
+          "maxLength": 300
+        },
         "allowCommunityVehicles": {
           "type": "boolean"
         },
         "maintenanceNotice": {
           "type": "boolean"
+        },
+        "readOnlyMode": {
+          "type": "boolean"
+        },
+        "pauseNewGuides": {
+          "type": "boolean"
+        },
+        "pauseNewComments": {
+          "type": "boolean"
+        },
+        "pauseNewQuestions": {
+          "type": "boolean"
+        },
+        "featuredGuideIds": {
+          "type": "array",
+          "maxItems": 6,
+          "items": {
+            "type": "string",
+            "maxLength": 128
+          }
+        },
+        "contactEmail": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "safetyNotice": {
+          "type": "string",
+          "maxLength": 320
+        },
+        "blockedTerms": {
+          "type": "array",
+          "maxItems": 100,
+          "items": {
+            "type": "string",
+            "maxLength": 80
+          }
         },
         "updatedBy": {
           "type": "string",
@@ -1298,6 +1364,35 @@
         "reason",
         "createdAt"
       ]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Immutable chronological record of staff moderation and administration actions.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "actorId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "actorName": { "type": "string", "minLength": 1, "maxLength": 50 },
+        "actorRole": { "type": "string", "enum": ["admin", "moderator"] },
+        "action": { "type": "string", "minLength": 2, "maxLength": 60 },
+        "targetType": { "type": "string", "minLength": 2, "maxLength": 40 },
+        "targetId": { "type": "string", "maxLength": 128 },
+        "targetLabel": { "type": "string", "maxLength": 160 },
+        "details": { "type": "string", "maxLength": 400 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "actorId",
+        "actorName",
+        "actorRole",
+        "action",
+        "targetType",
+        "targetId",
+        "targetLabel",
+        "details",
+        "createdAt"
+      ]
     }
   },
   "firestore": {
@@ -1384,6 +1479,10 @@
     "/media_cleanup_queue/{itemId}": {
       "schema": { "$ref": "#/entities/MediaCleanupItem" },
       "description": "Admin-only queue of orphaned Cloud Storage or media files left behind when staff delete guides or media owned by other users."
+    },
+    "/audit_logs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Chronological admin and moderator action history; staff can append their own entries, only admins can read or purge."
     }
   }
 }

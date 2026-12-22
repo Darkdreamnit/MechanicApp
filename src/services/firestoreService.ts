@@ -38,8 +38,10 @@ import { db, handleFirestoreError, isBootstrapAdminEmail, OperationType } from '
 import { deleteStoredMedia, deleteStoredMediaWithStatus, isMediaRef } from './uploadService';
 import {
   type AccountType,
+  type AnnouncementTone,
   type AppNotification,
   type ContentReport,
+  DEFAULT_MODERATOR_PERMISSIONS,
   type EstimatedTime,
   type GarageCar,
   type GuideComment,
@@ -50,6 +52,7 @@ import {
   type HelpAnswer,
   type HelpQuestion,
   type MediaCleanupType,
+  type ModeratorPermissions,
   type NotificationTargetType,
   type NotificationType,
   type Problem,
@@ -197,6 +200,9 @@ export function mapUserPublic(id: string, data: Record<string, unknown>): UserPu
     guidesCount: Number(data.guidesCount || 0),
     isVerifiedMechanic: Boolean(data.isVerifiedMechanic),
     isSuspended: Boolean(data.isSuspended),
+    isMuted: Boolean(data.isMuted),
+    suspendedUntil: typeof data.suspendedUntil === 'string' ? data.suspendedUntil : '',
+    suspensionReason: typeof data.suspensionReason === 'string' ? data.suspensionReason : '',
     joinedAt: toIsoString(data.joinedAt),
     updatedAt: toIsoString(data.updatedAt),
   };
@@ -327,7 +333,7 @@ export function mapReport(id: string, data: Record<string, unknown>): ContentRep
   };
 }
 
-function mapWalletSaving(id: string, data: Record<string, unknown>): WalletSaving {
+export function mapWalletSaving(id: string, data: Record<string, unknown>): WalletSaving {
   return {
     id,
     guideId: String(data.guideId || ''),
@@ -340,7 +346,7 @@ function mapWalletSaving(id: string, data: Record<string, unknown>): WalletSavin
   };
 }
 
-function mapHelpQuestion(id: string, data: Record<string, unknown>): HelpQuestion {
+export function mapHelpQuestion(id: string, data: Record<string, unknown>): HelpQuestion {
   return {
     id,
     vehicleId: String(data.vehicleId || ''),
@@ -363,7 +369,7 @@ function mapHelpQuestion(id: string, data: Record<string, unknown>): HelpQuestio
   };
 }
 
-function mapHelpAnswer(id: string, data: Record<string, unknown>): HelpAnswer {
+export function mapHelpAnswer(id: string, data: Record<string, unknown>): HelpAnswer {
   return {
     id,
     questionId: String(data.questionId || ''),
@@ -395,6 +401,18 @@ export async function checkIsAdmin(user: User | null): Promise<boolean> {
   }
 }
 
+export function mergeModeratorPermissions(raw: unknown): ModeratorPermissions {
+  const src = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
+  return {
+    editVerifyGuides: src.editVerifyGuides !== false,
+    deleteGuides: src.deleteGuides !== false,
+    deleteComments: src.deleteComments !== false,
+    editProblems: src.editProblems !== false,
+    manageUsers: src.manageUsers !== false,
+    resolveReports: src.resolveReports !== false,
+  };
+}
+
 export async function checkIsModerator(user: User | null): Promise<boolean> {
   if (!user || !user.emailVerified) return false;
   const path = `moderators/${user.uid}`;
@@ -403,6 +421,18 @@ export async function checkIsModerator(user: User | null): Promise<boolean> {
     return snap.exists();
   } catch (error) {
     handleFirestoreError(error, OperationType.GET, path);
+  }
+}
+
+export async function fetchMyModeratorPermissions(uid: string): Promise<ModeratorPermissions> {
+  const path = `moderators/${uid}`;
+  try {
+    const snap = await getDoc(doc(db, 'moderators', uid));
+    if (!snap.exists()) return { ...DEFAULT_MODERATOR_PERMISSIONS };
+    const data = snap.data() as Record<string, unknown>;
+    return mergeModeratorPermissions(data.permissions);
+  } catch {
+    return { ...DEFAULT_MODERATOR_PERMISSIONS };
   }
 }
 
@@ -1259,16 +1289,151 @@ async function ensureProblemInFirestore(
 // ---------------------------------------------------------------------------
 // Catalog Queries (Vehicles, Problems, Guides, Settings)
 // ---------------------------------------------------------------------------
+let cachedBlockedTerms: string[] = [];
+
+export interface CachedSiteControls {
+  readOnlyMode: boolean;
+  pauseNewGuides: boolean;
+  pauseNewComments: boolean;
+  pauseNewQuestions: boolean;
+}
+
+let cachedSiteControls: CachedSiteControls = {
+  readOnlyMode: false,
+  pauseNewGuides: false,
+  pauseNewComments: false,
+  pauseNewQuestions: false,
+};
+
+export function setCachedSiteControls(next: Partial<CachedSiteControls>): void {
+  cachedSiteControls = {
+    readOnlyMode: Boolean(next.readOnlyMode),
+    pauseNewGuides: Boolean(next.pauseNewGuides),
+    pauseNewComments: Boolean(next.pauseNewComments),
+    pauseNewQuestions: Boolean(next.pauseNewQuestions),
+  };
+}
+
+export function isSafeAnnouncementLink(raw: string | undefined): boolean {
+  const trimmed = String(raw || '').trim();
+  if (!trimmed) return false;
+  if (trimmed.length > VALIDATION_LIMITS.announcementLinkMax) return false;
+  if (trimmed.startsWith('/') && !trimmed.startsWith('//')) return true;
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:';
+  } catch {
+    return false;
+  }
+}
+
+export function normalizeBlockedTerms(terms: string[]): string[] {
+  const seen = new Set<string>();
+  const clean: string[] = [];
+  for (const raw of terms) {
+    const t = String(raw || '')
+      .trim()
+      .toLowerCase()
+      .slice(0, VALIDATION_LIMITS.blockedTermMax);
+    if (t.length < 2 || seen.has(t)) continue;
+    seen.add(t);
+    clean.push(t);
+    if (clean.length >= VALIDATION_LIMITS.blockedTermsMax) break;
+  }
+  return clean;
+}
+
+export function setCachedBlockedTerms(terms: string[]): void {
+  cachedBlockedTerms = normalizeBlockedTerms(terms);
+}
+
+export function findBlockedTermMatch(text: string, terms: string[] = cachedBlockedTerms): string | null {
+  if (!terms.length || !text) return null;
+  const hay = text.toLowerCase();
+  for (const term of terms) {
+    if (term && hay.includes(term)) {
+      return term;
+    }
+  }
+  return null;
+}
+
+function assertSubmissionAllowed(
+  author: UserPublicProfile | undefined,
+  text: string,
+  kind: 'guide' | 'comment' | 'question' | 'answer',
+): void {
+  if (cachedSiteControls.readOnlyMode) {
+    throw new Error('The site is currently in read-only mode. Posting is temporarily paused.');
+  }
+  if (kind === 'guide' && cachedSiteControls.pauseNewGuides) {
+    throw new Error('New repair guide submissions are temporarily paused by an administrator.');
+  }
+  if (kind === 'comment' && cachedSiteControls.pauseNewComments) {
+    throw new Error('New comments are temporarily paused by an administrator.');
+  }
+  if ((kind === 'question' || kind === 'answer') && cachedSiteControls.pauseNewQuestions) {
+    throw new Error('Needs Help Q&A posting is temporarily paused by an administrator.');
+  }
+  if (author?.isMuted) {
+    throw new Error('Your posting privileges are temporarily restricted.');
+  }
+  const match = findBlockedTermMatch(text);
+  if (match) {
+    throw new Error(
+      'Your submission contains a blocked word or spam link and could not be posted.',
+    );
+  }
+}
+
 export async function fetchSiteSettings(): Promise<SiteSettings | null> {
   const path = 'settings/site';
   try {
     const snap = await getDoc(doc(db, 'settings', 'site'));
     if (!snap.exists()) return null;
     const data = snap.data() as Record<string, unknown>;
+    const rawBlocked = Array.isArray(data.blockedTerms)
+      ? (data.blockedTerms as unknown[]).map((t) => String(t || ''))
+      : [];
+    const blockedTerms = normalizeBlockedTerms(rawBlocked);
+    cachedBlockedTerms = blockedTerms;
+
+    const rawTone = String(data.announcementTone || 'info');
+    const announcementTone: AnnouncementTone =
+      rawTone === 'warning' || rawTone === 'urgent' ? rawTone : 'info';
+    const rawLink = String(data.announcementLink || '').trim();
+    const rawFeatured = Array.isArray(data.featuredGuideIds)
+      ? (data.featuredGuideIds as unknown[])
+          .map((id) => String(id || '').trim())
+          .filter((id) => id.length > 0 && VALIDATION_LIMITS.idPattern.test(id))
+          .slice(0, VALIDATION_LIMITS.featuredGuidesMax)
+      : [];
+
+    const readOnlyMode = Boolean(data.readOnlyMode);
+    const pauseNewGuides = Boolean(data.pauseNewGuides);
+    const pauseNewComments = Boolean(data.pauseNewComments);
+    const pauseNewQuestions = Boolean(data.pauseNewQuestions);
+    setCachedSiteControls({
+      readOnlyMode,
+      pauseNewGuides,
+      pauseNewComments,
+      pauseNewQuestions,
+    });
+
     return {
       announcement: String(data.announcement || ''),
+      announcementTone,
+      announcementLink: isSafeAnnouncementLink(rawLink) ? rawLink : '',
       allowCommunityVehicles: data.allowCommunityVehicles !== false,
       maintenanceNotice: Boolean(data.maintenanceNotice),
+      readOnlyMode,
+      pauseNewGuides,
+      pauseNewComments,
+      pauseNewQuestions,
+      featuredGuideIds: rawFeatured,
+      contactEmail: String(data.contactEmail || ''),
+      safetyNotice: String(data.safetyNotice || ''),
+      blockedTerms,
       updatedBy: String(data.updatedBy || ''),
       updatedAt: toIsoString(data.updatedAt),
     };
@@ -1654,6 +1819,17 @@ export async function createRepairGuide(
   },
   author: UserPublicProfile,
 ): Promise<RepairGuide> {
+  assertSubmissionAllowed(
+    author,
+    [
+      input.title,
+      input.summary,
+      ...input.tools,
+      ...input.parts,
+      ...input.steps.map((s) => `${s.title} ${s.instruction}`),
+    ].join(' '),
+    'guide',
+  );
   await ensureProblemInFirestore(problem, vehicle, author.uid, author.username);
 
   const id = makeSafeId('guide');
@@ -2342,6 +2518,7 @@ export async function createGuideComment(
   if (cleanBody.length < VALIDATION_LIMITS.commentMin) {
     throw new Error('Comment must be at least 2 characters.');
   }
+  assertSubmissionAllowed(author, cleanBody, 'comment');
 
   const id = makeSafeId('cmt');
   const path = `guide_comments/${id}`;
@@ -3089,6 +3266,7 @@ export async function createHelpQuestion(
   if (cleanTitle.length < VALIDATION_LIMITS.questionTitleMin) {
     throw new Error('Question title must be at least 8 characters.');
   }
+  assertSubmissionAllowed(author, `${cleanTitle} ${input.details}`, 'question');
 
   const id = makeSafeId('hq');
   const path = `help_questions/${id}`;
@@ -3157,6 +3335,7 @@ export async function createHelpAnswer(
   if (cleanBody.length < VALIDATION_LIMITS.answerMin) {
     throw new Error('Answer must be at least 5 characters.');
   }
+  assertSubmissionAllowed(author, cleanBody, 'answer');
 
   const id = makeSafeId('ha');
   const path = `help_answers/${id}`;

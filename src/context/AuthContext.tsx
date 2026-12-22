@@ -16,10 +16,17 @@ import {
   checkIsAdmin,
   checkIsModerator,
   ensureUserProfile,
+  fetchMyModeratorPermissions,
   seedStarterCatalogIfNeeded,
   updateOwnUserProfile,
 } from '../services/firestoreService';
-import type { AccountType, UserPrivateInfo, UserPublicProfile } from '../types/repair';
+import {
+  type AccountType,
+  DEFAULT_MODERATOR_PERMISSIONS,
+  type ModeratorPermissions,
+  type UserPrivateInfo,
+  type UserPublicProfile,
+} from '../types/repair';
 
 export interface SignupProfilePrefs {
   accountType: AccountType;
@@ -32,6 +39,7 @@ interface AuthContextValue {
   privateInfo: UserPrivateInfo | null;
   isAdmin: boolean;
   isModerator: boolean;
+  moderatorPermissions: ModeratorPermissions;
   authReady: boolean;
   catalogSyncedTick: number;
   justSignedUp: boolean;
@@ -66,6 +74,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [privateInfo, setPrivateInfo] = useState<UserPrivateInfo | null>(null);
   const [isAdmin, setIsAdmin] = useState(false);
   const [isModerator, setIsModerator] = useState(false);
+  const [moderatorPermissions, setModeratorPermissions] = useState<ModeratorPermissions>(
+    DEFAULT_MODERATOR_PERMISSIONS,
+  );
   const [authReady, setAuthReady] = useState(false);
   const [catalogSyncedTick, setCatalogSyncedTick] = useState(0);
   const [justSignedUp, setJustSignedUp] = useState(false);
@@ -85,6 +96,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setPrivateInfo(null);
       setIsAdmin(false);
       setIsModerator(false);
+      setModeratorPermissions(DEFAULT_MODERATOR_PERMISSIONS);
       setJustSignedUp(false);
       setAuthReady(true);
       return;
@@ -103,11 +115,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             checkIsAdmin(user),
             checkIsModerator(user),
           ]);
+        const effectiveMod = modStatus && !publicProfile.isSuspended;
+        const modPerms = adminStatus
+          ? { ...DEFAULT_MODERATOR_PERMISSIONS }
+          : effectiveMod
+            ? await fetchMyModeratorPermissions(user.uid)
+            : { ...DEFAULT_MODERATOR_PERMISSIONS };
         pendingSignupPrefsRef.current = undefined;
         setProfile(publicProfile);
         setPrivateInfo(priv);
         setIsAdmin(adminStatus);
-        setIsModerator(modStatus && !publicProfile.isSuspended);
+        setIsModerator(effectiveMod);
+        setModeratorPermissions(modPerms);
         if (isNewUser) {
           try {
             const seenUser = window.localStorage.getItem(`torquebay_tour_seen_${user.uid}`);
@@ -251,6 +270,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         privateInfo,
         isAdmin,
         isModerator,
+        moderatorPermissions,
         authReady,
         catalogSyncedTick,
         justSignedUp,

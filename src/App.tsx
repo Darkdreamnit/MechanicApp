@@ -1,5 +1,5 @@
 import React, { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
-import { AlertCircle } from 'lucide-react';
+import { AlertCircle, ExternalLink, Lock, Star } from 'lucide-react';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { type ActiveTab, Header } from './components/Header';
 import { MobileNav } from './components/MobileNav';
@@ -699,6 +699,10 @@ function WrenchItGuideShell() {
       return;
     }
 
+    if (item.targetType === 'site') {
+      return;
+    }
+
     openVehiclePage(item.targetId);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
@@ -1147,9 +1151,54 @@ function WrenchItGuideShell() {
       />
 
       {/* Optional Admin Announcement Banner */}
-      {siteSettings?.announcement && (
-        <div className="bg-blue-600/15 border-b border-blue-500/25 px-4 py-2.5 text-center text-xs sm:text-sm text-blue-200 print:hidden">
-          {siteSettings.announcement}
+      {siteSettings?.announcement && (() => {
+        const tone = siteSettings.announcementTone || 'info';
+        const toneClass =
+          tone === 'urgent'
+            ? 'bg-red-600/20 border-red-500/35 text-red-100'
+            : tone === 'warning'
+              ? 'bg-amber-500/15 border-amber-500/30 text-amber-100'
+              : 'bg-blue-600/15 border-blue-500/25 text-blue-200';
+        const rawLink = (siteSettings.announcementLink || '').trim();
+        const safeRelative = rawLink.startsWith('/') && !rawLink.startsWith('//');
+        let safeExternal = false;
+        if (!safeRelative && rawLink) {
+          try {
+            const parsed = new URL(rawLink);
+            safeExternal = parsed.protocol === 'https:' || parsed.protocol === 'http:';
+          } catch {
+            safeExternal = false;
+          }
+        }
+        return (
+          <div className={`${toneClass} border-b px-4 py-2.5 text-center text-xs sm:text-sm print:hidden`}>
+            <span>{siteSettings.announcement}</span>
+            {safeRelative ? (
+              <a
+                href={rawLink}
+                className="ml-2 inline-flex items-center gap-1 underline font-semibold hover:opacity-80"
+              >
+                Learn more
+              </a>
+            ) : safeExternal ? (
+              <a
+                href={rawLink}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="ml-2 inline-flex items-center gap-1 underline font-semibold hover:opacity-80"
+              >
+                Learn more
+                <ExternalLink className="w-3 h-3" />
+              </a>
+            ) : null}
+          </div>
+        );
+      })()}
+
+      {siteSettings?.readOnlyMode && (
+        <div className="bg-red-500/15 border-b border-red-500/35 px-4 py-2 text-center text-xs text-red-200 flex items-center justify-center gap-2 print:hidden">
+          <Lock className="w-3.5 h-3.5 shrink-0" />
+          <span>Read-only mode is active. Browsing works normally while new posts are paused.</span>
         </div>
       )}
 
@@ -1190,34 +1239,74 @@ function WrenchItGuideShell() {
             </div>
           </div>
         ) : activeTab === 'lookup' ? (
-          <VehicleLookupView
-            vehicles={vehicles}
-            problems={problems}
-            garageCars={garageCars}
-            followedVehicleIds={followedVehicleIds}
-            selectedVehicleId={selectedVehicleId}
-            walletSavingsSummary={walletSavingsSummary}
-            openQuestionsCount={helpQuestions.filter((q) => q.status === 'open').length}
-            onSelectVehicle={(id) => {
-              openVehiclePage(id);
-            }}
-            onSelectProblem={(prob) => {
-              setSelectedProblem(prob);
-              setActiveGuide(null);
-              setActiveTab('guides');
-              pushPath('/guides');
-              window.scrollTo({ top: 0, behavior: 'smooth' });
-            }}
-            onSaveToGarage={handleSaveToGarage}
-            onToggleFollowVehicle={handleToggleFollowVehicle}
-            onAddProblem={handleAddProblem}
-            onAddVehicle={handleAddVehicle}
-            onOpenPostFix={handleOpenPostFix}
-            onNavigateNeedsHelp={() => handleNavigate('needs-help')}
-            onRequireAuth={() => setAuthModalOpen(true)}
-            isSignedIn={Boolean(firebaseUser)}
-            allowCommunityVehicles={siteSettings?.allowCommunityVehicles ?? true}
-          />
+          <div className="space-y-6">
+            {siteSettings?.featuredGuideIds &&
+              siteSettings.featuredGuideIds.length > 0 && (() => {
+                const pinned = siteSettings.featuredGuideIds
+                  .map((id) => guides.find((g) => g.id === id))
+                  .filter((g): g is RepairGuide => Boolean(g));
+                if (pinned.length === 0) return null;
+                return (
+                  <section className="rounded-2xl bg-[#131720] border border-orange-500/25 p-4 sm:p-5 space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <h2 className="text-sm font-bold text-white flex items-center gap-2">
+                        <Star className="w-4 h-4 text-orange-400 fill-orange-400" />
+                        Featured Repair Guides
+                      </h2>
+                      <span className="text-[11px] text-slate-400">Pinned by WrenchItGuide</span>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                      {pinned.map((g) => (
+                        <button
+                          key={g.id}
+                          type="button"
+                          onClick={() => openGuidePage(g)}
+                          className="p-3.5 rounded-xl bg-[#0B0D10] border border-white/10 hover:border-orange-500/40 text-left transition-colors cursor-pointer space-y-1"
+                        >
+                          <div className="text-[11px] font-semibold text-orange-400 truncate">
+                            {g.vehicleLabel}
+                          </div>
+                          <div className="text-sm font-bold text-white line-clamp-2">
+                            {g.title}
+                          </div>
+                          <div className="text-[11px] text-slate-400">
+                            {g.difficulty} · {g.estimatedTime} · {g.authorName}
+                          </div>
+                        </button>
+                      ))}
+                    </div>
+                  </section>
+                );
+              })()}
+            <VehicleLookupView
+              vehicles={vehicles}
+              problems={problems}
+              garageCars={garageCars}
+              followedVehicleIds={followedVehicleIds}
+              selectedVehicleId={selectedVehicleId}
+              walletSavingsSummary={walletSavingsSummary}
+              openQuestionsCount={helpQuestions.filter((q) => q.status === 'open').length}
+              onSelectVehicle={(id) => {
+                openVehiclePage(id);
+              }}
+              onSelectProblem={(prob) => {
+                setSelectedProblem(prob);
+                setActiveGuide(null);
+                setActiveTab('guides');
+                pushPath('/guides');
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }}
+              onSaveToGarage={handleSaveToGarage}
+              onToggleFollowVehicle={handleToggleFollowVehicle}
+              onAddProblem={handleAddProblem}
+              onAddVehicle={handleAddVehicle}
+              onOpenPostFix={handleOpenPostFix}
+              onNavigateNeedsHelp={() => handleNavigate('needs-help')}
+              onRequireAuth={() => setAuthModalOpen(true)}
+              isSignedIn={Boolean(firebaseUser)}
+              allowCommunityVehicles={siteSettings?.allowCommunityVehicles ?? true}
+            />
+          </div>
         ) : (
           <Suspense
             fallback={
@@ -1459,12 +1548,28 @@ function WrenchItGuideShell() {
       </main>
 
       <footer className="border-t border-white/10 mt-auto py-6 px-4 md:px-6 text-xs text-slate-500 print:hidden">
+        {siteSettings?.safetyNotice?.trim() && (
+          <div className="max-w-7xl mx-auto mb-4 px-3.5 py-2.5 rounded-xl bg-amber-500/10 border border-amber-500/20 text-[11px] text-amber-200/90 text-center sm:text-left">
+            {siteSettings.safetyNotice.trim()}
+          </div>
+        )}
         <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-3 text-center sm:text-left">
           <span>
             <span className="font-semibold text-slate-300">
               Wrench<span className="text-red-500">It</span>Guide
             </span>{' '}
             · Community Vehicle Diagnostics &amp; Photo Repair Guides
+            {siteSettings?.contactEmail?.trim() && (
+              <>
+                {' · '}
+                <a
+                  href={`mailto:${siteSettings.contactEmail.trim()}`}
+                  className="hover:text-slate-300 underline decoration-white/20 transition-colors"
+                >
+                  {siteSettings.contactEmail.trim()}
+                </a>
+              </>
+            )}
           </span>
           <div className="flex flex-wrap items-center justify-center sm:justify-end gap-x-4 gap-y-2">
             <a

@@ -1,9 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   Bell,
   CheckCheck,
   CheckCircle2,
   HelpCircle,
+  Megaphone,
   MessageSquare,
   ThumbsUp,
   Wallet,
@@ -48,6 +50,10 @@ function NotificationTypeIcon({ type }: { type: NotificationType }) {
       return <ThumbsUp className="w-4 h-4 text-amber-400 shrink-0" />;
     case 'wallet_saved':
       return <Wallet className="w-4 h-4 text-emerald-400 shrink-0" />;
+    case 'admin_warning':
+      return <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" />;
+    case 'admin_notice':
+      return <Megaphone className="w-4 h-4 text-sky-400 shrink-0" />;
     case 'comment_reply':
     case 'guide_comment':
     default:

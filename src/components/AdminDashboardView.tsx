@@ -6,16 +6,24 @@ import {
   Car,
   CheckCircle2,
   Database,
+  DollarSign,
   Edit3,
   ExternalLink,
   Flag,
   HardDrive,
+  HelpCircle,
+  History,
+  KeyRound,
+  Megaphone,
   MessageSquare,
   RefreshCw,
   Shield,
   ShieldCheck,
+  SlidersHorizontal,
   Trash2,
   Users,
+  Volume2,
+  VolumeX,
   Wrench,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
@@ -24,9 +32,15 @@ import {
   createVehicle,
   deleteGuideComment,
   deleteRepairGuide,
+  mergeModeratorPermissions,
+  normalizeBlockedTerms,
   seedStarterCatalogIfNeeded,
 } from '../services/firestoreService';
 import {
+  adminBulkDeleteComments,
+  adminBulkDeleteGuides,
+  adminClearAuditLogs,
+  adminDeleteAuditLog,
   adminDeleteProblem,
   adminDeleteUserRecords,
   adminDeleteVehicle,
@@ -34,13 +48,16 @@ import {
   adminMigrateGuidePhotos,
   adminRecalculateReputations,
   adminSaveSiteSettings,
+  adminSendNotifications,
   adminSetAdminRole,
   adminSetModeratorRole,
   adminToggleVerifyGuide,
+  adminUpdateModeratorPermissions,
   adminUpdateProblem,
   adminUpdateUser,
   adminUpdateVehicle,
   deleteMediaCleanupQueueItem,
+  logStaffAction,
   updateReportStatus,
 } from '../services/staffFirestoreService';
 import {
@@ -50,12 +67,29 @@ import {
   migrateFirestoreMediaToCloud,
   migrateLegacyUploadFromOrigin,
 } from '../services/uploadService';
+import { AdminAuditLogPanel } from './admin/AdminAuditLogPanel';
+import { AdminBroadcastPanel } from './admin/AdminBroadcastPanel';
+import {
+  AdminProblemMergeCard,
+  AdminVehicleMergeCard,
+} from './admin/AdminCatalogMergeCard';
+import { AdminHelpQuestionsPanel } from './admin/AdminHelpQuestionsPanel';
+import {
+  AdminSiteSettingsPanel,
+  type SiteControlsFormState,
+} from './admin/AdminSiteSettingsPanel';
+import { AdminWalletSavingsPanel } from './admin/AdminWalletSavingsPanel';
 import { MediaImage } from './MediaImage';
 import {
   type AdminRole,
+  type AuditLogEntry,
   type ContentReport,
+  DEFAULT_MODERATOR_PERMISSIONS,
   type GuideComment,
+  type HelpAnswer,
+  type HelpQuestion,
   type MediaCleanupItem,
+  type ModeratorPermissions,
   type ModeratorRole,
   type Problem,
   PROBLEM_CATEGORIES,
@@ -66,13 +100,20 @@ import {
   type SiteSettings,
   type UserPrivateInfo,
   type UserPublicProfile,
+  VALIDATION_LIMITS,
   type Vehicle,
+  type WalletSaving,
 } from '../types/repair';
 
 type AdminSection =
   | 'overview'
+  | 'settings'
+  | 'broadcast'
+  | 'audit-log'
   | 'reports'
   | 'storage-cleanup'
+  | 'help-qa'
+  | 'wallet-savings'
   | 'users'
   | 'vehicles'
   | 'problems'
@@ -115,24 +156,55 @@ export function AdminDashboardView({
   const [comments, setComments] = useState<GuideComment[]>([]);
   const [reports, setReports] = useState<ContentReport[]>([]);
   const [mediaCleanupQueue, setMediaCleanupQueue] = useState<MediaCleanupItem[]>([]);
+  const [helpQuestions, setHelpQuestions] = useState<HelpQuestion[]>([]);
+  const [helpAnswers, setHelpAnswers] = useState<HelpAnswer[]>([]);
+  const [walletSavings, setWalletSavings] = useState<WalletSaving[]>([]);
+  const [auditLogs, setAuditLogs] = useState<AuditLogEntry[]>([]);
+  const [auditBusyId, setAuditBusyId] = useState<string | null>(null);
   const [cleanupBusyId, setCleanupBusyId] = useState<string | null>(null);
   const [cleanupBulkBusy, setCleanupBulkBusy] = useState(false);
   const [reportFilter, setReportFilter] = useState<'open' | 'closed' | 'all'>('open');
   const [counts, setCounts] = useState({ vehicles: 0, problems: 0, guides: 0, comments: 0 });
 
-  // Search filters
+  // Search filters & bulk selections
   const [userSearch, setUserSearch] = useState('');
   const [problemCatFilter, setProblemCatFilter] = useState<'All' | ProblemCategory>('All');
   const [guideSearch, setGuideSearch] = useState('');
+  const [commentSearch, setCommentSearch] = useState('');
+  const [selectedGuideIds, setSelectedGuideIds] = useState<string[]>([]);
+  const [selectedCommentIds, setSelectedCommentIds] = useState<string[]>([]);
+  const [bulkBusy, setBulkBusy] = useState(false);
 
-  // Site settings editor
-  const [announcement, setAnnouncement] = useState(siteSettings?.announcement || '');
-  const [allowCommunityVehicles, setAllowCommunityVehicles] = useState(
-    siteSettings?.allowCommunityVehicles ?? true,
+  // Temporary suspension modal/card
+  const [suspendingUser, setSuspendingUser] = useState<UserPublicProfile | null>(null);
+  const [suspendDuration, setSuspendDuration] = useState<'1d' | '7d' | '30d' | 'perm'>('7d');
+  const [suspendReason, setSuspendReason] = useState('');
+
+  // Granular Moderator Permissions editor
+  const [editingModPermsUser, setEditingModPermsUser] = useState<UserPublicProfile | null>(null);
+  const [modPermsDraft, setModPermsDraft] = useState<ModeratorPermissions>(
+    DEFAULT_MODERATOR_PERMISSIONS,
   );
-  const [maintenanceNotice, setMaintenanceNotice] = useState(
-    siteSettings?.maintenanceNotice ?? false,
-  );
+  const [savingModPerms, setSavingModPerms] = useState(false);
+
+  // Expanded site controls editor
+  const [siteControlsForm, setSiteControlsForm] = useState<SiteControlsFormState>({
+    announcement: siteSettings?.announcement || '',
+    announcementTone: siteSettings?.announcementTone || 'info',
+    announcementLink: siteSettings?.announcementLink || '',
+    allowCommunityVehicles: siteSettings?.allowCommunityVehicles ?? true,
+    maintenanceNotice: siteSettings?.maintenanceNotice ?? false,
+    readOnlyMode: Boolean(siteSettings?.readOnlyMode),
+    pauseNewGuides: Boolean(siteSettings?.pauseNewGuides),
+    pauseNewComments: Boolean(siteSettings?.pauseNewComments),
+    pauseNewQuestions: Boolean(siteSettings?.pauseNewQuestions),
+    featuredGuideIds: siteSettings?.featuredGuideIds || [],
+    contactEmail: siteSettings?.contactEmail || '',
+    safetyNotice: siteSettings?.safetyNotice || '',
+    blockedTermsText: (siteSettings?.blockedTerms || []).join('\n'),
+  });
+  const [savingSettings, setSavingSettings] = useState(false);
+  const [settingsSavedNote, setSettingsSavedNote] = useState<string | null>(null);
 
   // Add / Edit Vehicle form
   const [newYear, setNewYear] = useState('2022');
@@ -185,6 +257,10 @@ export function AdminDashboardView({
       setComments(data.comments);
       setReports(data.reports);
       setMediaCleanupQueue(data.mediaCleanupQueue);
+      setHelpQuestions(data.helpQuestions);
+      setHelpAnswers(data.helpAnswers);
+      setWalletSavings(data.walletSavings);
+      setAuditLogs(data.auditLogs);
       setCounts(data.counts);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Failed to load admin records.');
@@ -199,9 +275,21 @@ export function AdminDashboardView({
 
   useEffect(() => {
     if (siteSettings) {
-      setAnnouncement(siteSettings.announcement);
-      setAllowCommunityVehicles(siteSettings.allowCommunityVehicles);
-      setMaintenanceNotice(siteSettings.maintenanceNotice);
+      setSiteControlsForm({
+        announcement: siteSettings.announcement,
+        announcementTone: siteSettings.announcementTone || 'info',
+        announcementLink: siteSettings.announcementLink || '',
+        allowCommunityVehicles: siteSettings.allowCommunityVehicles,
+        maintenanceNotice: siteSettings.maintenanceNotice,
+        readOnlyMode: Boolean(siteSettings.readOnlyMode),
+        pauseNewGuides: Boolean(siteSettings.pauseNewGuides),
+        pauseNewComments: Boolean(siteSettings.pauseNewComments),
+        pauseNewQuestions: Boolean(siteSettings.pauseNewQuestions),
+        featuredGuideIds: siteSettings.featuredGuideIds || [],
+        contactEmail: siteSettings.contactEmail || '',
+        safetyNotice: siteSettings.safetyNotice || '',
+        blockedTermsText: (siteSettings.blockedTerms || []).join('\n'),
+      });
     }
   }, [siteSettings]);
 
@@ -250,20 +338,118 @@ export function AdminDashboardView({
     );
   }
 
-  async function handleSaveSettings(e: React.FormEvent) {
-    e.preventDefault();
+  async function recordAudit(
+    action: string,
+    targetType: string,
+    targetId: string,
+    targetLabel?: string,
+    details?: string,
+  ) {
     if (!firebaseUser) return;
+    const saved = await logStaffAction({
+      actorId: firebaseUser.uid,
+      actorName: profile?.username || 'Admin',
+      actorRole: 'admin',
+      action,
+      targetType,
+      targetId,
+      targetLabel,
+      details,
+    });
+    if (saved) {
+      setAuditLogs((prev) => [saved, ...prev]);
+    }
+  }
+
+  async function handleSaveSiteControls() {
+    if (!firebaseUser) return;
+    setSavingSettings(true);
+    setSettingsSavedNote(null);
     setStatusMsg(null);
     setErrorMsg(null);
+    const parsedBlockedTerms = normalizeBlockedTerms(
+      siteControlsForm.blockedTermsText.split(/[\n,]+/g).map((t) => t.trim()),
+    );
     try {
       await adminSaveSiteSettings(
-        { announcement, allowCommunityVehicles, maintenanceNotice },
+        {
+          announcement: siteControlsForm.announcement,
+          announcementTone: siteControlsForm.announcementTone,
+          announcementLink: siteControlsForm.announcementLink,
+          allowCommunityVehicles: siteControlsForm.allowCommunityVehicles,
+          maintenanceNotice: siteControlsForm.maintenanceNotice,
+          readOnlyMode: siteControlsForm.readOnlyMode,
+          pauseNewGuides: siteControlsForm.pauseNewGuides,
+          pauseNewComments: siteControlsForm.pauseNewComments,
+          pauseNewQuestions: siteControlsForm.pauseNewQuestions,
+          featuredGuideIds: siteControlsForm.featuredGuideIds,
+          contactEmail: siteControlsForm.contactEmail,
+          safetyNotice: siteControlsForm.safetyNotice,
+          blockedTerms: parsedBlockedTerms,
+        },
         firebaseUser.uid,
       );
+      setSiteControlsForm((prev) => ({
+        ...prev,
+        blockedTermsText: parsedBlockedTerms.join('\n'),
+      }));
       await onRefreshSettings();
-      setStatusMsg('Site settings saved.');
+      const summary = `Read-only: ${siteControlsForm.readOnlyMode ? 'ON' : 'OFF'}, Guides paused: ${siteControlsForm.pauseNewGuides ? 'ON' : 'OFF'}, Pinned: ${siteControlsForm.featuredGuideIds.length}, Blocked terms: ${parsedBlockedTerms.length}`;
+      await recordAudit('settings_save', 'settings', 'site', 'Site Controls', summary);
+      const msg = `Site controls saved (${parsedBlockedTerms.length} blocked spam term${parsedBlockedTerms.length === 1 ? '' : 's'} active).`;
+      setSettingsSavedNote(msg);
+      setStatusMsg(msg);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Failed to save settings.');
+    } finally {
+      setSavingSettings(false);
+    }
+  }
+
+  async function handleSaveModPermissions(e: React.FormEvent) {
+    e.preventDefault();
+    if (!firebaseUser || !editingModPermsUser) return;
+    setSavingModPerms(true);
+    setErrorMsg(null);
+    setStatusMsg(null);
+    try {
+      const saved = await adminUpdateModeratorPermissions(
+        editingModPermsUser.uid,
+        editingModPermsUser.username,
+        modPermsDraft,
+        firebaseUser.uid,
+      );
+      setModerators((prev) => ({
+        ...prev,
+        [editingModPermsUser.uid]: {
+          ...(prev[editingModPermsUser.uid] || {
+            uid: editingModPermsUser.uid,
+            username: editingModPermsUser.username,
+            grantedBy: firebaseUser.uid,
+            createdAt: new Date().toISOString(),
+          }),
+          permissions: saved,
+        },
+      }));
+      const enabledKeys = Object.entries(saved)
+        .filter(([, v]) => v)
+        .map(([k]) => k)
+        .join(', ');
+      await recordAudit(
+        'moderator_permissions',
+        'moderator',
+        editingModPermsUser.uid,
+        editingModPermsUser.username,
+        enabledKeys ? `Enabled: ${enabledKeys}` : 'All permissions disabled',
+      );
+      setStatusMsg(`Updated moderator permissions for ${editingModPermsUser.username}.`);
+      setEditingModPermsUser(null);
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error ? err.message : 'Failed to save moderator permissions.',
+      );
+    } finally {
+      setSavingModPerms(false);
     }
   }
 
@@ -577,10 +763,121 @@ export function AdminDashboardView({
     }
   }
 
+  async function handleConfirmSuspend(e: React.FormEvent) {
+    e.preventDefault();
+    if (!suspendingUser) return;
+    setErrorMsg(null);
+    setStatusMsg(null);
+    let suspendedUntil = '';
+    if (suspendDuration !== 'perm') {
+      const days = suspendDuration === '1d' ? 1 : suspendDuration === '7d' ? 7 : 30;
+      suspendedUntil = new Date(Date.now() + days * 86400000).toISOString();
+    }
+    try {
+      await adminUpdateUser(suspendingUser.uid, {
+        isSuspended: true,
+        suspendedUntil,
+        suspensionReason: suspendReason.trim(),
+      });
+      await recordAudit(
+        'user_suspend',
+        'user',
+        suspendingUser.uid,
+        suspendingUser.username,
+        `${suspendedUntil ? `Until ${new Date(suspendedUntil).toLocaleDateString()}` : 'Permanent'}${suspendReason.trim() ? ` — ${suspendReason.trim()}` : ''}`,
+      );
+      setStatusMsg(
+        suspendedUntil
+          ? `Suspended ${suspendingUser.username} until ${new Date(suspendedUntil).toLocaleDateString()}.`
+          : `Permanently suspended ${suspendingUser.username}.`,
+      );
+      setSuspendingUser(null);
+      setSuspendReason('');
+      await loadAdminData();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to suspend user.');
+    }
+  }
+
+  async function handleBulkDeleteSelectedGuides() {
+    if (selectedGuideIds.length === 0 || !firebaseUser) return;
+    const targets = guides.filter((g) => selectedGuideIds.includes(g.id));
+    if (targets.length === 0) return;
+    setBulkBusy(true);
+    setErrorMsg(null);
+    setStatusMsg(null);
+    try {
+      const res = await adminBulkDeleteGuides(targets, {
+        uid: firebaseUser.uid,
+        name: profile?.username || 'Admin',
+      });
+      await recordAudit(
+        'guide_bulk_delete',
+        'guides',
+        'bulk',
+        `${res.deletedCount} guides`,
+        targets.map((g) => g.title).slice(0, 5).join('; '),
+      );
+      setSelectedGuideIds([]);
+      await Promise.all([onRefreshCatalog(), loadAdminData()]);
+      setStatusMsg(
+        res.queuedForCleanup > 0
+          ? `Deleted ${res.deletedCount} guide(s). ${res.queuedForCleanup} file(s) queued for storage cleanup.`
+          : `Deleted ${res.deletedCount} guide(s).`,
+      );
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to bulk delete guides.');
+    } finally {
+      setBulkBusy(false);
+    }
+  }
+
+  async function handleBulkDeleteSelectedComments() {
+    if (selectedCommentIds.length === 0) return;
+    const targets = comments.filter((c) => selectedCommentIds.includes(c.id));
+    if (targets.length === 0) return;
+    setBulkBusy(true);
+    setErrorMsg(null);
+    setStatusMsg(null);
+    try {
+      const deleted = await adminBulkDeleteComments(targets);
+      await recordAudit(
+        'comment_bulk_delete',
+        'comments',
+        'bulk',
+        `${deleted} comments`,
+        `Removed ${deleted} comment(s)`,
+      );
+      setSelectedCommentIds([]);
+      await Promise.all([onRefreshCatalog(), loadAdminData()]);
+      setStatusMsg(`Deleted ${deleted} comment${deleted === 1 ? '' : 's'}.`);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to bulk delete comments.');
+    } finally {
+      setBulkBusy(false);
+    }
+  }
+
+  const filteredComments = comments.filter((c) => {
+    const q = commentSearch.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      c.body.toLowerCase().includes(q) ||
+      c.authorName.toLowerCase().includes(q) ||
+      c.guideId.toLowerCase().includes(q)
+    );
+  });
+
+  const allVisibleGuidesSelected =
+    filteredGuides.length > 0 && filteredGuides.every((g) => selectedGuideIds.includes(g.id));
+  const allVisibleCommentsSelected =
+    filteredComments.length > 0 &&
+    filteredComments.every((c) => selectedCommentIds.includes(c.id));
+
   const verifiedMechCount = users.filter((u) => u.isVerifiedMechanic).length;
   const openReportsCount = reports.filter((r) => r.status === 'open').length;
+  const openHelpCount = helpQuestions.filter((q) => q.status === 'open').length;
   const pendingCleanupCount = mediaCleanupQueue.length;
-
   const navTabs: Array<{
     id: AdminSection;
     label: string;
@@ -588,6 +885,9 @@ export function AdminDashboardView({
     alert?: boolean;
   }> = [
     { id: 'overview', label: 'Overview', icon: Database },
+    { id: 'settings', label: 'Site Controls', icon: SlidersHorizontal },
+    { id: 'broadcast', label: 'Send Notice', icon: Megaphone },
+    { id: 'audit-log', label: 'Audit Log', icon: History },
     {
       id: 'reports',
       label: openReportsCount > 0 ? `Reports Queue (${openReportsCount})` : 'Reports Queue',
@@ -602,6 +902,12 @@ export function AdminDashboardView({
       icon: HardDrive,
       alert: pendingCleanupCount > 0,
     },
+    {
+      id: 'help-qa',
+      label: openHelpCount > 0 ? `Needs Help (${openHelpCount})` : 'Needs Help Q&A',
+      icon: HelpCircle,
+    },
+    { id: 'wallet-savings', label: 'Wallet Savings', icon: DollarSign },
     { id: 'users', label: 'Users & Roles', icon: Users },
     { id: 'vehicles', label: 'Vehicles', icon: Car },
     { id: 'problems', label: 'Problems', icon: Wrench },
@@ -865,57 +1171,119 @@ export function AdminDashboardView({
                 </form>
               )}
 
-              {/* Site Configuration */}
-              <form
-                onSubmit={handleSaveSettings}
-                className="bg-[#131720] border border-white/10 rounded-2xl p-5 space-y-4"
-              >
-                <h2 className="text-base font-semibold text-white">Site-Wide Configuration</h2>
-
-                <label className="block space-y-1">
-                  <span className="text-xs font-medium text-slate-300">
-                    Global Shop Announcement Banner (leave blank to hide)
-                  </span>
-                  <input
-                    type="text"
-                    maxLength={240}
-                    value={announcement}
-                    onChange={(e) => setAnnouncement(e.target.value)}
-                    placeholder="e.g. Winter battery & alternator checklist guides now live."
-                    className="w-full min-h-[44px] px-3.5 rounded-xl bg-[#0B0D10] border border-white/10 text-sm text-white"
-                  />
-                </label>
-
-                <div className="flex flex-col sm:flex-row gap-4">
-                  <label className="inline-flex items-center gap-2.5 text-sm text-slate-200 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={allowCommunityVehicles}
-                      onChange={(e) => setAllowCommunityVehicles(e.target.checked)}
-                      className="w-4 h-4 accent-blue-600"
-                    />
-                    Allow verified members to add new vehicles
-                  </label>
-
-                  <label className="inline-flex items-center gap-2.5 text-sm text-slate-200 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={maintenanceNotice}
-                      onChange={(e) => setMaintenanceNotice(e.target.checked)}
-                      className="w-4 h-4 accent-[#F97316]"
-                    />
-                    Display maintenance notice flag
-                  </label>
+              {/* Quick Jump to Expanded Site Controls & Staff Oversight */}
+              <div className="bg-[#131720] border border-white/10 rounded-2xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div className="space-y-1">
+                  <h2 className="text-base font-semibold text-white">
+                    Site Controls &amp; Staff Oversight
+                  </h2>
+                  <p className="text-xs text-slate-400">
+                    Read-only mode:{' '}
+                    <span className={siteControlsForm.readOnlyMode ? 'text-red-300 font-bold' : 'text-emerald-300 font-bold'}>
+                      {siteControlsForm.readOnlyMode ? 'ACTIVE' : 'OFF'}
+                    </span>
+                    {' · '}Pinned guides: {siteControlsForm.featuredGuideIds.length}
+                    {' · '}Audit log entries: {auditLogs.length}
+                  </p>
                 </div>
-
-                <button
-                  type="submit"
-                  className="min-h-[44px] px-5 rounded-xl bg-[#F97316] hover:bg-[#EA580C] text-slate-950 text-xs font-semibold transition-colors"
-                >
-                  Save Site Settings
-                </button>
-              </form>
+                <div className="flex flex-wrap gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setSection('settings')}
+                    className="min-h-[40px] px-3.5 rounded-xl bg-[#F97316] hover:bg-[#EA580C] text-slate-950 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <SlidersHorizontal className="w-3.5 h-3.5" />
+                    Site Controls
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSection('broadcast')}
+                    className="min-h-[40px] px-3.5 rounded-xl bg-[#1D2432] hover:bg-[#273145] text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Megaphone className="w-3.5 h-3.5 text-orange-400" />
+                    Send Notice
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSection('audit-log')}
+                    className="min-h-[40px] px-3.5 rounded-xl bg-[#1D2432] hover:bg-[#273145] text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <History className="w-3.5 h-3.5 text-sky-400" />
+                    Audit Log
+                  </button>
+                </div>
+              </div>
             </div>
+          )}
+
+          {/* 1A. EXPANDED SITE CONTROLS */}
+          {section === 'settings' && (
+            <AdminSiteSettingsPanel
+              form={siteControlsForm}
+              setForm={setSiteControlsForm}
+              guides={guides}
+              saving={savingSettings}
+              savedNote={settingsSavedNote}
+              onSave={handleSaveSiteControls}
+            />
+          )}
+
+          {/* 1B. SEND NOTIFICATIONS & WARNINGS */}
+          {section === 'broadcast' && (
+            <AdminBroadcastPanel
+              users={users}
+              moderators={moderators}
+              onSendNotice={async ({ recipientIds, audienceLabel, type, title, body }) => {
+                const count = await adminSendNotifications({
+                  recipientIds,
+                  actorId: firebaseUser.uid,
+                  actorName: profile?.username || 'Admin',
+                  type,
+                  title,
+                  body,
+                });
+                await recordAudit(
+                  'notice_sent',
+                  'notification',
+                  'site_notice',
+                  audienceLabel,
+                  `${type === 'admin_warning' ? 'Warning' : 'Notice'}: "${title}" (${count} delivered)`,
+                );
+                return count;
+              }}
+            />
+          )}
+
+          {/* 1C. ADMIN & MODERATOR AUDIT LOG */}
+          {section === 'audit-log' && (
+            <AdminAuditLogPanel
+              logs={auditLogs}
+              busyId={auditBusyId}
+              onDeleteLog={async (logId) => {
+                setAuditBusyId(logId);
+                try {
+                  await adminDeleteAuditLog(logId);
+                  setAuditLogs((prev) => prev.filter((l) => l.id !== logId));
+                } catch (err) {
+                  setErrorMsg(err instanceof Error ? err.message : 'Failed to delete log entry.');
+                } finally {
+                  setAuditBusyId(null);
+                }
+              }}
+              onClearLogs={async (logIds) => {
+                setAuditBusyId('audit-clear');
+                try {
+                  await adminClearAuditLogs(logIds);
+                  const idSet = new Set(logIds);
+                  setAuditLogs((prev) => prev.filter((l) => !idSet.has(l.id)));
+                  setStatusMsg(`Cleared ${logIds.length} audit log entries.`);
+                } catch (err) {
+                  setErrorMsg(err instanceof Error ? err.message : 'Failed to clear audit logs.');
+                } finally {
+                  setAuditBusyId(null);
+                }
+              }}
+            />
           )}
 
           {/* 1B. REPORTS QUEUE */}
@@ -1048,6 +1416,7 @@ export function AdminDashboardView({
                                       firebaseUser.uid,
                                       reviewerLabel,
                                     );
+                                    await recordAudit('report_resolve', 'report', r.id, r.targetTitle, r.reason);
                                     setStatusMsg('Report marked resolved.');
                                     await loadAdminData();
                                   } catch (err) {
@@ -1075,6 +1444,7 @@ export function AdminDashboardView({
                                       firebaseUser.uid,
                                       reviewerLabel,
                                     );
+                                    await recordAudit('report_dismiss', 'report', r.id, r.targetTitle, r.reason);
                                     setStatusMsg('Report dismissed.');
                                     await loadAdminData();
                                   } catch (err) {
@@ -1103,8 +1473,10 @@ export function AdminDashboardView({
                                           deletedByName: reviewerLabel,
                                           queueOnFailure: true,
                                         });
+                                        await recordAudit('guide_delete', 'guide', targetGuide.id, targetGuide.title, `Via report: ${r.reason}`);
                                       } else if (r.targetType === 'comment' && targetComment) {
                                         await deleteGuideComment(targetComment);
+                                        await recordAudit('comment_delete', 'comment', targetComment.id, targetComment.authorName, `Via report: ${r.reason}`);
                                       }
                                       await updateReportStatus(
                                         r.id,
@@ -1140,19 +1512,161 @@ export function AdminDashboardView({
 
           {/* 2. USERS & ROLES */}
           {section === 'users' && (
-            <div className="bg-[#131720] border border-white/10 rounded-2xl overflow-hidden">
-              <div className="p-4 sm:p-5 border-b border-white/10 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <h2 className="text-base font-semibold text-white">
-                  User Directory ({filteredUsers.length})
-                </h2>
-                <input
-                  type="search"
-                  value={userSearch}
-                  onChange={(e) => setUserSearch(e.target.value)}
-                  placeholder="Search username or email..."
-                  className="min-h-[40px] px-3.5 rounded-xl bg-[#0B0D10] border border-white/10 text-xs text-white sm:w-64"
-                />
-              </div>
+            <div className="space-y-4">
+              {editingModPermsUser && (
+                <form
+                  onSubmit={handleSaveModPermissions}
+                  className="bg-[#131720] border border-blue-500/40 rounded-2xl p-5 space-y-4"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <div>
+                      <h3 className="text-sm font-semibold text-blue-200 flex items-center gap-2">
+                        <KeyRound className="w-4 h-4 text-blue-400" />
+                        Moderator Permissions — {editingModPermsUser.username}
+                      </h3>
+                      <p className="text-[11px] text-slate-400 mt-0.5">
+                        Enforced immediately in both the moderator panel and Firestore security rules.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setEditingModPermsUser(null)}
+                      className="text-xs text-slate-400 hover:text-white cursor-pointer"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                    {([
+                      ['editVerifyGuides', 'Edit & verify guides'],
+                      ['deleteGuides', 'Delete repair guides'],
+                      ['deleteComments', 'Delete guide comments'],
+                      ['editProblems', 'Edit / delete problems'],
+                      ['manageUsers', 'Verify / suspend members'],
+                      ['resolveReports', 'Resolve / dismiss reports'],
+                    ] as const).map(([key, label]) => (
+                      <label
+                        key={key}
+                        className="flex items-center gap-2.5 p-2.5 rounded-lg bg-[#0B0D10] border border-white/10 text-xs text-slate-200 cursor-pointer"
+                      >
+                        <input
+                          type="checkbox"
+                          checked={modPermsDraft[key]}
+                          onChange={(e) =>
+                            setModPermsDraft((prev) => ({
+                              ...prev,
+                              [key]: e.target.checked,
+                            }))
+                          }
+                          className="accent-blue-500 w-4 h-4"
+                        />
+                        {label}
+                      </label>
+                    ))}
+                  </div>
+
+                  <div className="flex items-center justify-end gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setEditingModPermsUser(null)}
+                      className="min-h-[36px] px-3 rounded-lg bg-[#0B0D10] border border-white/10 text-xs text-slate-300 cursor-pointer"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={savingModPerms}
+                      className="min-h-[36px] px-4 rounded-lg bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-xs font-semibold text-white cursor-pointer"
+                    >
+                      {savingModPerms ? 'Saving...' : 'Save Permissions'}
+                    </button>
+                  </div>
+                </form>
+              )}
+
+              {suspendingUser && (
+                <form
+                  onSubmit={handleConfirmSuspend}
+                  className="bg-[#131720] border border-amber-500/40 rounded-2xl p-5 space-y-3"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <h3 className="text-sm font-semibold text-amber-200">
+                      Suspend {suspendingUser.username}
+                    </h3>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSuspendingUser(null);
+                        setSuspendReason('');
+                      }}
+                      className="text-xs text-slate-400 hover:text-white cursor-pointer"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <label className="block space-y-1">
+                      <span className="text-[11px] text-slate-300">Duration</span>
+                      <select
+                        value={suspendDuration}
+                        onChange={(e) =>
+                          setSuspendDuration(e.target.value as '1d' | '7d' | '30d' | 'perm')
+                        }
+                        className="w-full min-h-[40px] px-3 rounded-xl bg-[#0B0D10] border border-white/10 text-xs text-white"
+                      >
+                        <option value="1d">24 hours</option>
+                        <option value="7d">7 days</option>
+                        <option value="30d">30 days</option>
+                        <option value="perm">Permanent (until restored)</option>
+                      </select>
+                    </label>
+                    <label className="block space-y-1">
+                      <span className="text-[11px] text-slate-300">Reason note (optional)</span>
+                      <input
+                        type="text"
+                        maxLength={VALIDATION_LIMITS.suspensionReasonMax}
+                        value={suspendReason}
+                        onChange={(e) => setSuspendReason(e.target.value)}
+                        placeholder="e.g. Repeated spam links in comments"
+                        className="w-full min-h-[40px] px-3 rounded-xl bg-[#0B0D10] border border-white/10 text-xs text-white"
+                      />
+                    </label>
+                  </div>
+                  <div className="flex gap-2">
+                    <button
+                      type="submit"
+                      className="min-h-[38px] px-4 rounded-xl bg-red-600 hover:bg-red-500 text-white text-xs font-semibold cursor-pointer"
+                    >
+                      Confirm Suspension
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSuspendingUser(null);
+                        setSuspendReason('');
+                      }}
+                      className="min-h-[38px] px-4 rounded-xl bg-[#1D2432] text-slate-300 text-xs cursor-pointer"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                </form>
+              )}
+
+              <div className="bg-[#131720] border border-white/10 rounded-2xl overflow-hidden">
+                <div className="p-4 sm:p-5 border-b border-white/10 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <h2 className="text-base font-semibold text-white">
+                    User Directory ({filteredUsers.length})
+                  </h2>
+                  <input
+                    type="search"
+                    value={userSearch}
+                    onChange={(e) => setUserSearch(e.target.value)}
+                    placeholder="Search username or email..."
+                    className="min-h-[40px] px-3.5 rounded-xl bg-[#0B0D10] border border-white/10 text-xs text-white sm:w-64"
+                  />
+                </div>
 
               {/* Mobile stacked user cards */}
               <div className="md:hidden divide-y divide-white/10">
@@ -1198,14 +1712,29 @@ export function AdminDashboardView({
                             </div>
                           )}
                         </div>
-                        <span
-                          className={`shrink-0 font-medium ${
-                            u.isSuspended ? 'text-red-400' : 'text-emerald-400'
-                          }`}
-                        >
-                          {u.isSuspended ? 'Suspended' : 'Active'}
-                        </span>
+                        <div className="text-right shrink-0 space-y-0.5">
+                          <div
+                            className={`font-medium ${
+                              u.isSuspended ? 'text-red-400' : 'text-emerald-400'
+                            }`}
+                          >
+                            {u.isSuspended ? 'Suspended' : 'Active'}
+                          </div>
+                          {u.isMuted && (
+                            <div className="text-[11px] font-medium text-amber-300">Muted</div>
+                          )}
+                          {u.isSuspended && u.suspendedUntil && (
+                            <div className="text-[10px] text-slate-400">
+                              Until {new Date(u.suspendedUntil).toLocaleDateString()}
+                            </div>
+                          )}
+                        </div>
                       </div>
+                      {u.isSuspended && u.suspensionReason && (
+                        <div className="text-[11px] text-red-200/80">
+                          Reason: {u.suspensionReason}
+                        </div>
+                      )}
 
                       <div className="flex items-center gap-3 text-[11px] text-slate-400 tabular-nums">
                         <span>
@@ -1250,6 +1779,13 @@ export function AdminDashboardView({
                                   firebaseUser.uid,
                                   granting,
                                 );
+                                await recordAudit(
+                                  'role_moderator_change',
+                                  'user',
+                                  u.uid,
+                                  u.username,
+                                  granting ? 'Granted moderator role' : 'Revoked moderator role',
+                                );
                                 setStatusMsg(
                                   granting
                                     ? `${u.username} is now a Moderator.`
@@ -1269,6 +1805,22 @@ export function AdminDashboardView({
                             }`}
                           >
                             {isRoleModerator ? 'Revoke Mod' : 'Make Mod'}
+                          </button>
+                        )}
+
+                        {isRoleModerator && !isRoleAdmin && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditingModPermsUser(u);
+                              setModPermsDraft(
+                                mergeModeratorPermissions(moderators[u.uid]?.permissions),
+                              );
+                            }}
+                            className="min-h-[36px] px-2.5 rounded-lg border border-blue-500/40 bg-blue-500/10 text-[11px] font-medium text-blue-200 whitespace-nowrap"
+                          >
+                            <KeyRound className="w-3 h-3 inline mr-1" />
+                            Perms
                           </button>
                         )}
 
@@ -1320,10 +1872,51 @@ export function AdminDashboardView({
                           <button
                             type="button"
                             onClick={async () => {
-                              await adminUpdateUser(u.uid, {
-                                isSuspended: !u.isSuspended,
-                              });
+                              await adminUpdateUser(u.uid, { isMuted: !u.isMuted });
+                              setStatusMsg(
+                                u.isMuted
+                                  ? `Unmuted ${u.username}.`
+                                  : `Shadow-muted ${u.username} (posting disabled).`,
+                              );
                               await loadAdminData();
+                            }}
+                            className={`min-h-[36px] px-2.5 rounded-lg border text-[11px] whitespace-nowrap ${
+                              u.isMuted
+                                ? 'bg-amber-500/20 border-amber-500/40 text-amber-200'
+                                : 'bg-[#0B0D10] border-white/10 text-slate-300 hover:text-amber-200'
+                            }`}
+                          >
+                            {u.isMuted ? (
+                              <>
+                                <Volume2 className="w-3.5 h-3.5 inline mr-1" />
+                                Unmute
+                              </>
+                            ) : (
+                              <>
+                                <VolumeX className="w-3.5 h-3.5 inline mr-1" />
+                                Mute
+                              </>
+                            )}
+                          </button>
+                        )}
+
+                        {!isBootstrap && (
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              if (u.isSuspended) {
+                                await adminUpdateUser(u.uid, {
+                                  isSuspended: false,
+                                  suspendedUntil: '',
+                                  suspensionReason: '',
+                                });
+                                setStatusMsg(`Restored ${u.username}.`);
+                                await loadAdminData();
+                              } else {
+                                setSuspendingUser(u);
+                                setSuspendDuration('7d');
+                                setSuspendReason('');
+                              }
                             }}
                             className="min-h-[36px] px-2.5 rounded-lg bg-[#0B0D10] border border-white/10 text-[11px] text-slate-300 hover:text-amber-300 whitespace-nowrap"
                           >
@@ -1411,14 +2004,30 @@ export function AdminDashboardView({
                           <td className="py-3 px-4 text-right tabular-nums text-slate-200">
                             {u.guidesCount}
                           </td>
-                          <td className="py-3 px-4">
-                            <span
+                          <td className="py-3 px-4 space-y-0.5">
+                            <div
                               className={
                                 u.isSuspended ? 'text-red-400 font-medium' : 'text-emerald-400'
                               }
                             >
                               {u.isSuspended ? 'Suspended' : 'Active'}
-                            </span>
+                            </div>
+                            {u.isMuted && (
+                              <div className="text-[11px] font-medium text-amber-300">Muted</div>
+                            )}
+                            {u.isSuspended && u.suspendedUntil && (
+                              <div className="text-[10px] text-slate-400">
+                                Until {new Date(u.suspendedUntil).toLocaleDateString()}
+                              </div>
+                            )}
+                            {u.isSuspended && u.suspensionReason && (
+                              <div
+                                className="text-[10px] text-red-200/80 max-w-[160px] truncate"
+                                title={u.suspensionReason}
+                              >
+                                {u.suspensionReason}
+                              </div>
+                            )}
                           </td>
                           <td className="py-3 px-4">
                             <div className="flex flex-wrap items-center justify-end gap-1.5">
@@ -1455,6 +2064,13 @@ export function AdminDashboardView({
                                         firebaseUser.uid,
                                         granting,
                                       );
+                                      await recordAudit(
+                                        'role_moderator_change',
+                                        'user',
+                                        u.uid,
+                                        u.username,
+                                        granting ? 'Granted moderator role' : 'Revoked moderator role',
+                                      );
                                       setStatusMsg(
                                         granting
                                           ? `${u.username} is now a Moderator.`
@@ -1474,6 +2090,22 @@ export function AdminDashboardView({
                                   }`}
                                 >
                                   {isRoleModerator ? 'Revoke Mod' : 'Make Mod'}
+                                </button>
+                              )}
+
+                              {isRoleModerator && !isRoleAdmin && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setEditingModPermsUser(u);
+                                    setModPermsDraft(
+                                      mergeModeratorPermissions(moderators[u.uid]?.permissions),
+                                    );
+                                  }}
+                                  className="min-h-[34px] px-2.5 rounded-lg border border-blue-500/40 bg-blue-500/10 text-[11px] font-medium text-blue-200 hover:bg-blue-500/20 whitespace-nowrap cursor-pointer"
+                                >
+                                  <KeyRound className="w-3 h-3 inline mr-1" />
+                                  Perms
                                 </button>
                               )}
 
@@ -1524,13 +2156,55 @@ export function AdminDashboardView({
                               {!isBootstrap && (
                                 <button
                                   type="button"
+                                  title="Shadow-mute disables posting new guides, comments, and Q&A"
                                   onClick={async () => {
-                                    await adminUpdateUser(u.uid, {
-                                      isSuspended: !u.isSuspended,
-                                    });
+                                    await adminUpdateUser(u.uid, { isMuted: !u.isMuted });
+                                    setStatusMsg(
+                                      u.isMuted
+                                        ? `Unmuted ${u.username}.`
+                                        : `Shadow-muted ${u.username} (posting disabled).`,
+                                    );
                                     await loadAdminData();
                                   }}
-                                  className="min-h-[34px] px-2.5 rounded-lg bg-[#0B0D10] border border-white/10 text-[11px] text-slate-300 hover:text-amber-300 whitespace-nowrap"
+                                  className={`min-h-[34px] px-2.5 rounded-lg border text-[11px] whitespace-nowrap cursor-pointer ${
+                                    u.isMuted
+                                      ? 'bg-amber-500/20 border-amber-500/40 text-amber-200'
+                                      : 'bg-[#0B0D10] border-white/10 text-slate-300 hover:text-amber-200'
+                                  }`}
+                                >
+                                  {u.isMuted ? (
+                                    <>
+                                      <Volume2 className="w-3.5 h-3.5 inline mr-1" />
+                                      Unmute
+                                    </>
+                                  ) : (
+                                    <>
+                                      <VolumeX className="w-3.5 h-3.5 inline mr-1" />
+                                      Mute
+                                    </>
+                                  )}
+                                </button>
+                              )}
+
+                              {!isBootstrap && (
+                                <button
+                                  type="button"
+                                  onClick={async () => {
+                                    if (u.isSuspended) {
+                                      await adminUpdateUser(u.uid, {
+                                        isSuspended: false,
+                                        suspendedUntil: '',
+                                        suspensionReason: '',
+                                      });
+                                      setStatusMsg(`Restored ${u.username}.`);
+                                      await loadAdminData();
+                                    } else {
+                                      setSuspendingUser(u);
+                                      setSuspendDuration('7d');
+                                      setSuspendReason('');
+                                    }
+                                  }}
+                                  className="min-h-[34px] px-2.5 rounded-lg bg-[#0B0D10] border border-white/10 text-[11px] text-slate-300 hover:text-amber-300 whitespace-nowrap cursor-pointer"
                                 >
                                   <Ban className="w-3.5 h-3.5 inline mr-1" />
                                   {u.isSuspended ? 'Restore' : 'Suspend'}
@@ -1558,12 +2232,30 @@ export function AdminDashboardView({
                   </tbody>
                 </table>
               </div>
+              </div>
             </div>
           )}
 
           {/* 3. VEHICLES */}
           {section === 'vehicles' && (
             <div className="space-y-5">
+              <AdminVehicleMergeCard
+                vehicles={vehicles}
+                problems={problems}
+                guides={guides}
+                onRefresh={async () => {
+                  await Promise.all([onRefreshCatalog(), loadAdminData()]);
+                }}
+                onStatus={(msg) => {
+                  setErrorMsg(null);
+                  setStatusMsg(msg);
+                }}
+                onError={(msg) => {
+                  setStatusMsg(null);
+                  setErrorMsg(msg);
+                }}
+              />
+
               <form
                 onSubmit={handleVehicleSubmit}
                 className="bg-[#131720] border border-white/10 rounded-2xl p-5 space-y-4"
@@ -1698,6 +2390,23 @@ export function AdminDashboardView({
           {/* 4. PROBLEMS */}
           {section === 'problems' && (
             <div className="space-y-4">
+              <AdminProblemMergeCard
+                problems={problems}
+                vehicles={vehicles}
+                guides={guides}
+                onRefresh={async () => {
+                  await Promise.all([onRefreshCatalog(), loadAdminData()]);
+                }}
+                onStatus={(msg) => {
+                  setErrorMsg(null);
+                  setStatusMsg(msg);
+                }}
+                onError={(msg) => {
+                  setStatusMsg(null);
+                  setErrorMsg(msg);
+                }}
+              />
+
               <div className="bg-[#131720] border border-white/10 rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
                 <h2 className="text-base font-semibold text-white">
                   Reported Problems ({filteredProblems.length})
@@ -1838,17 +2547,54 @@ export function AdminDashboardView({
           {/* 5. REPAIR GUIDES */}
           {section === 'guides' && (
             <div className="bg-[#131720] border border-white/10 rounded-2xl overflow-hidden">
-              <div className="p-4 sm:p-5 border-b border-white/10 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <h2 className="text-base font-semibold text-white">
-                  Repair Guides ({filteredGuides.length})
-                </h2>
-                <input
-                  type="search"
-                  value={guideSearch}
-                  onChange={(e) => setGuideSearch(e.target.value)}
-                  placeholder="Search guide title, car, or author..."
-                  className="min-h-[40px] px-3.5 rounded-xl bg-[#0B0D10] border border-white/10 text-xs text-white sm:w-64"
-                />
+              <div className="p-4 sm:p-5 border-b border-white/10 space-y-3">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <h2 className="text-base font-semibold text-white">
+                    Repair Guides ({filteredGuides.length})
+                  </h2>
+                  <input
+                    type="search"
+                    value={guideSearch}
+                    onChange={(e) => setGuideSearch(e.target.value)}
+                    placeholder="Search guide title, car, or author..."
+                    className="min-h-[40px] px-3.5 rounded-xl bg-[#0B0D10] border border-white/10 text-xs text-white sm:w-64"
+                  />
+                </div>
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <label className="inline-flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={allVisibleGuidesSelected}
+                      onChange={() => {
+                        if (allVisibleGuidesSelected) {
+                          const vis = new Set(filteredGuides.map((g) => g.id));
+                          setSelectedGuideIds((prev) => prev.filter((id) => !vis.has(id)));
+                        } else {
+                          setSelectedGuideIds(
+                            Array.from(
+                              new Set([...selectedGuideIds, ...filteredGuides.map((g) => g.id)]),
+                            ),
+                          );
+                        }
+                      }}
+                      className="w-4 h-4 accent-[#F97316]"
+                    />
+                    Select all visible
+                  </label>
+                  {selectedGuideIds.length > 0 && (
+                    <button
+                      type="button"
+                      disabled={bulkBusy}
+                      onClick={handleBulkDeleteSelectedGuides}
+                      className="inline-flex items-center gap-1.5 min-h-[34px] px-3 rounded-lg bg-red-600 hover:bg-red-500 disabled:opacity-50 text-xs font-semibold text-white cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      {bulkBusy
+                        ? 'Deleting…'
+                        : `Delete Selected (${selectedGuideIds.length})`}
+                    </button>
+                  )}
+                </div>
               </div>
 
               <div className="divide-y divide-white/10">
@@ -1857,20 +2603,35 @@ export function AdminDashboardView({
                     key={g.id}
                     className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
                   >
-                    <div className="min-w-0 space-y-0.5">
-                      <div className="text-xs text-slate-400">
-                        {g.vehicleLabel} · by {g.authorName} ·{' '}
-                        <span className="tabular-nums">
-                          {g.averageRating.toFixed(1)}★ ({g.helpfulCount} helpful)
-                        </span>
+                    <div className="flex items-start gap-3 min-w-0">
+                      <input
+                        type="checkbox"
+                        checked={selectedGuideIds.includes(g.id)}
+                        onChange={() =>
+                          setSelectedGuideIds((prev) =>
+                            prev.includes(g.id)
+                              ? prev.filter((id) => id !== g.id)
+                              : [...prev, g.id],
+                          )
+                        }
+                        aria-label={`Select guide ${g.title}`}
+                        className="w-4 h-4 mt-1 accent-[#F97316] shrink-0"
+                      />
+                      <div className="min-w-0 space-y-0.5">
+                        <div className="text-xs text-slate-400">
+                          {g.vehicleLabel} · by {g.authorName} ·{' '}
+                          <span className="tabular-nums">
+                            {g.averageRating.toFixed(1)}★ ({g.helpfulCount} helpful)
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => onOpenGuide(g)}
+                          className="text-sm font-semibold text-white hover:text-[#F97316] text-left"
+                        >
+                          {g.title}
+                        </button>
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => onOpenGuide(g)}
-                        className="text-sm font-semibold text-white hover:text-[#F97316] text-left"
-                      >
-                        {g.title}
-                      </button>
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -1906,6 +2667,7 @@ export function AdminDashboardView({
                             deletedByName: profile?.username || 'Admin',
                             queueOnFailure: true,
                           });
+                          setSelectedGuideIds((prev) => prev.filter((id) => id !== g.id));
                           await Promise.all([onRefreshCatalog(), loadAdminData()]);
                         }}
                         className="min-h-[36px] px-3 rounded-lg bg-red-500/10 text-xs text-red-300"
@@ -1922,34 +2684,97 @@ export function AdminDashboardView({
           {/* 6. Q&A COMMENTS */}
           {section === 'comments' && (
             <div className="bg-[#131720] border border-white/10 rounded-2xl overflow-hidden">
-              <div className="p-4 sm:p-5 border-b border-white/10">
-                <h2 className="text-base font-semibold text-white">
-                  Recent Q&amp;A Comments ({comments.length})
-                </h2>
+              <div className="p-4 sm:p-5 border-b border-white/10 space-y-3">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <h2 className="text-base font-semibold text-white">
+                    Recent Q&amp;A Comments ({filteredComments.length})
+                  </h2>
+                  <input
+                    type="search"
+                    value={commentSearch}
+                    onChange={(e) => setCommentSearch(e.target.value)}
+                    placeholder="Search comment text or author..."
+                    className="min-h-[40px] px-3.5 rounded-xl bg-[#0B0D10] border border-white/10 text-xs text-white sm:w-64"
+                  />
+                </div>
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <label className="inline-flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={allVisibleCommentsSelected}
+                      onChange={() => {
+                        if (allVisibleCommentsSelected) {
+                          const vis = new Set(filteredComments.map((c) => c.id));
+                          setSelectedCommentIds((prev) => prev.filter((id) => !vis.has(id)));
+                        } else {
+                          setSelectedCommentIds(
+                            Array.from(
+                              new Set([
+                                ...selectedCommentIds,
+                                ...filteredComments.map((c) => c.id),
+                              ]),
+                            ),
+                          );
+                        }
+                      }}
+                      className="w-4 h-4 accent-[#F97316]"
+                    />
+                    Select all visible
+                  </label>
+                  {selectedCommentIds.length > 0 && (
+                    <button
+                      type="button"
+                      disabled={bulkBusy}
+                      onClick={handleBulkDeleteSelectedComments}
+                      className="inline-flex items-center gap-1.5 min-h-[34px] px-3 rounded-lg bg-red-600 hover:bg-red-500 disabled:opacity-50 text-xs font-semibold text-white cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      {bulkBusy
+                        ? 'Deleting…'
+                        : `Delete Selected (${selectedCommentIds.length})`}
+                    </button>
+                  )}
+                </div>
               </div>
               <div className="divide-y divide-white/10">
-                {comments.length === 0 ? (
+                {filteredComments.length === 0 ? (
                   <div className="p-8 text-center text-xs text-slate-400">
-                    No comments posted yet.
+                    No comments match your filter.
                   </div>
                 ) : (
-                  comments.map((c) => (
+                  filteredComments.map((c) => (
                     <div
                       key={c.id}
                       className="p-4 flex items-start justify-between gap-4"
                     >
-                      <div className="space-y-1">
-                        <div className="text-xs text-slate-400">
-                          <span className="font-semibold text-white">{c.authorName}</span> ·{' '}
-                          {c.isQuestion ? 'Question' : 'Tip'} ·{' '}
-                          {new Date(c.createdAt).toLocaleDateString()}
+                      <div className="flex items-start gap-3 min-w-0">
+                        <input
+                          type="checkbox"
+                          checked={selectedCommentIds.includes(c.id)}
+                          onChange={() =>
+                            setSelectedCommentIds((prev) =>
+                              prev.includes(c.id)
+                                ? prev.filter((id) => id !== c.id)
+                                : [...prev, c.id],
+                            )
+                          }
+                          aria-label={`Select comment by ${c.authorName}`}
+                          className="w-4 h-4 mt-1 accent-[#F97316] shrink-0"
+                        />
+                        <div className="space-y-1 min-w-0">
+                          <div className="text-xs text-slate-400">
+                            <span className="font-semibold text-white">{c.authorName}</span> ·{' '}
+                            {c.isQuestion ? 'Question' : 'Tip'} ·{' '}
+                            {new Date(c.createdAt).toLocaleDateString()}
+                          </div>
+                          <p className="text-sm text-slate-200">{c.body}</p>
                         </div>
-                        <p className="text-sm text-slate-200">{c.body}</p>
                       </div>
                       <button
                         type="button"
                         onClick={async () => {
                           await deleteGuideComment(c);
+                          setSelectedCommentIds((prev) => prev.filter((id) => id !== c.id));
                           await loadAdminData();
                         }}
                         className="min-h-[36px] px-3 rounded-lg bg-red-500/10 text-xs text-red-300 shrink-0"
@@ -1961,6 +2786,40 @@ export function AdminDashboardView({
                 )}
               </div>
             </div>
+          )}
+
+          {/* 8. NEEDS HELP Q&A MANAGER */}
+          {section === 'help-qa' && (
+            <AdminHelpQuestionsPanel
+              questions={helpQuestions}
+              answers={helpAnswers}
+              onRefresh={loadAdminData}
+              onStatus={(msg) => {
+                setErrorMsg(null);
+                setStatusMsg(msg);
+              }}
+              onError={(msg) => {
+                setStatusMsg(null);
+                setErrorMsg(msg);
+              }}
+            />
+          )}
+
+          {/* 9. WALLET SAVINGS INSPECTOR */}
+          {section === 'wallet-savings' && (
+            <AdminWalletSavingsPanel
+              savings={walletSavings}
+              users={users}
+              onRefresh={loadAdminData}
+              onStatus={(msg) => {
+                setErrorMsg(null);
+                setStatusMsg(msg);
+              }}
+              onError={(msg) => {
+                setStatusMsg(null);
+                setErrorMsg(msg);
+              }}
+            />
           )}
           {/* 7. STORAGE CLEANUP QUEUE */}
           {section === 'storage-cleanup' && (

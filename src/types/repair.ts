@@ -106,6 +106,16 @@ export const VALIDATION_LIMITS = {
   serviceIntervalMilesMax: 250000,
   mediaCleanupReasonMax: 120,
   mediaCleanupNameMax: 50,
+  suspendedUntilMax: 40,
+  suspensionReasonMax: 200,
+  blockedTermsMax: 100,
+  blockedTermMax: 80,
+  featuredGuidesMax: 6,
+  announcementLinkMax: 300,
+  contactEmailMax: 160,
+  safetyNoticeMax: 320,
+  auditLabelMax: 160,
+  auditDetailsMax: 400,
 } as const;
 
 export type SymptomTag =
@@ -140,6 +150,9 @@ export interface UserPublicProfile {
   guidesCount: number;
   isVerifiedMechanic: boolean;
   isSuspended: boolean;
+  isMuted?: boolean;
+  suspendedUntil?: string;
+  suspensionReason?: string;
   joinedAt: string;
   updatedAt: string;
 }
@@ -159,10 +172,29 @@ export interface AdminRole {
   createdAt: string;
 }
 
+export interface ModeratorPermissions {
+  editVerifyGuides: boolean;
+  deleteGuides: boolean;
+  deleteComments: boolean;
+  editProblems: boolean;
+  manageUsers: boolean;
+  resolveReports: boolean;
+}
+
+export const DEFAULT_MODERATOR_PERMISSIONS: ModeratorPermissions = {
+  editVerifyGuides: true,
+  deleteGuides: true,
+  deleteComments: true,
+  editProblems: true,
+  manageUsers: true,
+  resolveReports: true,
+};
+
 export interface ModeratorRole {
   uid: string;
   username: string;
   grantedBy: string;
+  permissions?: ModeratorPermissions;
   createdAt: string;
 }
 
@@ -380,9 +412,11 @@ export type NotificationType =
   | 'answer_accepted'
   | 'new_guide'
   | 'guide_vote'
-  | 'wallet_saved';
+  | 'wallet_saved'
+  | 'admin_notice'
+  | 'admin_warning';
 
-export type NotificationTargetType = 'guide' | 'help_question' | 'vehicle';
+export type NotificationTargetType = 'guide' | 'help_question' | 'vehicle' | 'site';
 
 export interface AppNotification {
   id: string;
@@ -400,10 +434,22 @@ export interface AppNotification {
   updatedAt: string;
 }
 
+export type AnnouncementTone = 'info' | 'warning' | 'urgent';
+
 export interface SiteSettings {
   announcement: string;
+  announcementTone?: AnnouncementTone;
+  announcementLink?: string;
   allowCommunityVehicles: boolean;
   maintenanceNotice: boolean;
+  readOnlyMode?: boolean;
+  pauseNewGuides?: boolean;
+  pauseNewComments?: boolean;
+  pauseNewQuestions?: boolean;
+  featuredGuideIds?: string[];
+  contactEmail?: string;
+  safetyNotice?: string;
+  blockedTerms?: string[];
   updatedBy: string;
   updatedAt: string;
 }
@@ -532,5 +578,18 @@ export interface MediaCleanupItem {
   deletedBy: string;
   deletedByName: string;
   reason: string;
+  createdAt: string;
+}
+
+export interface AuditLogEntry {
+  id: string;
+  actorId: string;
+  actorName: string;
+  actorRole: 'admin' | 'moderator';
+  action: string;
+  targetType: string;
+  targetId: string;
+  targetLabel: string;
+  details: string;
   createdAt: string;
 }
