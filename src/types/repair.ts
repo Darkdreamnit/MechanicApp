@@ -123,6 +123,10 @@ export const VALIDATION_LIMITS = {
   templateLabelMax: 80,
   templateTitleMax: 140,
   templateBodyMax: 600,
+  heroImageUrlMax: 500,
+  footerTaglineMax: 160,
+  guideCollectionsJsonMax: 15000,
+  scheduledSwitchesJsonMax: 10000,
 } as const;
 
 export type SymptomTag =
@@ -445,6 +449,81 @@ export interface AppNotification {
 
 export type AnnouncementTone = 'info' | 'warning' | 'urgent';
 
+export type BrandAccentPreset = 'orange' | 'red' | 'cobalt' | 'amber';
+
+export interface BrandAccentPresetMeta {
+  id: BrandAccentPreset;
+  label: string;
+  description: string;
+  primary: string;
+  hover: string;
+  soft: string;
+  text: string;
+}
+
+export const BRAND_ACCENT_PRESETS: BrandAccentPresetMeta[] = [
+  {
+    id: 'orange',
+    label: 'Shop Bay Orange',
+    description: 'Signature warm workshop orange (default)',
+    primary: '#F97316',
+    hover: '#EA580C',
+    soft: 'rgba(249, 115, 22, 0.14)',
+    text: '#FDBA74',
+  },
+  {
+    id: 'red',
+    label: 'Euro Motorsport Red',
+    description: 'Crisp crimson racing contrast',
+    primary: '#EF4444',
+    hover: '#DC2626',
+    soft: 'rgba(239, 68, 68, 0.14)',
+    text: '#FCA5A5',
+  },
+  {
+    id: 'cobalt',
+    label: 'Precision Cobalt',
+    description: 'Cool diagnostic electric blue',
+    primary: '#3B82F6',
+    hover: '#2563EB',
+    soft: 'rgba(59, 130, 246, 0.15)',
+    text: '#93C5FD',
+  },
+  {
+    id: 'amber',
+    label: 'Stealth Amber',
+    description: 'High-visibility garage gauge gold',
+    primary: '#F59E0B',
+    hover: '#D97706',
+    soft: 'rgba(245, 158, 11, 0.15)',
+    text: '#FCD34D',
+  },
+];
+
+export interface GuideCollection {
+  id: string;
+  title: string;
+  description: string;
+  badge: string;
+  guideIds: string[];
+}
+
+export type ScheduledSwitchFeature =
+  | 'read_only'
+  | 'pause_guides'
+  | 'pause_comments'
+  | 'pause_questions'
+  | 'maintenance_notice';
+
+export interface ScheduledFeatureSwitch {
+  id: string;
+  label: string;
+  feature: ScheduledSwitchFeature;
+  startsAt: string;
+  endsAt: string;
+  enabled: boolean;
+}
+
 export interface SiteSettings {
   announcement: string;
   announcementTone?: AnnouncementTone;
@@ -476,6 +555,11 @@ export interface SiteSettings {
   termsOverride?: string;
   privacyOverride?: string;
   leaderboardExcludedUids?: string[];
+  brandAccentPreset?: BrandAccentPreset;
+  heroImageUrl?: string;
+  footerTagline?: string;
+  guideCollectionsJson?: string;
+  scheduledSwitchesJson?: string;
   updatedBy: string;
   updatedAt: string;
 }

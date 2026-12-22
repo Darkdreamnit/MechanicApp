@@ -1,5 +1,5 @@
 import React, { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
-import { AlertCircle, ChevronDown, ChevronUp, ExternalLink, Eye, Lock, Star, X } from 'lucide-react';
+import { AlertCircle, BookMarked, ChevronDown, ChevronUp, ExternalLink, Eye, Lock, Star, X } from 'lucide-react';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { type ActiveTab, Header } from './components/Header';
 import { MobileNav } from './components/MobileNav';
@@ -111,6 +111,14 @@ import {
   parseAppPath,
   syncDocumentSeo,
 } from './utils/seoRouting';
+import {
+  applyThemeAndAccent,
+  computeEffectiveSiteSettings,
+  parseGuideCollections,
+  readSavedThemeMode,
+  saveThemeMode,
+  type ThemeMode,
+} from './utils/siteThemeUtils';
 import type {
   AppNotification,
   EstimatedTime,
@@ -252,9 +260,32 @@ function WrenchItGuideShell() {
   const [dismissedAlertIds, setDismissedAlertIds] = useState<string[]>(readDismissedAlerts);
   const [alertsExpanded, setAlertsExpanded] = useState(false);
   const [featuredOpen, setFeaturedOpen] = useState<boolean>(readInitialFeaturedOpen);
+  const [themeMode, setThemeMode] = useState<ThemeMode>(readSavedThemeMode);
   const [hasSavedLastVehicle, setHasSavedLastVehicle] = useState<boolean>(() =>
     Boolean(readLastSavedVehicleId()),
   );
+
+  const effectiveSiteSettings = useMemo(
+    () => computeEffectiveSiteSettings(siteSettings),
+    [siteSettings],
+  );
+
+  const curatedCollections = useMemo(
+    () => parseGuideCollections(siteSettings?.guideCollectionsJson),
+    [siteSettings?.guideCollectionsJson],
+  );
+
+  useEffect(() => {
+    applyThemeAndAccent(themeMode, siteSettings?.brandAccentPreset || 'orange');
+  }, [themeMode, siteSettings?.brandAccentPreset]);
+
+  const handleToggleTheme = useCallback(() => {
+    setThemeMode((prev) => {
+      const next: ThemeMode = prev === 'dark' ? 'light' : 'dark';
+      saveThemeMode(next);
+      return next;
+    });
+  }, []);
 
   const followedVehicleIds = useMemo(
     () => new Set(vehicleFollows.map((f) => f.vehicleId)),
@@ -1306,6 +1337,8 @@ function WrenchItGuideShell() {
           void deleteNotification(id).catch(() => {});
         }}
         onManageFollowed={() => handleNavigate('garage')}
+        themeMode={themeMode}
+        onToggleTheme={handleToggleTheme}
       />
 
       {/* Single Consolidated Dismissible Alert Strip */}
@@ -1320,7 +1353,7 @@ function WrenchItGuideShell() {
         };
         const alerts: StripAlert[] = [];
 
-        if (siteSettings?.readOnlyMode) {
+        if (effectiveSiteSettings?.readOnlyMode) {
           alerts.push({
             id: 'readonly',
             toneClass: 'bg-red-500/15 border-red-500/35 text-red-200',
@@ -1366,7 +1399,7 @@ function WrenchItGuideShell() {
           }
         }
 
-        if (siteSettings?.maintenanceNotice && !dismissedAlertIds.includes('maintenance')) {
+        if (effectiveSiteSettings?.maintenanceNotice && !dismissedAlertIds.includes('maintenance')) {
           alerts.push({
             id: 'maintenance',
             toneClass: 'bg-amber-500/15 border-amber-500/30 text-amber-200',
@@ -1522,8 +1555,8 @@ function WrenchItGuideShell() {
               onNavigateObdCodes={() => handleNavigate('obd-codes')}
               onRequireAuth={() => setAuthModalOpen(true)}
               isSignedIn={effectiveIsSignedIn}
-              allowCommunityVehicles={siteSettings?.allowCommunityVehicles ?? true}
-              siteSettings={siteSettings}
+              allowCommunityVehicles={effectiveSiteSettings?.allowCommunityVehicles ?? true}
+              siteSettings={effectiveSiteSettings}
             />
 
             {/* Collapsible Featured Repair Guides Shelf (below the hero so search stays first) */}
@@ -1592,6 +1625,73 @@ function WrenchItGuideShell() {
                   </section>
                 );
               })()}
+
+            {/* Curated Guide Collections Shelf */}
+            {curatedCollections.length > 0 && (() => {
+              const populated = curatedCollections
+                .map((col) => ({
+                  collection: col,
+                  guides: col.guideIds
+                    .map((id) => guides.find((g) => g.id === id))
+                    .filter((g): g is RepairGuide => Boolean(g)),
+                }))
+                .filter((entry) => entry.guides.length > 0);
+              if (populated.length === 0) return null;
+              return (
+                <section className="space-y-4 mb-10">
+                  <div className="flex items-center gap-2 px-1">
+                    <BookMarked className="w-4 h-4 text-orange-400 shrink-0" />
+                    <h2 className="text-sm font-bold text-white">Curated Repair Collections</h2>
+                  </div>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    {populated.map(({ collection, guides: colGuides }) => (
+                      <div
+                        key={collection.id}
+                        className="rounded-2xl bg-[#131720] border border-white/10 p-4 sm:p-5 space-y-3"
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <h3 className="text-sm font-bold text-white">{collection.title}</h3>
+                            {collection.description && (
+                              <p className="text-xs text-slate-400 mt-0.5 leading-relaxed">
+                                {collection.description}
+                              </p>
+                            )}
+                          </div>
+                          {collection.badge && (
+                            <span className="px-2 py-0.5 rounded-md bg-white/[0.06] border border-white/10 text-[10px] font-bold text-slate-300 shrink-0">
+                              {collection.badge}
+                            </span>
+                          )}
+                        </div>
+                        <div className="space-y-1.5">
+                          {colGuides.slice(0, 5).map((g) => (
+                            <button
+                              key={g.id}
+                              type="button"
+                              onClick={() => openGuidePage(g)}
+                              className="w-full px-3 py-2 rounded-xl bg-[#0B0D10] border border-white/10 hover:border-orange-500/40 text-left transition-colors cursor-pointer flex items-center justify-between gap-2"
+                            >
+                              <div className="min-w-0">
+                                <div className="text-xs font-semibold text-white truncate">
+                                  {g.title}
+                                </div>
+                                <div className="text-[11px] text-slate-400 truncate">
+                                  {g.vehicleLabel} · {g.difficulty}
+                                </div>
+                              </div>
+                              <span className="text-[11px] text-slate-500 shrink-0">
+                                {g.estimatedTime}
+                              </span>
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </section>
+              );
+            })()}
           </div>
         ) : (
           <Suspense
@@ -1866,7 +1966,7 @@ function WrenchItGuideShell() {
             <span className="font-semibold text-slate-300">
               Wrench<span className="text-red-500">It</span>Guide
             </span>{' '}
-            · Community Vehicle Diagnostics &amp; Photo Repair Guides
+            · {siteSettings?.footerTagline?.trim() || 'Community Vehicle Diagnostics & Photo Repair Guides'}
             {siteSettings?.contactEmail?.trim() && (
               <>
                 {' · '}
@@ -1991,6 +2091,8 @@ function WrenchItGuideShell() {
         isAdmin={effectiveIsAdmin}
         isModerator={effectiveIsModerator}
         showLeaderboard={siteSettings?.showLeaderboardSection !== false}
+        themeMode={themeMode}
+        onToggleTheme={handleToggleTheme}
       />
 
       {authModalOpen && (

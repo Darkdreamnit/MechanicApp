@@ -9,6 +9,7 @@ import {
   Lock,
   Mail,
   Megaphone,
+  Palette,
   PauseCircle,
   Save,
   ShieldAlert,
@@ -18,6 +19,8 @@ import {
 } from 'lucide-react';
 import {
   type AnnouncementTone,
+  BRAND_ACCENT_PRESETS,
+  type BrandAccentPreset,
   type RepairGuide,
   VALIDATION_LIMITS,
 } from '../../types/repair';
@@ -52,6 +55,11 @@ export interface SiteControlsFormState {
   showWalletSavings: boolean;
   termsOverride: string;
   privacyOverride: string;
+  brandAccentPreset: BrandAccentPreset;
+  heroImageUrl: string;
+  footerTagline: string;
+  guideCollectionsJson?: string;
+  scheduledSwitchesJson?: string;
 }
 
 interface AdminSiteSettingsPanelProps {
@@ -775,6 +783,83 @@ export function AdminSiteSettingsPanel({
               onChange={(e) => setForm((p) => ({ ...p, privacyOverride: e.target.value }))}
               placeholder="Optional custom Privacy Policy text. Leave blank to keep default legal page."
               className="w-full p-2.5 rounded-lg bg-[#0B0D10] border border-white/10 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-orange-500/50"
+            />
+          </div>
+        </div>
+      </div>
+
+      {/* Theme & Brand Presets */}
+      <div className="rounded-xl bg-[#131720] border border-white/10 p-5 space-y-4">
+        <div className="flex items-center gap-2 text-sm font-bold text-white">
+          <Palette className="w-4 h-4 text-orange-400" />
+          Theme &amp; Brand Presets
+        </div>
+        <p className="text-xs text-slate-400 -mt-2">
+          Choose the site-wide accent color applied to primary actions, active highlights, and Dark Bay / Garage Daylight themes.
+        </p>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+          {BRAND_ACCENT_PRESETS.map((preset) => {
+            const active = form.brandAccentPreset === preset.id;
+            return (
+              <button
+                key={preset.id}
+                type="button"
+                onClick={() => setForm((p) => ({ ...p, brandAccentPreset: preset.id }))}
+                className={`p-3 rounded-xl border text-left transition-colors cursor-pointer space-y-2 ${
+                  active
+                    ? 'bg-white/[0.06] border-white/40 ring-1 ring-white/25'
+                    : 'bg-[#0B0D10] border-white/10 hover:border-white/25'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span
+                    className="w-6 h-6 rounded-lg border border-white/20 shrink-0"
+                    style={{ backgroundColor: preset.primary }}
+                  />
+                  {active && (
+                    <span className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-300">
+                      <Check className="w-3 h-3" />
+                      Active
+                    </span>
+                  )}
+                </div>
+                <div>
+                  <div className="text-xs font-bold text-white">{preset.label}</div>
+                  <div className="text-[11px] text-slate-400 leading-snug">{preset.description}</div>
+                </div>
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 pt-2 border-t border-white/10">
+          <div className="space-y-1.5">
+            <label className="text-xs font-bold text-slate-400">
+              Custom hero banner image URL (blank = default shop bay)
+            </label>
+            <input
+              type="url"
+              maxLength={VALIDATION_LIMITS.heroImageUrlMax}
+              value={form.heroImageUrl}
+              onChange={(e) => setForm((p) => ({ ...p, heroImageUrl: e.target.value }))}
+              placeholder="https://... or /images/hero.jpg"
+              className="w-full h-10 px-3 rounded-lg bg-[#0B0D10] border border-white/10 text-sm text-white placeholder:text-slate-500 focus:outline-none focus:border-orange-500/50"
+            />
+            <p className="text-[11px] text-slate-500">
+              Uses an https:// URL or site-relative /path. Falls back cleanly if the image fails to load.
+            </p>
+          </div>
+          <div className="space-y-1.5">
+            <label className="text-xs font-bold text-slate-400">
+              Footer tagline (blank = default)
+            </label>
+            <input
+              type="text"
+              maxLength={VALIDATION_LIMITS.footerTaglineMax}
+              value={form.footerTagline}
+              onChange={(e) => setForm((p) => ({ ...p, footerTagline: e.target.value }))}
+              placeholder="Community Vehicle Diagnostics & Photo Repair Guides"
+              className="w-full h-10 px-3 rounded-lg bg-[#0B0D10] border border-white/10 text-sm text-white placeholder:text-slate-500 focus:outline-none focus:border-orange-500/50"
             />
           </div>
         </div>

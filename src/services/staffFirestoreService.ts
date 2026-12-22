@@ -605,6 +605,11 @@ export async function adminSaveSiteSettings(
     termsOverride?: string;
     privacyOverride?: string;
     leaderboardExcludedUids?: string[];
+    brandAccentPreset?: 'orange' | 'red' | 'cobalt' | 'amber';
+    heroImageUrl?: string;
+    footerTagline?: string;
+    guideCollectionsJson?: string;
+    scheduledSwitchesJson?: string;
   },
   adminUid: string,
 ): Promise<void> {
@@ -696,6 +701,22 @@ export async function adminSaveSiteSettings(
       termsOverride: clampStr(settings.termsOverride || '', VALIDATION_LIMITS.legalOverrideMax),
       privacyOverride: clampStr(settings.privacyOverride || '', VALIDATION_LIMITS.legalOverrideMax),
       leaderboardExcludedUids: cleanExcludedUids,
+      brandAccentPreset:
+        settings.brandAccentPreset === 'red' ||
+        settings.brandAccentPreset === 'cobalt' ||
+        settings.brandAccentPreset === 'amber'
+          ? settings.brandAccentPreset
+          : 'orange',
+      heroImageUrl: clampStr(settings.heroImageUrl || '', VALIDATION_LIMITS.heroImageUrlMax),
+      footerTagline: clampStr(settings.footerTagline || '', VALIDATION_LIMITS.footerTaglineMax),
+      guideCollectionsJson: clampStr(
+        settings.guideCollectionsJson || '',
+        VALIDATION_LIMITS.guideCollectionsJsonMax,
+      ),
+      scheduledSwitchesJson: clampStr(
+        settings.scheduledSwitchesJson || '',
+        VALIDATION_LIMITS.scheduledSwitchesJsonMax,
+      ),
       updatedBy: adminUid,
       updatedAt: serverTimestamp(),
     });

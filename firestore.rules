@@ -457,6 +457,8 @@ service cloud.firestore {
           'flagExternalLinks', 'preventDuplicatePosts',
           'heroHeadline', 'heroSubtitle', 'showLeaderboardSection', 'showWalletSavings',
           'termsOverride', 'privacyOverride', 'leaderboardExcludedUids',
+          'brandAccentPreset', 'heroImageUrl', 'footerTagline',
+          'guideCollectionsJson', 'scheduledSwitchesJson',
           'updatedBy', 'updatedAt'
         ]) &&
         data.announcement is string && data.announcement.size() <= 240 &&
@@ -489,6 +491,11 @@ service cloud.firestore {
         (!('termsOverride' in data) || (data.termsOverride is string && data.termsOverride.size() <= 20000)) &&
         (!('privacyOverride' in data) || (data.privacyOverride is string && data.privacyOverride.size() <= 20000)) &&
         (!('leaderboardExcludedUids' in data) || isBoundedStringList(data.leaderboardExcludedUids, 100)) &&
+        (!('brandAccentPreset' in data) || data.brandAccentPreset in ['orange', 'red', 'cobalt', 'amber']) &&
+        (!('heroImageUrl' in data) || isSafeMediaUrl(data.heroImageUrl)) &&
+        (!('footerTagline' in data) || (data.footerTagline is string && data.footerTagline.size() <= 160)) &&
+        (!('guideCollectionsJson' in data) || (data.guideCollectionsJson is string && data.guideCollectionsJson.size() <= 15000)) &&
+        (!('scheduledSwitchesJson' in data) || (data.scheduledSwitchesJson is string && data.scheduledSwitchesJson.size() <= 10000)) &&
         isValidId(data.updatedBy) &&
         data.updatedAt is timestamp;
     }

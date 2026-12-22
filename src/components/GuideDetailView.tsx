@@ -26,6 +26,7 @@ import {
   Wallet,
   Wrench,
   X,
+  BookOpen,
 } from 'lucide-react';
 import {
   createGuideComment,
@@ -121,6 +122,7 @@ export function GuideDetailView({
   onOpenSafetyModal,
 }: GuideDetailViewProps) {
   const [checkedSteps, setCheckedSteps] = useState<Record<number, boolean>>({});
+  const [readerMode, setReaderMode] = useState(false);
   const [userVote, setUserVote] = useState<GuideVote | null>(null);
   const [voteBusy, setVoteBusy] = useState(false);
   const [voteFeedback, setVoteFeedback] = useState<string | null>(null);
@@ -533,9 +535,15 @@ export function GuideDetailView({
   }
 
   const completedCount = Object.values(checkedSteps).filter(Boolean).length;
+  const totalSteps = guide.steps.length || 1;
+  const progressPct = Math.round((completedCount / totalSteps) * 100);
 
   return (
-    <div className="print-sheet max-w-4xl mx-auto space-y-6 pb-16 print:pb-0 print:space-y-4">
+    <div
+      className={`print-sheet max-w-4xl mx-auto space-y-6 pb-16 print:pb-0 print:space-y-4 ${
+        readerMode ? 'guide-reader-mode' : ''
+      }`}
+    >
       {/* Top Breadcrumb & Action Bar */}
       <div className="flex flex-wrap items-center justify-between gap-3 print:hidden">
         <button
@@ -569,6 +577,20 @@ export function GuideDetailView({
                 {savingOffline ? 'Saving...' : 'Save Offline'}
               </>
             )}
+          </button>
+
+          <button
+            type="button"
+            aria-pressed={readerMode}
+            onClick={() => setReaderMode((v) => !v)}
+            className={`inline-flex items-center gap-1.5 min-h-[44px] px-3.5 rounded-xl border text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer ${
+              readerMode
+                ? 'bg-[#F97316] border-[#F97316] text-slate-950'
+                : 'bg-[#131720] hover:bg-[#1D2330] border-white/10 text-slate-200'
+            }`}
+          >
+            <BookOpen className="w-4 h-4" />
+            {readerMode ? 'Exit Reader Mode' : 'Reader Mode'}
           </button>
 
           <button
@@ -677,6 +699,47 @@ export function GuideDetailView({
           >
             <X className="w-4 h-4" />
           </button>
+        </div>
+      )}
+
+      {/* Sticky Shop-Floor Progress Bar (shown in Reader Mode or once checking steps) */}
+      {(readerMode || completedCount > 0) && (
+        <div className="sticky top-[56px] md:top-[68px] z-20 rounded-2xl bg-[#131720]/95 backdrop-blur-md border border-white/15 px-4 py-3 shadow-lg print:hidden">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs mb-2">
+            <div className="flex items-center gap-2 font-semibold text-white">
+              <Wrench className="w-3.5 h-3.5 text-[#F97316]" />
+              <span>
+                {readerMode ? 'Hands-Dirty Reader Mode · ' : ''}
+                {completedCount} of {guide.steps.length} steps done ({progressPct}%)
+              </span>
+            </div>
+            <div className="flex items-center gap-3">
+              {completedCount > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setCheckedSteps({})}
+                  className="text-slate-400 hover:text-white font-medium cursor-pointer"
+                >
+                  Reset Checkmarks
+                </button>
+              )}
+              {readerMode && (
+                <button
+                  type="button"
+                  onClick={() => setReaderMode(false)}
+                  className="text-[#F97316] hover:underline font-semibold cursor-pointer"
+                >
+                  Exit
+                </button>
+              )}
+            </div>
+          </div>
+          <div className="h-2 rounded-full bg-white/10 overflow-hidden">
+            <div
+              className="h-full rounded-full bg-emerald-500 transition-all duration-200"
+              style={{ width: `${progressPct}%` }}
+            />
+          </div>
         </div>
       )}
 
@@ -1668,7 +1731,7 @@ export function GuideDetailView({
               return (
                 <li
                   key={step.stepNumber}
-                  className={`p-4 sm:p-5 rounded-xl border transition-colors break-inside-avoid ${
+                  className={`reader-step-card p-4 sm:p-5 rounded-xl border transition-colors break-inside-avoid ${
                     done
                       ? 'bg-emerald-500/[0.06] border-emerald-500/30'
                       : 'bg-[#0B0D10] border-white/10'
@@ -1766,7 +1829,7 @@ export function GuideDetailView({
                       <div className="space-y-2 min-w-0 pt-0.5 flex-1">
                         <div className="flex flex-wrap items-start justify-between gap-2">
                           <h3
-                            className={`text-base font-semibold ${
+                            className={`reader-step-title text-base font-semibold ${
                               done ? 'text-emerald-200 line-through print:no-underline' : 'text-white'
                             }`}
                           >
@@ -1810,7 +1873,7 @@ export function GuideDetailView({
                           )}
                         </div>
 
-                        <p className="text-sm sm:text-base text-slate-200 leading-relaxed">
+                        <p className="reader-step-body text-sm sm:text-base text-slate-200 leading-relaxed">
                           {step.instruction}
                         </p>
                         {step.torqueSpec && step.torqueSpec.trim() && (

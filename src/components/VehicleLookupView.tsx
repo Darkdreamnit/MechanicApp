@@ -142,6 +142,10 @@ export function VehicleLookupView({
   }, [selectedVehicleFromUrl, hasSavedLastVehicle, garageCars.length]);
 
   useEffect(() => {
+    setHeroImgFailed(false);
+  }, [siteSettings?.heroImageUrl]);
+
+  useEffect(() => {
     if (!vehicleMenuOpen && !actionsMenuOpen) return;
     function handleOutsideClick(e: MouseEvent) {
       if (vehicleMenuRef.current && !vehicleMenuRef.current.contains(e.target as Node)) {
@@ -469,7 +473,7 @@ export function VehicleLookupView({
       <section className="relative overflow-hidden rounded-2xl border border-white/10 bg-[#131720]">
         {!heroImgFailed ? (
           <img
-            src={HERO_IMAGE_PATH}
+            src={siteSettings?.heroImageUrl?.trim() || HERO_IMAGE_PATH}
             alt="Automotive technician inspecting a sedan under shop bay lighting"
             referrerPolicy="no-referrer"
             onError={() => setHeroImgFailed(true)}

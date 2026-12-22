@@ -5,9 +5,12 @@ import {
   AlertTriangle,
   Ban,
   BarChart3,
+  BookMarked,
   BookOpen,
+  CalendarClock,
   Car,
   CheckCircle2,
+  CheckSquare,
   ClipboardCheck,
   Database,
   DollarSign,
@@ -15,8 +18,10 @@ import {
   Edit3,
   ExternalLink,
   Eye,
+  FileBarChart2,
   FileText,
   Flag,
+  FlaskConical,
   Globe,
   HardDrive,
   HelpCircle,
@@ -129,10 +134,15 @@ import { AdminAuditLogPanel } from './admin/AdminAuditLogPanel';
 import { AdminBackupsPanel } from './admin/AdminBackupsPanel';
 import { AdminBadgesLeaderboardPanel } from './admin/AdminBadgesLeaderboardPanel';
 import { AdminBroadcastPanel } from './admin/AdminBroadcastPanel';
+import { AdminBulkActionsPanel } from './admin/AdminBulkActionsPanel';
+import { AdminCollectionsPanel } from './admin/AdminCollectionsPanel';
 import { AdminDuplicatesPanel } from './admin/AdminDuplicatesPanel';
 import { AdminEscalationRulesPanel } from './admin/AdminEscalationRulesPanel';
+import { AdminRuleTesterPanel } from './admin/AdminRuleTesterPanel';
+import { AdminScheduledSwitchesPanel } from './admin/AdminScheduledSwitchesPanel';
 import { AdminSignupAlertsPanel } from './admin/AdminSignupAlertsPanel';
 import { AdminStaffNotesPanel } from './admin/AdminStaffNotesPanel';
+import { AdminStaffPermissionsPanel } from './admin/AdminStaffPermissionsPanel';
 import {
   AdminProblemMergeCard,
   AdminVehicleMergeCard,
@@ -154,7 +164,12 @@ import { AdminTrashBinPanel } from './admin/AdminTrashBinPanel';
 import { AdminUserDossierDrawer } from './admin/AdminUserDossierDrawer';
 import { AdminViewAsPanel } from './admin/AdminViewAsPanel';
 import { AdminWalletSavingsPanel } from './admin/AdminWalletSavingsPanel';
+import { AdminWeeklyDigestPanel } from './admin/AdminWeeklyDigestPanel';
 import { MediaImage } from './MediaImage';
+import {
+  parseGuideCollections,
+  parseScheduledSwitches,
+} from '../utils/siteThemeUtils';
 import {
   type AdminRole,
   type AdminTrashItem,
@@ -193,9 +208,11 @@ import {
 
 type AdminSection =
   | 'overview'
+  | 'weekly-digest'
   | 'signup-alerts'
   | 'garage-insights'
   | 'settings'
+  | 'scheduled-switches'
   | 'broadcast'
   | 'audit-log'
   | 'data-health'
@@ -203,9 +220,13 @@ type AdminSection =
   | 'seo-health'
   | 'content-gaps'
   | 'duplicates'
+  | 'collections'
+  | 'bulk-actions'
   | 'reports'
   | 'appeals'
   | 'escalation'
+  | 'rule-tester'
+  | 'staff-perms'
   | 'badges-lb'
   | 'staff-notes'
   | 'approval-queue'
@@ -347,6 +368,11 @@ export function AdminDashboardView({
     showWalletSavings: siteSettings?.showWalletSavings !== false,
     termsOverride: siteSettings?.termsOverride || '',
     privacyOverride: siteSettings?.privacyOverride || '',
+    brandAccentPreset: siteSettings?.brandAccentPreset || 'orange',
+    heroImageUrl: siteSettings?.heroImageUrl || '',
+    footerTagline: siteSettings?.footerTagline || '',
+    guideCollectionsJson: siteSettings?.guideCollectionsJson || '[]',
+    scheduledSwitchesJson: siteSettings?.scheduledSwitchesJson || '[]',
   });
   const [savingSettings, setSavingSettings] = useState(false);
   const [settingsSavedNote, setSettingsSavedNote] = useState<string | null>(null);
@@ -495,6 +521,11 @@ export function AdminDashboardView({
         showWalletSavings: siteSettings.showWalletSavings !== false,
         termsOverride: siteSettings.termsOverride || '',
         privacyOverride: siteSettings.privacyOverride || '',
+        brandAccentPreset: siteSettings.brandAccentPreset || 'orange',
+        heroImageUrl: siteSettings.heroImageUrl || '',
+        footerTagline: siteSettings.footerTagline || '',
+        guideCollectionsJson: siteSettings.guideCollectionsJson || '[]',
+        scheduledSwitchesJson: siteSettings.scheduledSwitchesJson || '[]',
       });
     }
   }, [siteSettings]);
@@ -615,6 +646,11 @@ export function AdminDashboardView({
           termsOverride: siteControlsForm.termsOverride,
           privacyOverride: siteControlsForm.privacyOverride,
           leaderboardExcludedUids: siteSettings?.leaderboardExcludedUids || [],
+          brandAccentPreset: siteControlsForm.brandAccentPreset,
+          heroImageUrl: siteControlsForm.heroImageUrl,
+          footerTagline: siteControlsForm.footerTagline,
+          guideCollectionsJson: siteControlsForm.guideCollectionsJson ?? siteSettings?.guideCollectionsJson ?? '[]',
+          scheduledSwitchesJson: siteControlsForm.scheduledSwitchesJson ?? siteSettings?.scheduledSwitchesJson ?? '[]',
         },
         firebaseUser.uid,
       );
@@ -1150,6 +1186,7 @@ export function AdminDashboardView({
       group: 'Overview',
       items: [
         { id: 'overview', label: 'Overview & Trends', icon: Database },
+        { id: 'weekly-digest', label: 'Health Digest', icon: FileBarChart2 },
         {
           id: 'signup-alerts',
           label:
@@ -1178,6 +1215,8 @@ export function AdminDashboardView({
           alert: openAppealsCount > 0,
         },
         { id: 'escalation', label: 'Escalation Rules', icon: Zap },
+        { id: 'rule-tester', label: 'Rule Tester', icon: FlaskConical },
+        { id: 'staff-perms', label: 'Staff Permissions', icon: ShieldCheck },
         { id: 'staff-notes', label: 'Staff Notes & Tags', icon: Lock },
         { id: 'badges-lb', label: 'Badges & Leaderboard', icon: Trophy },
         {
@@ -1221,6 +1260,8 @@ export function AdminDashboardView({
         { id: 'vehicles', label: 'Vehicles', icon: Car },
         { id: 'problems', label: 'Problems', icon: Wrench },
         { id: 'guides', label: 'Repair Guides', icon: BookOpen },
+        { id: 'collections', label: 'Guide Collections', icon: BookMarked },
+        { id: 'bulk-actions', label: 'Bulk Manager', icon: CheckSquare },
         { id: 'comments', label: 'Q&A Comments', icon: MessageSquare },
         { id: 'duplicates', label: 'Duplicate Detector', icon: Sparkles },
         { id: 'content-gaps', label: 'Gaps & CSV Import', icon: AlertCircle },
@@ -1231,6 +1272,7 @@ export function AdminDashboardView({
       group: 'System',
       items: [
         { id: 'settings', label: 'Site Controls', icon: SlidersHorizontal },
+        { id: 'scheduled-switches', label: 'Scheduled Switches', icon: CalendarClock },
         {
           id: 'view-as',
           label: viewAsRole.mode !== 'off' ? 'View As (Active)' : 'View As Preview',
@@ -1603,6 +1645,307 @@ export function AdminDashboardView({
               saving={savingSettings}
               savedNote={settingsSavedNote}
               onSave={handleSaveSiteControls}
+            />
+          )}
+
+          {/* 1A-1. WEEKLY / MONTHLY HEALTH DIGEST */}
+          {section === 'weekly-digest' && (
+            <AdminWeeklyDigestPanel
+              users={users}
+              guides={guides}
+              problems={problems}
+              reports={reports}
+              helpQuestions={helpQuestions}
+              appeals={appeals}
+              signupEvents={signupEvents}
+            />
+          )}
+
+          {/* 1A-2. CUSTOM MODERATOR PERMISSIONS MATRIX */}
+          {section === 'staff-perms' && (
+            <AdminStaffPermissionsPanel
+              moderators={Object.values(moderators)}
+              onJumpToUsers={() => setSection('users')}
+              onSavePermissions={async (uid, username, perms) => {
+                setErrorMsg(null);
+                const saved = await adminUpdateModeratorPermissions(
+                  uid,
+                  username,
+                  perms,
+                  firebaseUser.uid,
+                );
+                setModerators((prev) => ({
+                  ...prev,
+                  [uid]: {
+                    ...(prev[uid] || {
+                      uid,
+                      username,
+                      grantedBy: firebaseUser.uid,
+                      createdAt: new Date().toISOString(),
+                    }),
+                    permissions: saved,
+                  },
+                }));
+                const enabledKeys = Object.entries(saved)
+                  .filter(([, v]) => v)
+                  .map(([k]) => k)
+                  .join(', ');
+                await recordAudit(
+                  'moderator_permissions',
+                  'user',
+                  uid,
+                  username,
+                  enabledKeys || 'No permissions enabled',
+                );
+                setStatusMsg(`Updated permissions for ${username}.`);
+              }}
+            />
+          )}
+
+          {/* 1A-3. FILTER & SPAM RULE TESTER SANDBOX */}
+          {section === 'rule-tester' && (
+            <AdminRuleTesterPanel
+              blockedTerms={normalizeBlockedTerms(
+                siteControlsForm.blockedTermsText.split(/[\n,]+/g).map((t) => t.trim()),
+              )}
+              approvalKeywords={normalizeBlockedTerms(
+                siteControlsForm.approvalFlaggedKeywordsText.split(/[\n,]+/g).map((t) => t.trim()),
+              )}
+              blockedEmailDomains={normalizeDomainList(
+                siteControlsForm.blockedEmailDomainsText.split(/[\n,]+/g).map((t) => t.trim()),
+              )}
+              flagExternalLinks={siteControlsForm.flagExternalLinks}
+              escalationRules={escalationRules}
+            />
+          )}
+
+          {/* 1A-4. CURATED GUIDE COLLECTIONS */}
+          {section === 'collections' && (
+            <AdminCollectionsPanel
+              collections={parseGuideCollections(siteControlsForm.guideCollectionsJson)}
+              guides={guides}
+              saving={savingSettings}
+              onSaveCollections={async (nextCollections) => {
+                const json = JSON.stringify(nextCollections);
+                setSavingSettings(true);
+                setErrorMsg(null);
+                try {
+                  await adminSaveSiteSettings(
+                    {
+                      announcement: siteControlsForm.announcement,
+                      announcementTone: siteControlsForm.announcementTone,
+                      announcementLink: siteControlsForm.announcementLink,
+                      announcementStartsAt: siteControlsForm.announcementStartsAt,
+                      announcementEndsAt: siteControlsForm.announcementEndsAt,
+                      allowCommunityVehicles: siteControlsForm.allowCommunityVehicles,
+                      maintenanceNotice: siteControlsForm.maintenanceNotice,
+                      readOnlyMode: siteControlsForm.readOnlyMode,
+                      pauseNewGuides: siteControlsForm.pauseNewGuides,
+                      pauseNewComments: siteControlsForm.pauseNewComments,
+                      pauseNewQuestions: siteControlsForm.pauseNewQuestions,
+                      featuredGuideIds: siteControlsForm.featuredGuideIds,
+                      contactEmail: siteControlsForm.contactEmail,
+                      safetyNotice: siteControlsForm.safetyNotice,
+                      blockedTerms: normalizeBlockedTerms(
+                        siteControlsForm.blockedTermsText.split(/[\n,]+/g).map((t) => t.trim()),
+                      ),
+                      requireApprovalNewUsers: siteControlsForm.requireApprovalNewUsers,
+                      newUserApprovalDays: siteControlsForm.newUserApprovalDays,
+                      approvalFlaggedKeywords: normalizeBlockedTerms(
+                        siteControlsForm.approvalFlaggedKeywordsText.split(/[\n,]+/g).map((t) => t.trim()),
+                      ),
+                      newMemberDailyGuideCap: siteControlsForm.newMemberDailyGuideCap,
+                      newMemberCapDays: siteControlsForm.newMemberCapDays,
+                      blockedEmailDomains: normalizeDomainList(
+                        siteControlsForm.blockedEmailDomainsText.split(/[\n,]+/g).map((t) => t.trim()),
+                      ),
+                      flagExternalLinks: siteControlsForm.flagExternalLinks,
+                      preventDuplicatePosts: siteControlsForm.preventDuplicatePosts,
+                      heroHeadline: siteControlsForm.heroHeadline,
+                      heroSubtitle: siteControlsForm.heroSubtitle,
+                      showLeaderboardSection: siteControlsForm.showLeaderboardSection,
+                      showWalletSavings: siteControlsForm.showWalletSavings,
+                      termsOverride: siteControlsForm.termsOverride,
+                      privacyOverride: siteControlsForm.privacyOverride,
+                      leaderboardExcludedUids: siteSettings?.leaderboardExcludedUids || [],
+                      brandAccentPreset: siteControlsForm.brandAccentPreset,
+                      heroImageUrl: siteControlsForm.heroImageUrl,
+                      footerTagline: siteControlsForm.footerTagline,
+                      guideCollectionsJson: json,
+                      scheduledSwitchesJson: siteControlsForm.scheduledSwitchesJson ?? siteSettings?.scheduledSwitchesJson ?? '[]',
+                    },
+                    firebaseUser.uid,
+                  );
+                  setSiteControlsForm((prev) => ({ ...prev, guideCollectionsJson: json }));
+                  await onRefreshSettings();
+                  await recordAudit(
+                    'collections_save',
+                    'settings',
+                    'site',
+                    'Guide Collections',
+                    `Saved ${nextCollections.length} curated collection(s)`,
+                  );
+                  setStatusMsg(`Saved ${nextCollections.length} curated guide collection(s).`);
+                } catch (err) {
+                  setErrorMsg(err instanceof Error ? err.message : 'Failed to save collections.');
+                  throw err;
+                } finally {
+                  setSavingSettings(false);
+                }
+              }}
+            />
+          )}
+
+          {/* 1A-5. BULK CHECKBOXES & MASS ACTIONS */}
+          {section === 'bulk-actions' && (
+            <AdminBulkActionsPanel
+              guides={guides}
+              problems={problems}
+              users={users}
+              onBulkVerifyGuides={async (guideIds, verified) => {
+                for (const id of guideIds) {
+                  await adminToggleVerifyGuide(id, verified);
+                }
+                await recordAudit(
+                  'guide_bulk_verify',
+                  'guides',
+                  'bulk',
+                  `${guideIds.length} guides`,
+                  verified ? 'Marked Verified' : 'Unverified',
+                );
+                await onRefreshCatalog();
+                setStatusMsg(
+                  `${verified ? 'Verified' : 'Unverified'} ${guideIds.length} guide(s).`,
+                );
+              }}
+              onBulkDeleteGuides={async (selectedGuides) => {
+                for (const g of selectedGuides) {
+                  await archiveToTrash({
+                    itemType: 'guide',
+                    itemId: g.id,
+                    itemTitle: g.title,
+                    parentId: g.problemId,
+                    snapshot: g,
+                    deletedBy: firebaseUser.uid,
+                    deletedByName: profile?.username || 'Admin',
+                    reason: 'Bulk deleted via Bulk Manager',
+                  });
+                }
+                const res = await adminBulkDeleteGuides(selectedGuides, {
+                  uid: firebaseUser.uid,
+                  name: profile?.username || 'Admin',
+                });
+                await recordAudit(
+                  'guide_bulk_delete',
+                  'guides',
+                  'bulk',
+                  `${res.deletedCount} guides`,
+                  selectedGuides.map((g) => g.title).slice(0, 5).join('; '),
+                );
+                await Promise.all([onRefreshCatalog(), loadAdminData()]);
+                setStatusMsg(`Moved ${res.deletedCount} guide(s) to 30-day Trash Bin.`);
+              }}
+              onBulkApplyQualityTag={async (targetType, items, tagId) => {
+                for (const item of items) {
+                  const existing = qualityTags.find(
+                    (q) => q.targetType === targetType && q.targetId === item.id,
+                  );
+                  const nextTags = Array.from(new Set([...(existing?.tags || []), tagId]));
+                  await saveContentQualityTags({
+                    targetType,
+                    targetId: item.id,
+                    targetLabel: item.label,
+                    tags: nextTags,
+                    updatedBy: firebaseUser.uid,
+                    updatedByName: profile?.username || 'Admin',
+                  });
+                }
+                await recordAudit(
+                  'quality_tag_bulk',
+                  targetType,
+                  'bulk',
+                  `${items.length} items`,
+                  `Applied tag "${tagId}"`,
+                );
+                await loadAdminData();
+                setStatusMsg(`Tagged ${items.length} ${targetType}(s) with "${tagId}".`);
+              }}
+            />
+          )}
+
+          {/* 1A-6. SCHEDULED FEATURE SWITCHES */}
+          {section === 'scheduled-switches' && (
+            <AdminScheduledSwitchesPanel
+              switches={parseScheduledSwitches(siteControlsForm.scheduledSwitchesJson)}
+              saving={savingSettings}
+              onSaveSwitches={async (nextSwitches) => {
+                const json = JSON.stringify(nextSwitches);
+                setSavingSettings(true);
+                setErrorMsg(null);
+                try {
+                  await adminSaveSiteSettings(
+                    {
+                      announcement: siteControlsForm.announcement,
+                      announcementTone: siteControlsForm.announcementTone,
+                      announcementLink: siteControlsForm.announcementLink,
+                      announcementStartsAt: siteControlsForm.announcementStartsAt,
+                      announcementEndsAt: siteControlsForm.announcementEndsAt,
+                      allowCommunityVehicles: siteControlsForm.allowCommunityVehicles,
+                      maintenanceNotice: siteControlsForm.maintenanceNotice,
+                      readOnlyMode: siteControlsForm.readOnlyMode,
+                      pauseNewGuides: siteControlsForm.pauseNewGuides,
+                      pauseNewComments: siteControlsForm.pauseNewComments,
+                      pauseNewQuestions: siteControlsForm.pauseNewQuestions,
+                      featuredGuideIds: siteControlsForm.featuredGuideIds,
+                      contactEmail: siteControlsForm.contactEmail,
+                      safetyNotice: siteControlsForm.safetyNotice,
+                      blockedTerms: normalizeBlockedTerms(
+                        siteControlsForm.blockedTermsText.split(/[\n,]+/g).map((t) => t.trim()),
+                      ),
+                      requireApprovalNewUsers: siteControlsForm.requireApprovalNewUsers,
+                      newUserApprovalDays: siteControlsForm.newUserApprovalDays,
+                      approvalFlaggedKeywords: normalizeBlockedTerms(
+                        siteControlsForm.approvalFlaggedKeywordsText.split(/[\n,]+/g).map((t) => t.trim()),
+                      ),
+                      newMemberDailyGuideCap: siteControlsForm.newMemberDailyGuideCap,
+                      newMemberCapDays: siteControlsForm.newMemberCapDays,
+                      blockedEmailDomains: normalizeDomainList(
+                        siteControlsForm.blockedEmailDomainsText.split(/[\n,]+/g).map((t) => t.trim()),
+                      ),
+                      flagExternalLinks: siteControlsForm.flagExternalLinks,
+                      preventDuplicatePosts: siteControlsForm.preventDuplicatePosts,
+                      heroHeadline: siteControlsForm.heroHeadline,
+                      heroSubtitle: siteControlsForm.heroSubtitle,
+                      showLeaderboardSection: siteControlsForm.showLeaderboardSection,
+                      showWalletSavings: siteControlsForm.showWalletSavings,
+                      termsOverride: siteControlsForm.termsOverride,
+                      privacyOverride: siteControlsForm.privacyOverride,
+                      leaderboardExcludedUids: siteSettings?.leaderboardExcludedUids || [],
+                      brandAccentPreset: siteControlsForm.brandAccentPreset,
+                      heroImageUrl: siteControlsForm.heroImageUrl,
+                      footerTagline: siteControlsForm.footerTagline,
+                      guideCollectionsJson: siteControlsForm.guideCollectionsJson ?? siteSettings?.guideCollectionsJson ?? '[]',
+                      scheduledSwitchesJson: json,
+                    },
+                    firebaseUser.uid,
+                  );
+                  setSiteControlsForm((prev) => ({ ...prev, scheduledSwitchesJson: json }));
+                  await onRefreshSettings();
+                  await recordAudit(
+                    'scheduled_switches_save',
+                    'settings',
+                    'site',
+                    'Scheduled Feature Switches',
+                    `Saved ${nextSwitches.length} scheduled switch(es)`,
+                  );
+                  setStatusMsg(`Saved ${nextSwitches.length} scheduled feature switch(es).`);
+                } catch (err) {
+                  setErrorMsg(err instanceof Error ? err.message : 'Failed to save switches.');
+                  throw err;
+                } finally {
+                  setSavingSettings(false);
+                }
+              }}
             />
           )}
 
@@ -1993,6 +2336,11 @@ export function AdminDashboardView({
                       termsOverride: siteControlsForm.termsOverride,
                       privacyOverride: siteControlsForm.privacyOverride,
                       leaderboardExcludedUids: nextExcluded,
+                      brandAccentPreset: siteControlsForm.brandAccentPreset,
+                      heroImageUrl: siteControlsForm.heroImageUrl,
+                      footerTagline: siteControlsForm.footerTagline,
+                      guideCollectionsJson: siteControlsForm.guideCollectionsJson ?? siteSettings?.guideCollectionsJson ?? '[]',
+                      scheduledSwitchesJson: siteControlsForm.scheduledSwitchesJson ?? siteSettings?.scheduledSwitchesJson ?? '[]',
                     },
                     firebaseUser.uid,
                   );

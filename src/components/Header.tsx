@@ -2,8 +2,10 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
   ChevronDown,
   Cpu,
+  Moon,
   Shield,
   ShieldCheck,
+  Sun,
   Trophy,
   User,
   Wrench,
@@ -38,6 +40,8 @@ interface HeaderProps {
   onDeleteNotification: (notificationId: string) => void;
   onManageFollowed: () => void;
   showLeaderboard?: boolean;
+  themeMode?: 'dark' | 'light';
+  onToggleTheme?: () => void;
 }
 
 export function Header({
@@ -55,6 +59,8 @@ export function Header({
   onDeleteNotification,
   onManageFollowed,
   showLeaderboard = true,
+  themeMode = 'dark',
+  onToggleTheme,
 }: HeaderProps) {
   const [moreOpen, setMoreOpen] = useState(false);
   const moreRef = useRef<HTMLDivElement | null>(null);
@@ -230,8 +236,23 @@ export function Header({
           </div>
         </nav>
 
-        {/* Zone 3: Install App + Notifications Bell + Primary Action CTA */}
+        {/* Zone 3: Theme Switcher + Install App + Notifications Bell + Primary Action CTA */}
         <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+          {onToggleTheme && (
+            <button
+              type="button"
+              onClick={onToggleTheme}
+              title={themeMode === 'dark' ? 'Switch to Garage Daylight (Light)' : 'Switch to Dark Bay (Dark)'}
+              aria-label={themeMode === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
+              className="inline-flex items-center justify-center w-9 h-9 md:w-10 md:h-10 rounded-xl bg-[#131720] hover:bg-[#1D2432] border border-white/10 text-slate-300 hover:text-white transition-colors cursor-pointer shrink-0"
+            >
+              {themeMode === 'dark' ? (
+                <Sun className="w-4 h-4 text-amber-400" />
+              ) : (
+                <Moon className="w-4 h-4 text-slate-600" />
+              )}
+            </button>
+          )}
           <PWAInstallButton variant="header" />
           {isSignedIn && (
             <NotificationsBell

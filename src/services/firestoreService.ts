@@ -1606,6 +1606,16 @@ export async function fetchSiteSettings(): Promise<SiteSettings | null> {
             .filter((id) => id.length > 0 && VALIDATION_LIMITS.idPattern.test(id))
             .slice(0, 100)
         : [],
+      brandAccentPreset:
+        data.brandAccentPreset === 'red' ||
+        data.brandAccentPreset === 'cobalt' ||
+        data.brandAccentPreset === 'amber'
+          ? data.brandAccentPreset
+          : 'orange',
+      heroImageUrl: String(data.heroImageUrl || ''),
+      footerTagline: String(data.footerTagline || ''),
+      guideCollectionsJson: String(data.guideCollectionsJson || ''),
+      scheduledSwitchesJson: String(data.scheduledSwitchesJson || ''),
       updatedBy: String(data.updatedBy || ''),
       updatedAt: toIsoString(data.updatedAt),
     };

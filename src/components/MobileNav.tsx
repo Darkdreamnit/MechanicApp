@@ -5,9 +5,11 @@ import {
   Cpu,
   HelpCircle,
   Menu,
+  Moon,
   Search,
   Shield,
   ShieldCheck,
+  Sun,
   Trophy,
   User,
   X,
@@ -20,6 +22,8 @@ interface MobileNavProps {
   isAdmin: boolean;
   isModerator: boolean;
   showLeaderboard?: boolean;
+  themeMode?: 'dark' | 'light';
+  onToggleTheme?: () => void;
 }
 
 export function MobileNav({
@@ -28,6 +32,8 @@ export function MobileNav({
   isAdmin,
   isModerator,
   showLeaderboard = true,
+  themeMode = 'dark',
+  onToggleTheme,
 }: MobileNavProps) {
   const [moreOpen, setMoreOpen] = useState(false);
 
@@ -157,6 +163,33 @@ export function MobileNav({
                   </button>
                 );
               })}
+
+              {onToggleTheme && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onToggleTheme();
+                    setMoreOpen(false);
+                  }}
+                  className="mt-1 pt-2 border-t border-white/10 w-full flex items-center gap-3 px-3 py-3 rounded-xl text-left text-slate-200 hover:bg-white/[0.06] transition-colors"
+                >
+                  {themeMode === 'dark' ? (
+                    <Sun className="w-5 h-5 shrink-0 text-amber-400" />
+                  ) : (
+                    <Moon className="w-5 h-5 shrink-0 text-slate-500" />
+                  )}
+                  <div className="min-w-0">
+                    <div className="text-sm font-semibold leading-tight">
+                      {themeMode === 'dark' ? 'Garage Daylight Mode' : 'Dark Bay Mode'}
+                    </div>
+                    <div className="text-[11px] text-slate-400 leading-snug mt-0.5">
+                      {themeMode === 'dark'
+                        ? 'High-contrast light theme for outdoors'
+                        : 'Switch back to dark workshop theme'}
+                    </div>
+                  </div>
+                </button>
+              )}
             </div>
           </div>
         </div>

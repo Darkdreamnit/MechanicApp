@@ -743,6 +743,14 @@
           "maxItems": 100,
           "items": { "type": "string", "maxLength": 128 }
         },
+        "brandAccentPreset": {
+          "type": "string",
+          "enum": ["orange", "red", "cobalt", "amber"]
+        },
+        "heroImageUrl": { "type": "string", "maxLength": 500 },
+        "footerTagline": { "type": "string", "maxLength": 160 },
+        "guideCollectionsJson": { "type": "string", "maxLength": 15000 },
+        "scheduledSwitchesJson": { "type": "string", "maxLength": 10000 },
         "updatedBy": {
           "type": "string",
           "maxLength": 128
