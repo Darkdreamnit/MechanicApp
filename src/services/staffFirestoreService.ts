@@ -577,6 +577,8 @@ export async function adminSaveSiteSettings(
     announcement: string;
     announcementTone?: AnnouncementTone;
     announcementLink?: string;
+    announcementStartsAt?: string;
+    announcementEndsAt?: string;
     allowCommunityVehicles: boolean;
     maintenanceNotice: boolean;
     readOnlyMode?: boolean;
@@ -598,6 +600,16 @@ export async function adminSaveSiteSettings(
       : 'info';
   const rawLink = clampStr(settings.announcementLink || '', VALIDATION_LIMITS.announcementLinkMax);
   const cleanLink = isSafeAnnouncementLink(rawLink) ? rawLink : '';
+  const cleanStartRaw = String(settings.announcementStartsAt || '').trim();
+  const cleanEndRaw = String(settings.announcementEndsAt || '').trim();
+  const cleanStartsAt =
+    cleanStartRaw && Number.isFinite(Date.parse(cleanStartRaw))
+      ? new Date(Date.parse(cleanStartRaw)).toISOString()
+      : '';
+  const cleanEndsAt =
+    cleanEndRaw && Number.isFinite(Date.parse(cleanEndRaw))
+      ? new Date(Date.parse(cleanEndRaw)).toISOString()
+      : '';
   const cleanFeaturedIds = Array.from(
     new Set(
       (settings.featuredGuideIds || [])
@@ -615,6 +627,8 @@ export async function adminSaveSiteSettings(
       announcement: clampStr(settings.announcement, VALIDATION_LIMITS.announcementMax),
       announcementTone: cleanTone,
       announcementLink: cleanLink,
+      announcementStartsAt: cleanStartsAt,
+      announcementEndsAt: cleanEndsAt,
       allowCommunityVehicles: settings.allowCommunityVehicles,
       maintenanceNotice: settings.maintenanceNotice,
       readOnlyMode,

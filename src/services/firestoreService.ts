@@ -1386,6 +1386,33 @@ function assertSubmissionAllowed(
   }
 }
 
+const SCHEDULE_ISO_REGEX = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,3})?)?(Z|[+-]\d{2}:\d{2})?$/;
+
+export function normalizeScheduleIso(raw: string | undefined | null): string {
+  const trimmed = String(raw || '').trim();
+  if (!trimmed || trimmed.length > VALIDATION_LIMITS.announcementScheduleMax) return '';
+  if (!SCHEDULE_ISO_REGEX.test(trimmed)) return '';
+  const ts = Date.parse(trimmed);
+  if (!Number.isFinite(ts)) return '';
+  return new Date(ts).toISOString();
+}
+
+export function isAnnouncementActiveNow(
+  settings: Pick<SiteSettings, 'announcement' | 'announcementStartsAt' | 'announcementEndsAt'> | null | undefined,
+  nowMs: number = Date.now(),
+): boolean {
+  if (!settings || !settings.announcement.trim()) return false;
+  if (settings.announcementStartsAt) {
+    const startTs = Date.parse(settings.announcementStartsAt);
+    if (Number.isFinite(startTs) && nowMs < startTs) return false;
+  }
+  if (settings.announcementEndsAt) {
+    const endTs = Date.parse(settings.announcementEndsAt);
+    if (Number.isFinite(endTs) && nowMs >= endTs) return false;
+  }
+  return true;
+}
+
 export async function fetchSiteSettings(): Promise<SiteSettings | null> {
   const path = 'settings/site';
   try {
@@ -1402,6 +1429,8 @@ export async function fetchSiteSettings(): Promise<SiteSettings | null> {
     const announcementTone: AnnouncementTone =
       rawTone === 'warning' || rawTone === 'urgent' ? rawTone : 'info';
     const rawLink = String(data.announcementLink || '').trim();
+    const announcementStartsAt = normalizeScheduleIso(String(data.announcementStartsAt || ''));
+    const announcementEndsAt = normalizeScheduleIso(String(data.announcementEndsAt || ''));
     const rawFeatured = Array.isArray(data.featuredGuideIds)
       ? (data.featuredGuideIds as unknown[])
           .map((id) => String(id || '').trim())
@@ -1424,6 +1453,8 @@ export async function fetchSiteSettings(): Promise<SiteSettings | null> {
       announcement: String(data.announcement || ''),
       announcementTone,
       announcementLink: isSafeAnnouncementLink(rawLink) ? rawLink : '',
+      announcementStartsAt,
+      announcementEndsAt,
       allowCommunityVehicles: data.allowCommunityVehicles !== false,
       maintenanceNotice: Boolean(data.maintenanceNotice),
       readOnlyMode,

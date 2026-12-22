@@ -666,6 +666,14 @@
           "type": "string",
           "maxLength": 300
         },
+        "announcementStartsAt": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "announcementEndsAt": {
+          "type": "string",
+          "maxLength": 40
+        },
         "allowCommunityVehicles": {
           "type": "boolean"
         },

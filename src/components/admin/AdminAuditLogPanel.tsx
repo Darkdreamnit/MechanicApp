@@ -53,6 +53,8 @@ const ACTION_LABELS: Record<string, string> = {
   orphan_delete: 'Deleted orphaned file',
   orphan_bulk_delete: 'Bulk deleted orphaned files',
   data_export: 'Exported backup / CSV',
+  bulk_import_vehicles: 'Bulk imported vehicles CSV',
+  bulk_import_problems: 'Bulk imported problems CSV',
 };
 
 function formatTimestamp(iso: string): string {

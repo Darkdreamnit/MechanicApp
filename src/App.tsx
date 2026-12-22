@@ -69,6 +69,7 @@ import {
   fetchWalletSavingsSummary,
   findExistingVehicleInFirestore,
   followVehicle,
+  isAnnouncementActiveNow,
   linkGarageCarToCatalogVehicle,
   markAllNotificationsRead,
   markNotificationRead,
@@ -1150,8 +1151,8 @@ function WrenchItGuideShell() {
         onManageFollowed={() => handleNavigate('garage')}
       />
 
-      {/* Optional Admin Announcement Banner */}
-      {siteSettings?.announcement && (() => {
+      {/* Optional Admin Announcement Banner (respects schedule window) */}
+      {isAnnouncementActiveNow(siteSettings) && siteSettings && (() => {
         const tone = siteSettings.announcementTone || 'info';
         const toneClass =
           tone === 'urgent'

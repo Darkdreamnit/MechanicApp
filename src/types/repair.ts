@@ -112,6 +112,7 @@ export const VALIDATION_LIMITS = {
   blockedTermMax: 80,
   featuredGuidesMax: 6,
   announcementLinkMax: 300,
+  announcementScheduleMax: 40,
   contactEmailMax: 160,
   safetyNoticeMax: 320,
   auditLabelMax: 160,
@@ -440,6 +441,8 @@ export interface SiteSettings {
   announcement: string;
   announcementTone?: AnnouncementTone;
   announcementLink?: string;
+  announcementStartsAt?: string;
+  announcementEndsAt?: string;
   allowCommunityVehicles: boolean;
   maintenanceNotice: boolean;
   readOnlyMode?: boolean;

@@ -1,6 +1,8 @@
 import React, { useMemo, useState } from 'react';
 import {
+  CalendarClock,
   Check,
+  ExternalLink,
   Loader2,
   Lock,
   Mail,
@@ -21,6 +23,8 @@ export interface SiteControlsFormState {
   announcement: string;
   announcementTone: AnnouncementTone;
   announcementLink: string;
+  announcementStartsAt: string;
+  announcementEndsAt: string;
   allowCommunityVehicles: boolean;
   maintenanceNotice: boolean;
   readOnlyMode: boolean;
@@ -64,6 +68,23 @@ const TONE_OPTIONS: Array<{
   },
 ];
 
+function isoToLocalInput(iso: string): string {
+  if (!iso) return '';
+  const ts = Date.parse(iso);
+  if (!Number.isFinite(ts)) return '';
+  const d = new Date(ts);
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+function localInputToIso(val: string): string {
+  const trimmed = val.trim();
+  if (!trimmed) return '';
+  const ts = Date.parse(trimmed);
+  if (!Number.isFinite(ts)) return '';
+  return new Date(ts).toISOString();
+}
+
 export function AdminSiteSettingsPanel({
   form,
   setForm,
@@ -104,9 +125,6 @@ export function AdminSiteSettingsPanel({
       };
     });
   };
-
-  const activeTone =
-    TONE_OPTIONS.find((t) => t.key === form.announcementTone) || TONE_OPTIONS[0];
 
   return (
     <div className="space-y-5">
@@ -187,14 +205,135 @@ export function AdminSiteSettingsPanel({
             </button>
           ))}
         </div>
-        {form.announcement.trim() && (
-          <div className={`px-3.5 py-2 rounded-lg border text-xs font-semibold ${activeTone.previewClass}`}>
-            Preview: {form.announcement.trim()}
-            {form.announcementLink.trim() && (
-              <span className="ml-2 underline opacity-90">Learn more →</span>
-            )}
+        {/* Schedule Window */}
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2 border-t border-white/10">
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between">
+              <label className="text-xs font-bold text-slate-400 flex items-center gap-1.5">
+                <CalendarClock className="w-3.5 h-3.5 text-slate-400" />
+                Start date &amp; time (optional)
+              </label>
+              {form.announcementStartsAt && (
+                <button
+                  type="button"
+                  onClick={() => setForm((p) => ({ ...p, announcementStartsAt: '' }))}
+                  className="text-[11px] text-slate-400 hover:text-white cursor-pointer"
+                >
+                  Clear
+                </button>
+              )}
+            </div>
+            <input
+              type="datetime-local"
+              value={isoToLocalInput(form.announcementStartsAt)}
+              onChange={(e) =>
+                setForm((p) => ({ ...p, announcementStartsAt: localInputToIso(e.target.value) }))
+              }
+              className="w-full h-10 px-3 rounded-lg bg-[#0B0D10] border border-white/10 text-xs text-white focus:outline-none focus:border-orange-500/50 [color-scheme:dark]"
+            />
           </div>
-        )}
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between">
+              <label className="text-xs font-bold text-slate-400 flex items-center gap-1.5">
+                <CalendarClock className="w-3.5 h-3.5 text-slate-400" />
+                End / expire date &amp; time (optional)
+              </label>
+              {form.announcementEndsAt && (
+                <button
+                  type="button"
+                  onClick={() => setForm((p) => ({ ...p, announcementEndsAt: '' }))}
+                  className="text-[11px] text-slate-400 hover:text-white cursor-pointer"
+                >
+                  Clear
+                </button>
+              )}
+            </div>
+            <input
+              type="datetime-local"
+              value={isoToLocalInput(form.announcementEndsAt)}
+              onChange={(e) =>
+                setForm((p) => ({ ...p, announcementEndsAt: localInputToIso(e.target.value) }))
+              }
+              className="w-full h-10 px-3 rounded-lg bg-[#0B0D10] border border-white/10 text-xs text-white focus:outline-none focus:border-orange-500/50 [color-scheme:dark]"
+            />
+          </div>
+        </div>
+
+        {/* Schedule Validation & Status */}
+        {(() => {
+          const msg = form.announcement.trim();
+          const startTs = form.announcementStartsAt ? Date.parse(form.announcementStartsAt) : NaN;
+          const endTs = form.announcementEndsAt ? Date.parse(form.announcementEndsAt) : NaN;
+          const nowTs = Date.now();
+          const invalidRange =
+            Number.isFinite(startTs) && Number.isFinite(endTs) && endTs <= startTs;
+
+          let statusText = 'Hidden (empty message)';
+          let statusClass = 'text-slate-400 border-white/10 bg-[#0B0D10]';
+          if (invalidRange) {
+            statusText = 'Invalid window — end time must be after start time';
+            statusClass = 'text-red-200 border-red-500/40 bg-red-500/10';
+          } else if (msg) {
+            if (Number.isFinite(startTs) && nowTs < startTs) {
+              statusText = `Scheduled — goes live ${new Date(startTs).toLocaleString()}`;
+              statusClass = 'text-sky-200 border-sky-500/30 bg-sky-500/10';
+            } else if (Number.isFinite(endTs) && nowTs >= endTs) {
+              statusText = `Expired — ended ${new Date(endTs).toLocaleString()}`;
+              statusClass = 'text-amber-200 border-amber-500/30 bg-amber-500/10';
+            } else if (Number.isFinite(endTs)) {
+              statusText = `Live now — auto-expires ${new Date(endTs).toLocaleString()}`;
+              statusClass = 'text-emerald-200 border-emerald-500/30 bg-emerald-500/10';
+            } else {
+              statusText = 'Live now — stays visible until cleared';
+              statusClass = 'text-emerald-200 border-emerald-500/30 bg-emerald-500/10';
+            }
+          }
+
+          const previewToneClass =
+            form.announcementTone === 'urgent'
+              ? 'bg-red-600/20 border-red-500/35 text-red-100'
+              : form.announcementTone === 'warning'
+                ? 'bg-amber-500/15 border-amber-500/30 text-amber-100'
+                : 'bg-blue-600/15 border-blue-500/25 text-blue-200';
+          const rawLink = form.announcementLink.trim();
+          const isExternal = rawLink.startsWith('https://') || rawLink.startsWith('http://');
+
+          return (
+            <div className="space-y-3">
+              <div className={`px-3 py-2 rounded-lg border text-[11px] font-semibold flex flex-wrap items-center justify-between gap-2 ${statusClass}`}>
+                <span>Schedule status: {statusText}</span>
+                {(form.announcementStartsAt || form.announcementEndsAt) && (
+                  <span className="text-[10px] opacity-80">Times shown in your local timezone (stored in UTC)</span>
+                )}
+              </div>
+
+              <div className="rounded-lg border border-white/10 overflow-hidden bg-[#0B0D10]">
+                <div className="px-3 py-1.5 bg-black/40 border-b border-white/10 text-[10px] uppercase tracking-wider text-slate-500 font-bold">
+                  Live Header Banner Preview
+                </div>
+                <div className="px-3 py-2.5 flex items-center justify-between text-[11px] text-slate-400 border-b border-white/5">
+                  <span className="font-bold text-white tracking-tight">WrenchItGuide</span>
+                  <span className="text-[10px] text-slate-500">Vehicles · OBD Codes · Needs Help</span>
+                </div>
+                {msg ? (
+                  <div className={`${previewToneClass} border-b px-4 py-2.5 text-center text-xs sm:text-sm`}>
+                    <span>{msg}</span>
+                    {rawLink && (
+                      <span className="ml-2 inline-flex items-center gap-1 underline font-semibold">
+                        Learn more
+                        {isExternal && <ExternalLink className="w-3 h-3" />}
+                      </span>
+                    )}
+                  </div>
+                ) : (
+                  <div className="px-4 py-3 text-center text-[11px] text-slate-500 italic">
+                    Type a banner message above to preview how it will look beneath the site header.
+                  </div>
+                )}
+              </div>
+            </div>
+          );
+        })()}
       </div>
 
       {/* Live Feature Toggles */}

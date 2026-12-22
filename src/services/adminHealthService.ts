@@ -729,3 +729,198 @@ export function formatBytesCompact(bytes: number): string {
   if (mb < 1024) return `${mb.toFixed(2)} MB`;
   return `${(mb / 1024).toFixed(2)} GB`;
 }
+
+// ---------------------------------------------------------------------------
+// 4. Anonymized Garage & Service Log Insights (Admin-only aggregates)
+// ---------------------------------------------------------------------------
+export interface GarageModelStat {
+  key: string;
+  make: string;
+  model: string;
+  count: number;
+  sharePct: number;
+  catalogGuideCount: number;
+}
+
+export interface GarageMakeStat {
+  make: string;
+  count: number;
+  sharePct: number;
+}
+
+export interface GarageYearStat {
+  year: number;
+  count: number;
+}
+
+export interface ServiceTypeStat {
+  serviceType: string;
+  count: number;
+  totalDollars: number;
+  avgDollars: number;
+  avgMileage: number;
+}
+
+export interface GarageInsightsReport {
+  fetchedAt: string;
+  totalGarageCars: number;
+  uniqueMakes: number;
+  totalServiceLogs: number;
+  totalLoggedDollars: number;
+  avgServiceDollars: number;
+  topMakes: GarageMakeStat[];
+  topModels: GarageModelStat[];
+  topYears: GarageYearStat[];
+  serviceBreakdown: ServiceTypeStat[];
+  truncatedGarageCars: boolean;
+  truncatedServiceLogs: boolean;
+}
+
+export async function adminFetchGarageInsights(
+  vehicles: Vehicle[],
+  guides: RepairGuide[],
+): Promise<GarageInsightsReport> {
+  try {
+    const [garageSnap, logSnap] = await Promise.all([
+      getDocs(query(collection(db, 'garage_cars'), limit(500))),
+      getDocs(query(collection(db, 'service_logs'), limit(1000))),
+    ]);
+
+    const vehicleById = new Map<string, Vehicle>();
+    for (const v of vehicles) {
+      vehicleById.set(v.id, v);
+    }
+
+    // Count catalog guides per normalized make+model
+    const guideCountByModel = new Map<string, number>();
+    for (const g of guides) {
+      const veh = vehicleById.get(g.vehicleId);
+      if (veh) {
+        const key = `${veh.make.trim().toLowerCase()}::${veh.model.trim().toLowerCase()}`;
+        guideCountByModel.set(key, (guideCountByModel.get(key) || 0) + 1);
+      } else if (g.vehicleLabel) {
+        const parts = g.vehicleLabel.trim().toLowerCase().split(/\s+/);
+        if (parts.length >= 3) {
+          const key = `${parts[1]}::${parts[2]}`;
+          guideCountByModel.set(key, (guideCountByModel.get(key) || 0) + 1);
+        }
+      }
+    }
+
+    const makeCounts = new Map<string, { label: string; count: number }>();
+    const modelCounts = new Map<string, { make: string; model: string; count: number }>();
+    const yearCounts = new Map<number, number>();
+    let totalGarageCars = 0;
+
+    for (const d of garageSnap.docs) {
+      const data = d.data() as Record<string, unknown>;
+      // Intentionally ignore ownerId / nickname to keep insights anonymized
+      const rawMake = String(data.make || '').trim();
+      const rawModel = String(data.model || '').trim();
+      const year = Number(data.year || 0);
+      totalGarageCars += 1;
+
+      if (rawMake) {
+        const mkKey = rawMake.toLowerCase();
+        const prev = makeCounts.get(mkKey) || { label: rawMake, count: 0 };
+        prev.count += 1;
+        makeCounts.set(mkKey, prev);
+      }
+
+      if (rawMake && rawModel) {
+        const modKey = `${rawMake.toLowerCase()}::${rawModel.toLowerCase()}`;
+        const prev = modelCounts.get(modKey) || { make: rawMake, model: rawModel, count: 0 };
+        prev.count += 1;
+        modelCounts.set(modKey, prev);
+      }
+
+      if (Number.isFinite(year) && year >= 1950 && year <= 2030) {
+        yearCounts.set(year, (yearCounts.get(year) || 0) + 1);
+      }
+    }
+
+    const serviceMap = new Map<
+      string,
+      { count: number; totalDollars: number; mileageSum: number; mileageCount: number }
+    >();
+    let totalServiceLogs = 0;
+    let totalLoggedDollars = 0;
+
+    for (const d of logSnap.docs) {
+      const data = d.data() as Record<string, unknown>;
+      const type = String(data.serviceType || 'other').trim() || 'other';
+      const cost = Math.max(0, Number(data.costDollars || 0));
+      const mileage = Number(data.mileage || 0);
+      totalServiceLogs += 1;
+      totalLoggedDollars += cost;
+
+      const prev = serviceMap.get(type) || {
+        count: 0,
+        totalDollars: 0,
+        mileageSum: 0,
+        mileageCount: 0,
+      };
+      prev.count += 1;
+      prev.totalDollars += cost;
+      if (Number.isFinite(mileage) && mileage > 0) {
+        prev.mileageSum += mileage;
+        prev.mileageCount += 1;
+      }
+      serviceMap.set(type, prev);
+    }
+
+    const denom = Math.max(1, totalGarageCars);
+    const topMakes: GarageMakeStat[] = Array.from(makeCounts.values())
+      .sort((a, b) => b.count - a.count)
+      .slice(0, 10)
+      .map((m) => ({
+        make: m.label,
+        count: m.count,
+        sharePct: Math.round((m.count / denom) * 100),
+      }));
+
+    const topModels: GarageModelStat[] = Array.from(modelCounts.entries())
+      .sort((a, b) => b[1].count - a[1].count)
+      .slice(0, 12)
+      .map(([key, m]) => ({
+        key,
+        make: m.make,
+        model: m.model,
+        count: m.count,
+        sharePct: Math.round((m.count / denom) * 100),
+        catalogGuideCount: guideCountByModel.get(key) || 0,
+      }));
+
+    const topYears: GarageYearStat[] = Array.from(yearCounts.entries())
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 10)
+      .map(([year, count]) => ({ year, count }));
+
+    const serviceBreakdown: ServiceTypeStat[] = Array.from(serviceMap.entries())
+      .map(([serviceType, s]) => ({
+        serviceType,
+        count: s.count,
+        totalDollars: Math.round(s.totalDollars),
+        avgDollars: s.count > 0 ? Math.round(s.totalDollars / s.count) : 0,
+        avgMileage: s.mileageCount > 0 ? Math.round(s.mileageSum / s.mileageCount) : 0,
+      }))
+      .sort((a, b) => b.count - a.count);
+
+    return {
+      fetchedAt: new Date().toISOString(),
+      totalGarageCars,
+      uniqueMakes: makeCounts.size,
+      totalServiceLogs,
+      totalLoggedDollars: Math.round(totalLoggedDollars),
+      avgServiceDollars: totalServiceLogs > 0 ? Math.round(totalLoggedDollars / totalServiceLogs) : 0,
+      topMakes,
+      topModels,
+      topYears,
+      serviceBreakdown,
+      truncatedGarageCars: garageSnap.size >= 500,
+      truncatedServiceLogs: logSnap.size >= 1000,
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, 'admin_garage_insights');
+  }
+}

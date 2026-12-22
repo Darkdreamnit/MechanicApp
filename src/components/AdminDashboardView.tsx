@@ -1,8 +1,10 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Activity,
+  AlertCircle,
   AlertTriangle,
   Ban,
+  BarChart3,
   BookOpen,
   Car,
   CheckCircle2,
@@ -20,6 +22,7 @@ import {
   Megaphone,
   MessageSquare,
   RefreshCw,
+  Search,
   Shield,
   ShieldCheck,
   SlidersHorizontal,
@@ -77,13 +80,18 @@ import {
   AdminProblemMergeCard,
   AdminVehicleMergeCard,
 } from './admin/AdminCatalogMergeCard';
+import { AdminContentGapsPanel } from './admin/AdminContentGapsPanel';
 import { AdminDataHealthPanel } from './admin/AdminDataHealthPanel';
+import { AdminGarageInsightsPanel } from './admin/AdminGarageInsightsPanel';
+import { AdminGrowthAnalytics } from './admin/AdminGrowthAnalytics';
 import { AdminHelpQuestionsPanel } from './admin/AdminHelpQuestionsPanel';
+import { AdminQuickSearchModal } from './admin/AdminQuickSearchModal';
 import { AdminSeoHealthPanel } from './admin/AdminSeoHealthPanel';
 import {
   AdminSiteSettingsPanel,
   type SiteControlsFormState,
 } from './admin/AdminSiteSettingsPanel';
+import { AdminUserDossierDrawer } from './admin/AdminUserDossierDrawer';
 import { AdminWalletSavingsPanel } from './admin/AdminWalletSavingsPanel';
 import { MediaImage } from './MediaImage';
 import {
@@ -113,12 +121,14 @@ import {
 
 type AdminSection =
   | 'overview'
+  | 'garage-insights'
   | 'settings'
   | 'broadcast'
   | 'audit-log'
   | 'data-health'
   | 'backups'
   | 'seo-health'
+  | 'content-gaps'
   | 'reports'
   | 'storage-cleanup'
   | 'help-qa'
@@ -196,11 +206,17 @@ export function AdminDashboardView({
   );
   const [savingModPerms, setSavingModPerms] = useState(false);
 
+  // Quick search & User dossier drawer
+  const [quickSearchOpen, setQuickSearchOpen] = useState(false);
+  const [dossierUserId, setDossierUserId] = useState<string | null>(null);
+
   // Expanded site controls editor
   const [siteControlsForm, setSiteControlsForm] = useState<SiteControlsFormState>({
     announcement: siteSettings?.announcement || '',
     announcementTone: siteSettings?.announcementTone || 'info',
     announcementLink: siteSettings?.announcementLink || '',
+    announcementStartsAt: siteSettings?.announcementStartsAt || '',
+    announcementEndsAt: siteSettings?.announcementEndsAt || '',
     allowCommunityVehicles: siteSettings?.allowCommunityVehicles ?? true,
     maintenanceNotice: siteSettings?.maintenanceNotice ?? false,
     readOnlyMode: Boolean(siteSettings?.readOnlyMode),
@@ -283,11 +299,24 @@ export function AdminDashboardView({
   }, [loadAdminData]);
 
   useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setQuickSearchOpen((open) => !open);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
+  useEffect(() => {
     if (siteSettings) {
       setSiteControlsForm({
         announcement: siteSettings.announcement,
         announcementTone: siteSettings.announcementTone || 'info',
         announcementLink: siteSettings.announcementLink || '',
+        announcementStartsAt: siteSettings.announcementStartsAt || '',
+        announcementEndsAt: siteSettings.announcementEndsAt || '',
         allowCommunityVehicles: siteSettings.allowCommunityVehicles,
         maintenanceNotice: siteSettings.maintenanceNotice,
         readOnlyMode: Boolean(siteSettings.readOnlyMode),
@@ -385,6 +414,8 @@ export function AdminDashboardView({
           announcement: siteControlsForm.announcement,
           announcementTone: siteControlsForm.announcementTone,
           announcementLink: siteControlsForm.announcementLink,
+          announcementStartsAt: siteControlsForm.announcementStartsAt,
+          announcementEndsAt: siteControlsForm.announcementEndsAt,
           allowCommunityVehicles: siteControlsForm.allowCommunityVehicles,
           maintenanceNotice: siteControlsForm.maintenanceNotice,
           readOnlyMode: siteControlsForm.readOnlyMode,
@@ -887,45 +918,79 @@ export function AdminDashboardView({
   const openReportsCount = reports.filter((r) => r.status === 'open').length;
   const openHelpCount = helpQuestions.filter((q) => q.status === 'open').length;
   const pendingCleanupCount = mediaCleanupQueue.length;
-  const navTabs: Array<{
-    id: AdminSection;
-    label: string;
-    icon: React.ComponentType<{ className?: string }>;
-    alert?: boolean;
+  const navGroups: Array<{
+    group: string;
+    items: Array<{
+      id: AdminSection;
+      label: string;
+      icon: React.ComponentType<{ className?: string }>;
+      alert?: boolean;
+    }>;
   }> = [
-    { id: 'overview', label: 'Overview', icon: Database },
-    { id: 'settings', label: 'Site Controls', icon: SlidersHorizontal },
-    { id: 'broadcast', label: 'Send Notice', icon: Megaphone },
-    { id: 'audit-log', label: 'Audit Log', icon: History },
-    { id: 'data-health', label: 'Data Health & Sync', icon: Activity },
-    { id: 'backups', label: 'Backups & Exports', icon: Download },
-    { id: 'seo-health', label: 'Content & SEO', icon: Globe },
     {
-      id: 'reports',
-      label: openReportsCount > 0 ? `Reports Queue (${openReportsCount})` : 'Reports Queue',
-      icon: Flag,
+      group: 'Overview',
+      items: [
+        { id: 'overview', label: 'Overview & Trends', icon: Database },
+        { id: 'garage-insights', label: 'Garage Insights', icon: BarChart3 },
+      ],
     },
     {
-      id: 'storage-cleanup',
-      label:
-        pendingCleanupCount > 0
-          ? `Storage Cleanup (${pendingCleanupCount})`
-          : 'Storage Cleanup',
-      icon: HardDrive,
-      alert: pendingCleanupCount > 0,
+      group: 'Moderation',
+      items: [
+        {
+          id: 'reports',
+          label: openReportsCount > 0 ? `Reports Queue (${openReportsCount})` : 'Reports Queue',
+          icon: Flag,
+          alert: openReportsCount > 0,
+        },
+        {
+          id: 'storage-cleanup',
+          label:
+            pendingCleanupCount > 0
+              ? `Storage Cleanup (${pendingCleanupCount})`
+              : 'Storage Cleanup',
+          icon: HardDrive,
+          alert: pendingCleanupCount > 0,
+        },
+        {
+          id: 'help-qa',
+          label: openHelpCount > 0 ? `Needs Help (${openHelpCount})` : 'Needs Help Q&A',
+          icon: HelpCircle,
+        },
+        { id: 'wallet-savings', label: 'Wallet Savings', icon: DollarSign },
+        { id: 'users', label: 'Users & Roles', icon: Users },
+        { id: 'broadcast', label: 'Send Notice', icon: Megaphone },
+      ],
     },
     {
-      id: 'help-qa',
-      label: openHelpCount > 0 ? `Needs Help (${openHelpCount})` : 'Needs Help Q&A',
-      icon: HelpCircle,
+      group: 'Catalog',
+      items: [
+        { id: 'vehicles', label: 'Vehicles', icon: Car },
+        { id: 'problems', label: 'Problems', icon: Wrench },
+        { id: 'guides', label: 'Repair Guides', icon: BookOpen },
+        { id: 'comments', label: 'Q&A Comments', icon: MessageSquare },
+        { id: 'content-gaps', label: 'Gaps & CSV Import', icon: AlertCircle },
+        { id: 'seo-health', label: 'Content & SEO', icon: Globe },
+      ],
     },
-    { id: 'wallet-savings', label: 'Wallet Savings', icon: DollarSign },
-    { id: 'users', label: 'Users & Roles', icon: Users },
-    { id: 'vehicles', label: 'Vehicles', icon: Car },
-    { id: 'problems', label: 'Problems', icon: Wrench },
-    { id: 'guides', label: 'Repair Guides', icon: BookOpen },
-    { id: 'comments', label: 'Q&A Comments', icon: MessageSquare },
+    {
+      group: 'System',
+      items: [
+        { id: 'settings', label: 'Site Controls', icon: SlidersHorizontal },
+        { id: 'audit-log', label: 'Audit Log', icon: History },
+        { id: 'data-health', label: 'Data Health & Sync', icon: Activity },
+        { id: 'backups', label: 'Backups & Exports', icon: Download },
+      ],
+    },
   ];
+
+  const flatNavItems = navGroups.flatMap((g) =>
+    g.items.map((item) => ({ id: item.id, label: item.label, group: g.group })),
+  );
+
+  const dossierUser = dossierUserId
+    ? users.find((u) => u.uid === dossierUserId) || null
+    : null;
 
   return (
     <div className="space-y-6 pb-16">
@@ -939,6 +1004,17 @@ export function AdminDashboardView({
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+          <button
+            type="button"
+            onClick={() => setQuickSearchOpen(true)}
+            className="inline-flex items-center gap-2 min-h-[42px] px-3.5 rounded-xl bg-[#0B0D10] hover:bg-[#1A202C] border border-white/15 text-xs font-semibold text-slate-200 whitespace-nowrap transition-colors cursor-pointer"
+          >
+            <Search className="w-4 h-4 text-orange-400" />
+            <span>Quick Search</span>
+            <kbd className="hidden sm:inline-block px-1.5 py-0.5 text-[10px] font-mono bg-white/10 rounded text-slate-300">
+              Ctrl K
+            </kbd>
+          </button>
           {onOpenModeratorTools && (
             <button
               type="button"
@@ -1001,28 +1077,35 @@ export function AdminDashboardView({
 
       {/* Workspace Split: Sidebar Tabs + Main Console */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        <aside className="lg:col-span-3 min-w-0 max-w-full bg-[#131720] border border-white/10 rounded-2xl p-2 flex lg:flex-col gap-1 overflow-x-auto">
-          {navTabs.map((tab) => {
-            const Icon = tab.icon;
-            const active = section === tab.id;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => setSection(tab.id)}
-                className={`min-h-[44px] px-3.5 rounded-xl flex items-center gap-2.5 text-xs sm:text-sm font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
-                  active
-                    ? 'bg-blue-600 text-white'
-                    : tab.alert
-                      ? 'bg-amber-500/10 text-amber-200 hover:bg-amber-500/20'
-                      : 'text-slate-300 hover:bg-white/5 hover:text-white'
-                }`}
-              >
-                <Icon className="w-4 h-4 shrink-0" />
-                <span>{tab.label}</span>
-              </button>
-            );
-          })}
+        <aside className="lg:col-span-3 min-w-0 max-w-full bg-[#131720] border border-white/10 rounded-2xl p-2 lg:p-3 flex lg:flex-col gap-1 lg:gap-4 overflow-x-auto">
+          {navGroups.map((group) => (
+            <div key={group.group} className="flex lg:flex-col gap-1 shrink-0">
+              <div className="hidden lg:block px-2.5 pb-0.5 text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                {group.group}
+              </div>
+              {group.items.map((tab) => {
+                const Icon = tab.icon;
+                const active = section === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setSection(tab.id)}
+                    className={`min-h-[40px] px-3 rounded-xl flex items-center gap-2.5 text-xs sm:text-[13px] font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                      active
+                        ? 'bg-blue-600 text-white'
+                        : tab.alert
+                          ? 'bg-amber-500/10 text-amber-200 hover:bg-amber-500/20'
+                          : 'text-slate-300 hover:bg-white/5 hover:text-white'
+                    }`}
+                  >
+                    <Icon className="w-4 h-4 shrink-0" />
+                    <span>{tab.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          ))}
         </aside>
 
         <div className="lg:col-span-9 min-w-0 space-y-6">
@@ -1049,6 +1132,17 @@ export function AdminDashboardView({
                   </div>
                 ))}
               </div>
+
+              {/* Growth & Activity Trends */}
+              <AdminGrowthAnalytics
+                users={users}
+                guides={guides}
+                helpQuestions={helpQuestions}
+                helpAnswers={helpAnswers}
+                reports={reports}
+                onOpenUser={(u) => setDossierUserId(u.uid)}
+                onOpenHelpTab={() => setSection('help-qa')}
+              />
 
               {/* Maintenance Actions */}
               <div className="bg-[#131720] border border-white/10 rounded-2xl p-5 space-y-4">
@@ -1228,6 +1322,18 @@ export function AdminDashboardView({
             </div>
           )}
 
+          {/* 1G. GARAGE & SERVICE LOG INSIGHTS */}
+          {section === 'garage-insights' && (
+            <AdminGarageInsightsPanel
+              vehicles={vehicles}
+              guides={guides}
+              onError={(msg) => {
+                setStatusMsg(null);
+                setErrorMsg(msg);
+              }}
+            />
+          )}
+
           {/* 1A. EXPANDED SITE CONTROLS */}
           {section === 'settings' && (
             <AdminSiteSettingsPanel
@@ -1340,6 +1446,46 @@ export function AdminDashboardView({
               problems={problems}
               onOpenGuide={onOpenGuide}
               onEditGuide={onEditGuide}
+            />
+          )}
+
+          {/* 1H. CONTENT GAP FINDER & BULK CSV IMPORT */}
+          {section === 'content-gaps' && (
+            <AdminContentGapsPanel
+              vehicles={vehicles}
+              problems={problems}
+              guides={guides}
+              helpQuestions={helpQuestions}
+              adminProfile={
+                profile || {
+                  uid: firebaseUser.uid,
+                  username: 'Admin',
+                  photoUrl: '',
+                  bio: '',
+                  accountType: 'Mechanic',
+                  certification: '',
+                  isVerifiedMechanic: true,
+                  isSuspended: false,
+                  reputationScore: 0,
+                  guidesCount: 0,
+                  joinedAt: new Date().toISOString(),
+                  updatedAt: new Date().toISOString(),
+                }
+              }
+              adminUid={firebaseUser.uid}
+              onRefreshCatalog={onRefreshCatalog}
+              onAudit={recordAudit}
+              onOpenHelpTab={() => setSection('help-qa')}
+              onOpenProblemsTab={() => setSection('problems')}
+              onOpenVehiclesTab={() => setSection('vehicles')}
+              onStatus={(msg) => {
+                setErrorMsg(null);
+                setStatusMsg(msg);
+              }}
+              onError={(msg) => {
+                setStatusMsg(null);
+                setErrorMsg(msg);
+              }}
             />
           )}
 
@@ -1743,7 +1889,13 @@ export function AdminDashboardView({
                     <div key={`m-${u.uid}`} className="p-4 space-y-3 text-xs">
                       <div className="flex items-start justify-between gap-2">
                         <div className="min-w-0">
-                          <div className="font-semibold text-white truncate">{u.username}</div>
+                          <button
+                            type="button"
+                            onClick={() => setDossierUserId(u.uid)}
+                            className="font-semibold text-white hover:text-orange-400 underline-offset-2 hover:underline truncate text-left cursor-pointer"
+                          >
+                            {u.username}
+                          </button>
                           <div className="text-[11px] text-slate-400">
                             <span
                               className={
@@ -2029,7 +2181,13 @@ export function AdminDashboardView({
                       return (
                         <tr key={u.uid} className="hover:bg-white/[0.02]">
                           <td className="py-3 px-4">
-                            <div className="font-semibold text-white">{u.username}</div>
+                            <button
+                              type="button"
+                              onClick={() => setDossierUserId(u.uid)}
+                              className="font-semibold text-white hover:text-orange-400 underline-offset-2 hover:underline text-left cursor-pointer"
+                            >
+                              {u.username}
+                            </button>
                             <div className="text-[11px] text-slate-400">
                               <span
                                 className={
@@ -2989,6 +3147,97 @@ export function AdminDashboardView({
           )}
         </div>
       </div>
+
+      {/* Global Admin Quick Search (Ctrl+K / Cmd+K) */}
+      <AdminQuickSearchModal
+        open={quickSearchOpen}
+        onClose={() => setQuickSearchOpen(false)}
+        navItems={flatNavItems}
+        users={users}
+        privateUsers={privateUsers}
+        guides={guides}
+        vehicles={vehicles}
+        problems={problems}
+        helpQuestions={helpQuestions}
+        reports={reports}
+        onSelectTab={(tabId) => setSection(tabId as AdminSection)}
+        onSelectUser={(u) => {
+          setSection('users');
+          setDossierUserId(u.uid);
+        }}
+        onSelectGuide={(g) => onOpenGuide(g)}
+        onSelectVehicle={() => setSection('vehicles')}
+        onSelectProblem={() => setSection('problems')}
+        onSelectHelp={() => setSection('help-qa')}
+        onSelectReports={() => setSection('reports')}
+      />
+
+      {/* User Dossier Slide-Over */}
+      <AdminUserDossierDrawer
+        user={dossierUser}
+        privateInfo={dossierUser ? privateUsers[dossierUser.uid] : undefined}
+        roleLabel={
+          dossierUser
+            ? isBootstrapAdminEmail(privateUsers[dossierUser.uid]?.email || '') ||
+              Boolean(admins[dossierUser.uid])
+              ? 'Admin'
+              : Boolean(moderators[dossierUser.uid])
+                ? 'Moderator'
+                : 'Member'
+            : 'Member'
+        }
+        guides={guides}
+        comments={comments}
+        helpQuestions={helpQuestions}
+        helpAnswers={helpAnswers}
+        reports={reports}
+        walletSavings={walletSavings}
+        auditLogs={auditLogs}
+        onClose={() => setDossierUserId(null)}
+        onOpenGuide={onOpenGuide}
+        onToggleVerify={async (u) => {
+          await adminUpdateUser(u.uid, { isVerifiedMechanic: !u.isVerifiedMechanic });
+          await recordAudit(
+            'user_verify',
+            'user',
+            u.uid,
+            u.username,
+            !u.isVerifiedMechanic ? 'Granted verified mechanic badge' : 'Removed verified badge',
+          );
+          await loadAdminData();
+        }}
+        onToggleMute={async (u) => {
+          await adminUpdateUser(u.uid, { isMuted: !u.isMuted });
+          await recordAudit(
+            'user_mute',
+            'user',
+            u.uid,
+            u.username,
+            !u.isMuted ? 'Shadow-muted member' : 'Unmuted member',
+          );
+          await loadAdminData();
+        }}
+        onRequestSuspend={(u) => {
+          setDossierUserId(null);
+          setSection('users');
+          setSuspendDuration('7d');
+          setSuspendReason('');
+          setSuspendingUser(u);
+        }}
+        onRestoreUser={async (u) => {
+          await adminUpdateUser(u.uid, {
+            isSuspended: false,
+            suspendedUntil: '',
+            suspensionReason: '',
+          });
+          await recordAudit('user_restore', 'user', u.uid, u.username, 'Restored account');
+          await loadAdminData();
+        }}
+        onOpenBroadcastForUser={() => {
+          setDossierUserId(null);
+          setSection('broadcast');
+        }}
+      />
     </div>
   );
 }
