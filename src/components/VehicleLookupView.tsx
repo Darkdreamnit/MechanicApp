@@ -26,6 +26,7 @@ import {
   PROBLEM_SEVERITIES,
   type ProblemCategory,
   type ProblemSeverity,
+  type SiteSettings,
   SYMPTOM_TAGS,
   type SymptomTag,
   type Vehicle,
@@ -83,6 +84,7 @@ interface VehicleLookupViewProps {
   onRequireAuth: () => void;
   isSignedIn: boolean;
   allowCommunityVehicles: boolean;
+  siteSettings?: SiteSettings | null;
 }
 
 export function VehicleLookupView({
@@ -104,6 +106,7 @@ export function VehicleLookupView({
   onRequireAuth,
   isSignedIn,
   allowCommunityVehicles,
+  siteSettings,
 }: VehicleLookupViewProps) {
   const [searchQuery, setSearchQuery] = useState('');
   const [filterYear, setFilterYear] = useState<string>('');
@@ -442,27 +445,32 @@ export function VehicleLookupView({
         <div className="relative z-10 p-5 sm:p-8 lg:p-10 space-y-6">
           <div className="max-w-3xl space-y-3">
             <h1 className="text-2xl min-[380px]:text-3xl sm:text-4xl lg:text-5xl font-bold tracking-tight text-white leading-[1.1]">
-              Diagnose faster. Fix it right the first time.
+              {siteSettings?.heroHeadline?.trim() || 'Diagnose faster. Fix it right the first time.'}
             </h1>
             <p className="text-sm sm:text-base text-slate-300 leading-relaxed max-w-2xl">
-              Look up your exact vehicle, filter by symptom, and follow verified mechanic photo &amp; clip guides built for the garage.
+              {siteSettings?.heroSubtitle?.trim() ||
+                'Look up your exact vehicle, filter by symptom, and follow verified mechanic photo & clip guides built for the garage.'}
             </p>
 
             {/* Site-Wide DIY Wallet Savings & Needs Help Strip */}
             <div className="pt-1 flex flex-wrap items-center gap-x-4 gap-y-2 text-xs sm:text-sm text-slate-300 tabular-nums">
-              <span className="inline-flex items-center gap-1.5 font-semibold text-emerald-400">
-                <DollarSign className="w-4 h-4 shrink-0" />
-                ${walletSavingsSummary.siteTotalDollars.toLocaleString()} saved DIY community-wide
-              </span>
-              <span aria-hidden="true" className="text-slate-600">
-                ·
-              </span>
-              <span className="text-slate-300">
-                {walletSavingsSummary.siteFixCount} wallet claims logged
-              </span>
-              <span aria-hidden="true" className="text-slate-600">
-                ·
-              </span>
+              {siteSettings?.showWalletSavings !== false && (
+                <>
+                  <span className="inline-flex items-center gap-1.5 font-semibold text-emerald-400">
+                    <DollarSign className="w-4 h-4 shrink-0" />
+                    ${walletSavingsSummary.siteTotalDollars.toLocaleString()} saved DIY community-wide
+                  </span>
+                  <span aria-hidden="true" className="text-slate-600">
+                    ·
+                  </span>
+                  <span className="text-slate-300">
+                    {walletSavingsSummary.siteFixCount} wallet claims logged
+                  </span>
+                  <span aria-hidden="true" className="text-slate-600">
+                    ·
+                  </span>
+                </>
+              )}
               <button
                 type="button"
                 onClick={onNavigateNeedsHelp}

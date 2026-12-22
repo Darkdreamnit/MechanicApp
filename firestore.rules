@@ -452,6 +452,11 @@ service cloud.firestore {
           'allowCommunityVehicles', 'maintenanceNotice', 'readOnlyMode',
           'pauseNewGuides', 'pauseNewComments', 'pauseNewQuestions',
           'featuredGuideIds', 'contactEmail', 'safetyNotice', 'blockedTerms',
+          'requireApprovalNewUsers', 'newUserApprovalDays', 'approvalFlaggedKeywords',
+          'newMemberDailyGuideCap', 'newMemberCapDays', 'blockedEmailDomains',
+          'flagExternalLinks', 'preventDuplicatePosts',
+          'heroHeadline', 'heroSubtitle', 'showLeaderboardSection', 'showWalletSavings',
+          'termsOverride', 'privacyOverride',
           'updatedBy', 'updatedAt'
         ]) &&
         data.announcement is string && data.announcement.size() <= 240 &&
@@ -469,7 +474,92 @@ service cloud.firestore {
         (!('contactEmail' in data) || (data.contactEmail is string && data.contactEmail.size() <= 160)) &&
         (!('safetyNotice' in data) || (data.safetyNotice is string && data.safetyNotice.size() <= 320)) &&
         (!('blockedTerms' in data) || isBoundedStringList(data.blockedTerms, 100)) &&
+        (!('requireApprovalNewUsers' in data) || data.requireApprovalNewUsers is bool) &&
+        (!('newUserApprovalDays' in data) || (data.newUserApprovalDays is number && data.newUserApprovalDays >= 0 && data.newUserApprovalDays <= 90)) &&
+        (!('approvalFlaggedKeywords' in data) || isBoundedStringList(data.approvalFlaggedKeywords, 100)) &&
+        (!('newMemberDailyGuideCap' in data) || (data.newMemberDailyGuideCap is number && data.newMemberDailyGuideCap >= 0 && data.newMemberDailyGuideCap <= 50)) &&
+        (!('newMemberCapDays' in data) || (data.newMemberCapDays is number && data.newMemberCapDays >= 0 && data.newMemberCapDays <= 90)) &&
+        (!('blockedEmailDomains' in data) || isBoundedStringList(data.blockedEmailDomains, 100)) &&
+        (!('flagExternalLinks' in data) || data.flagExternalLinks is bool) &&
+        (!('preventDuplicatePosts' in data) || data.preventDuplicatePosts is bool) &&
+        (!('heroHeadline' in data) || (data.heroHeadline is string && data.heroHeadline.size() <= 140)) &&
+        (!('heroSubtitle' in data) || (data.heroSubtitle is string && data.heroSubtitle.size() <= 280)) &&
+        (!('showLeaderboardSection' in data) || data.showLeaderboardSection is bool) &&
+        (!('showWalletSavings' in data) || data.showWalletSavings is bool) &&
+        (!('termsOverride' in data) || (data.termsOverride is string && data.termsOverride.size() <= 20000)) &&
+        (!('privacyOverride' in data) || (data.privacyOverride is string && data.privacyOverride.size() <= 20000)) &&
         isValidId(data.updatedBy) &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidTrashItem(data) {
+      return data.keys().hasAll([
+          'id', 'itemType', 'itemId', 'itemTitle', 'parentId',
+          'snapshotJson', 'deletedBy', 'deletedByName', 'reason',
+          'expiresAt', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'itemType', 'itemId', 'itemTitle', 'parentId',
+          'snapshotJson', 'deletedBy', 'deletedByName', 'reason',
+          'expiresAt', 'createdAt'
+        ]) &&
+        isValidId(data.id) &&
+        data.itemType in ['guide', 'comment', 'help_question', 'help_answer'] &&
+        isValidId(data.itemId) &&
+        data.itemTitle is string && data.itemTitle.size() <= 160 &&
+        data.parentId is string && data.parentId.size() <= 128 &&
+        data.snapshotJson is string && data.snapshotJson.size() >= 2 && data.snapshotJson.size() <= 200000 &&
+        isValidId(data.deletedBy) &&
+        data.deletedByName is string && data.deletedByName.size() >= 1 && data.deletedByName.size() <= 50 &&
+        data.reason is string && data.reason.size() <= 200 &&
+        data.expiresAt is timestamp &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidApprovalQueueItem(data) {
+      return data.keys().hasAll([
+          'id', 'itemType', 'title', 'summary', 'vehicleId', 'vehicleLabel',
+          'authorId', 'authorName', 'reason', 'payloadJson', 'status',
+          'reviewedBy', 'reviewedByName', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'itemType', 'title', 'summary', 'vehicleId', 'vehicleLabel',
+          'authorId', 'authorName', 'reason', 'payloadJson', 'status',
+          'reviewedBy', 'reviewedByName', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        data.itemType in ['guide', 'comment', 'help_question'] &&
+        data.title is string && data.title.size() <= 160 &&
+        data.summary is string && data.summary.size() <= 500 &&
+        data.vehicleId is string && data.vehicleId.size() <= 128 &&
+        data.vehicleLabel is string && data.vehicleLabel.size() <= 140 &&
+        isValidId(data.authorId) &&
+        data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 50 &&
+        data.reason is string && data.reason.size() >= 1 && data.reason.size() <= 200 &&
+        data.payloadJson is string && data.payloadJson.size() >= 2 && data.payloadJson.size() <= 200000 &&
+        data.status in ['pending', 'approved', 'rejected'] &&
+        data.reviewedBy is string && data.reviewedBy.size() <= 128 &&
+        data.reviewedByName is string && data.reviewedByName.size() <= 50 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidModerationTemplate(data) {
+      return data.keys().hasAll([
+          'id', 'category', 'label', 'title', 'body',
+          'createdBy', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'category', 'label', 'title', 'body',
+          'createdBy', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        data.category in ['warning', 'report_reject', 'unsafe_removal', 'general'] &&
+        data.label is string && data.label.size() >= 2 && data.label.size() <= 80 &&
+        data.title is string && data.title.size() >= 2 && data.title.size() <= 140 &&
+        data.body is string && data.body.size() >= 3 && data.body.size() <= 600 &&
+        isValidId(data.createdBy) &&
+        data.createdAt is timestamp &&
         data.updatedAt is timestamp;
     }
 
@@ -1126,7 +1216,7 @@ service cloud.firestore {
         isValidId(commentId) &&
         isValidGuideComment(incoming()) &&
         incoming().id == commentId &&
-        incoming().authorId == request.auth.uid &&
+        (isAdmin() || incoming().authorId == request.auth.uid) &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time &&
         isNotSuspended() &&
@@ -1319,8 +1409,7 @@ service cloud.firestore {
         isValidId(answerId) &&
         isValidHelpAnswer(incoming()) &&
         incoming().id == answerId &&
-        incoming().authorId == request.auth.uid &&
-        incoming().isAccepted == false &&
+        (isAdmin() || (incoming().authorId == request.auth.uid && incoming().isAccepted == false)) &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time &&
         exists(/databases/$(database)/documents/help_questions/$(incoming().questionId));
@@ -1575,6 +1664,86 @@ service cloud.firestore {
       allow update: if false;
 
       allow delete: if isAdmin() && isValidId(logId);
+    }
+
+    // 22. 30-Day Recoverable Trash Bin (staff archive on delete; admin-only view/restore/purge)
+    match /admin_trash/{trashId} {
+      allow get: if isAdmin() && isValidId(trashId);
+      allow list: if isAdmin();
+
+      allow create: if isStaff() &&
+        isVerifiedUser() &&
+        isNotSuspended() &&
+        isValidId(trashId) &&
+        isValidTrashItem(incoming()) &&
+        incoming().id == trashId &&
+        incoming().deletedBy == request.auth.uid &&
+        incoming().createdAt == request.time;
+
+      allow update: if false;
+
+      allow delete: if isAdmin() && isValidId(trashId);
+    }
+
+    // 23. Pre-Publish Approval Queue (flagged or new-account submissions awaiting staff review)
+    match /approval_queue/{queueId} {
+      allow get: if isValidId(queueId) && (
+        isAdmin() ||
+        modHasPerm('resolveReports') ||
+        (isSignedIn() && existing().authorId == request.auth.uid)
+      );
+      allow list: if isAdmin() || modHasPerm('resolveReports');
+
+      allow create: if isVerifiedUser() &&
+        isNotSuspended() &&
+        isValidId(queueId) &&
+        isValidApprovalQueueItem(incoming()) &&
+        incoming().id == queueId &&
+        incoming().authorId == request.auth.uid &&
+        incoming().status == 'pending' &&
+        incoming().reviewedBy == '' &&
+        incoming().reviewedByName == '' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if (isAdmin() || modHasPerm('resolveReports')) &&
+        isValidId(queueId) &&
+        isValidApprovalQueueItem(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().authorId == existing().authorId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().status in ['approved', 'rejected'] &&
+        incoming().reviewedBy == request.auth.uid &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'status', 'reviewedBy', 'reviewedByName', 'updatedAt'
+        ]);
+
+      allow delete: if isAdmin() && isValidId(queueId);
+    }
+
+    // 24. Reusable Staff Warning & Removal Templates (staff read; admin manage)
+    match /moderation_templates/{templateId} {
+      allow get: if isStaff() && isValidId(templateId);
+      allow list: if isStaff();
+
+      allow create: if isAdmin() &&
+        isValidId(templateId) &&
+        isValidModerationTemplate(incoming()) &&
+        incoming().id == templateId &&
+        incoming().createdBy == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isAdmin() &&
+        isValidId(templateId) &&
+        isValidModerationTemplate(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().createdBy == existing().createdBy &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time;
+
+      allow delete: if isAdmin() && isValidId(templateId);
     }
   }
 }

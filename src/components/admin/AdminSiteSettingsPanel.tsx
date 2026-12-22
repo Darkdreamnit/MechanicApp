@@ -3,6 +3,8 @@ import {
   CalendarClock,
   Check,
   ExternalLink,
+  FileText,
+  LayoutTemplate,
   Loader2,
   Lock,
   Mail,
@@ -10,6 +12,7 @@ import {
   PauseCircle,
   Save,
   ShieldAlert,
+  ShieldCheck,
   SlidersHorizontal,
   Star,
 } from 'lucide-react';
@@ -35,6 +38,20 @@ export interface SiteControlsFormState {
   contactEmail: string;
   safetyNotice: string;
   blockedTermsText: string;
+  requireApprovalNewUsers: boolean;
+  newUserApprovalDays: number;
+  approvalFlaggedKeywordsText: string;
+  newMemberDailyGuideCap: number;
+  newMemberCapDays: number;
+  blockedEmailDomainsText: string;
+  flagExternalLinks: boolean;
+  preventDuplicatePosts: boolean;
+  heroHeadline: string;
+  heroSubtitle: string;
+  showLeaderboardSection: boolean;
+  showWalletSavings: boolean;
+  termsOverride: string;
+  privacyOverride: string;
 }
 
 interface AdminSiteSettingsPanelProps {
@@ -530,6 +547,236 @@ export function AdminSiteSettingsPanel({
           <p className="text-[11px] text-slate-500">
             Blocks new guides, comments, help questions, and answers containing any listed term (max {VALIDATION_LIMITS.blockedTermsMax} terms).
           </p>
+        </div>
+      </div>
+
+      {/* Pre-Publish Approval Queue & Spam Guardrails */}
+      <div className="rounded-xl bg-[#131720] border border-white/10 p-5 space-y-4">
+        <div className="flex items-center gap-2 text-sm font-bold text-white">
+          <ShieldCheck className="w-4 h-4 text-orange-400" />
+          Pre-Publish Approval &amp; Posting Guardrails
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+          <label className="flex items-start gap-3 p-3 rounded-lg border bg-[#0B0D10] border-white/10 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={form.requireApprovalNewUsers}
+              onChange={(e) => setForm((p) => ({ ...p, requireApprovalNewUsers: e.target.checked }))}
+              className="mt-1 accent-orange-500 w-4 h-4 shrink-0"
+            />
+            <div>
+              <div className="text-xs font-bold text-white">Hold new-account posts for approval</div>
+              <p className="text-[11px] text-slate-400 mt-0.5">
+                Posts from members newer than the review window go to the Approval Queue before going live.
+              </p>
+            </div>
+          </label>
+          <label className="flex items-start gap-3 p-3 rounded-lg border bg-[#0B0D10] border-white/10 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={form.flagExternalLinks}
+              onChange={(e) => setForm((p) => ({ ...p, flagExternalLinks: e.target.checked }))}
+              className="mt-1 accent-orange-500 w-4 h-4 shrink-0"
+            />
+            <div>
+              <div className="text-xs font-bold text-white">Auto-flag posts with external links</div>
+              <p className="text-[11px] text-slate-400 mt-0.5">
+                Routes submissions containing http/https/www links into the Approval Queue.
+              </p>
+            </div>
+          </label>
+          <label className="flex items-start gap-3 p-3 rounded-lg border bg-[#0B0D10] border-white/10 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={form.preventDuplicatePosts}
+              onChange={(e) => setForm((p) => ({ ...p, preventDuplicatePosts: e.target.checked }))}
+              className="mt-1 accent-orange-500 w-4 h-4 shrink-0"
+            />
+            <div>
+              <div className="text-xs font-bold text-white">Prevent duplicate submissions</div>
+              <p className="text-[11px] text-slate-400 mt-0.5">
+                Flags rapid repeat submissions with identical titles or bodies from the same account.
+              </p>
+            </div>
+          </label>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div className="space-y-1.5">
+            <label className="text-xs font-bold text-slate-400">New-user approval window (days)</label>
+            <input
+              type="number"
+              min={0}
+              max={365}
+              value={form.newUserApprovalDays}
+              onChange={(e) =>
+                setForm((p) => ({
+                  ...p,
+                  newUserApprovalDays: Math.min(365, Math.max(0, Number(e.target.value || 0))),
+                }))
+              }
+              className="w-full h-10 px-3 rounded-lg bg-[#0B0D10] border border-white/10 text-sm text-white focus:outline-none focus:border-orange-500/50"
+            />
+          </div>
+          <div className="space-y-1.5">
+            <label className="text-xs font-bold text-slate-400">Daily guide cap (0 = unlimited)</label>
+            <input
+              type="number"
+              min={0}
+              max={100}
+              value={form.newMemberDailyGuideCap}
+              onChange={(e) =>
+                setForm((p) => ({
+                  ...p,
+                  newMemberDailyGuideCap: Math.min(100, Math.max(0, Number(e.target.value || 0))),
+                }))
+              }
+              className="w-full h-10 px-3 rounded-lg bg-[#0B0D10] border border-white/10 text-sm text-white focus:outline-none focus:border-orange-500/50"
+            />
+          </div>
+          <div className="space-y-1.5">
+            <label className="text-xs font-bold text-slate-400">Guide cap applies for (days)</label>
+            <input
+              type="number"
+              min={0}
+              max={365}
+              value={form.newMemberCapDays}
+              onChange={(e) =>
+                setForm((p) => ({
+                  ...p,
+                  newMemberCapDays: Math.min(365, Math.max(0, Number(e.target.value || 0))),
+                }))
+              }
+              className="w-full h-10 px-3 rounded-lg bg-[#0B0D10] border border-white/10 text-sm text-white focus:outline-none focus:border-orange-500/50"
+            />
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <div className="space-y-1.5">
+            <label className="text-xs font-bold text-slate-400">
+              Flagged keywords for manual review (one per line or comma-separated)
+            </label>
+            <textarea
+              rows={3}
+              value={form.approvalFlaggedKeywordsText}
+              onChange={(e) => setForm((p) => ({ ...p, approvalFlaggedKeywordsText: e.target.value }))}
+              placeholder={'whatsapp\ntelegram\ncontact me'}
+              className="w-full p-2.5 rounded-lg bg-[#0B0D10] border border-white/10 text-xs font-mono text-white placeholder:text-slate-500 focus:outline-none focus:border-orange-500/50"
+            />
+          </div>
+          <div className="space-y-1.5">
+            <label className="text-xs font-bold text-slate-400">
+              Blocked disposable email domains (one per line or comma-separated)
+            </label>
+            <textarea
+              rows={3}
+              value={form.blockedEmailDomainsText}
+              onChange={(e) => setForm((p) => ({ ...p, blockedEmailDomainsText: e.target.value }))}
+              placeholder={'mailinator.com\ntempmail.org\nguerrillamail.com'}
+              className="w-full p-2.5 rounded-lg bg-[#0B0D10] border border-white/10 text-xs font-mono text-white placeholder:text-slate-500 focus:outline-none focus:border-orange-500/50"
+            />
+          </div>
+        </div>
+      </div>
+
+      {/* Live Text & Homepage Layout Editor */}
+      <div className="rounded-xl bg-[#131720] border border-white/10 p-5 space-y-4">
+        <div className="flex items-center gap-2 text-sm font-bold text-white">
+          <LayoutTemplate className="w-4 h-4 text-orange-400" />
+          Live Text &amp; Homepage Layout Editor
+        </div>
+
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <div className="space-y-1.5">
+            <label className="text-xs font-bold text-slate-400">
+              Homepage hero headline (blank = default)
+            </label>
+            <input
+              type="text"
+              maxLength={VALIDATION_LIMITS.heroHeadlineMax}
+              value={form.heroHeadline}
+              onChange={(e) => setForm((p) => ({ ...p, heroHeadline: e.target.value }))}
+              placeholder="Diagnose faster. Fix it right the first time."
+              className="w-full h-10 px-3 rounded-lg bg-[#0B0D10] border border-white/10 text-sm text-white placeholder:text-slate-500 focus:outline-none focus:border-orange-500/50"
+            />
+          </div>
+          <div className="space-y-1.5">
+            <label className="text-xs font-bold text-slate-400">
+              Homepage hero subtitle (blank = default)
+            </label>
+            <input
+              type="text"
+              maxLength={VALIDATION_LIMITS.heroSubtitleMax}
+              value={form.heroSubtitle}
+              onChange={(e) => setForm((p) => ({ ...p, heroSubtitle: e.target.value }))}
+              placeholder="Look up your exact vehicle, filter by symptom, and follow verified mechanic photo & clip guides..."
+              className="w-full h-10 px-3 rounded-lg bg-[#0B0D10] border border-white/10 text-sm text-white placeholder:text-slate-500 focus:outline-none focus:border-orange-500/50"
+            />
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+          <label className="flex items-start gap-3 p-3 rounded-lg border bg-[#0B0D10] border-white/10 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={form.showWalletSavings}
+              onChange={(e) => setForm((p) => ({ ...p, showWalletSavings: e.target.checked }))}
+              className="mt-1 accent-orange-500 w-4 h-4 shrink-0"
+            />
+            <div>
+              <div className="text-xs font-bold text-white">Show DIY wallet savings counter</div>
+              <p className="text-[11px] text-slate-400 mt-0.5">
+                Displays community dollars saved and claim counts inside the homepage hero.
+              </p>
+            </div>
+          </label>
+          <label className="flex items-start gap-3 p-3 rounded-lg border bg-[#0B0D10] border-white/10 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={form.showLeaderboardSection}
+              onChange={(e) => setForm((p) => ({ ...p, showLeaderboardSection: e.target.checked }))}
+              className="mt-1 accent-orange-500 w-4 h-4 shrink-0"
+            />
+            <div>
+              <div className="text-xs font-bold text-white">Show Top Wrench leaderboard navigation</div>
+              <p className="text-[11px] text-slate-400 mt-0.5">
+                Toggles visibility of the public Top Wrench leaderboard link in the header.
+              </p>
+            </div>
+          </label>
+        </div>
+
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 pt-2 border-t border-white/10">
+          <div className="space-y-1.5">
+            <label className="text-xs font-bold text-slate-400 flex items-center gap-1.5">
+              <FileText className="w-3.5 h-3.5 text-slate-400" />
+              Terms of Service override (blank = built-in Terms)
+            </label>
+            <textarea
+              rows={5}
+              maxLength={VALIDATION_LIMITS.legalOverrideMax}
+              value={form.termsOverride}
+              onChange={(e) => setForm((p) => ({ ...p, termsOverride: e.target.value }))}
+              placeholder="Optional custom Terms of Service text. Leave blank to keep default legal page."
+              className="w-full p-2.5 rounded-lg bg-[#0B0D10] border border-white/10 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-orange-500/50"
+            />
+          </div>
+          <div className="space-y-1.5">
+            <label className="text-xs font-bold text-slate-400 flex items-center gap-1.5">
+              <FileText className="w-3.5 h-3.5 text-slate-400" />
+              Privacy Policy override (blank = built-in Privacy)
+            </label>
+            <textarea
+              rows={5}
+              maxLength={VALIDATION_LIMITS.legalOverrideMax}
+              value={form.privacyOverride}
+              onChange={(e) => setForm((p) => ({ ...p, privacyOverride: e.target.value }))}
+              placeholder="Optional custom Privacy Policy text. Leave blank to keep default legal page."
+              className="w-full p-2.5 rounded-lg bg-[#0B0D10] border border-white/10 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-orange-500/50"
+            />
+          </div>
         </div>
       </div>
     </div>

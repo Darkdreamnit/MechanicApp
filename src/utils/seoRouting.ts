@@ -84,6 +84,9 @@ export function parseAppPath(pathname: string): ParsedAppRoute {
   if (path === '/needs-help') {
     return { tab: 'needs-help', legalPage: null, vehicleId: null, guideId: null, obdCode: null, canonicalPath: '/needs-help' };
   }
+  if (path === '/leaderboard') {
+    return { tab: 'leaderboard', legalPage: null, vehicleId: null, guideId: null, obdCode: null, canonicalPath: '/leaderboard' };
+  }
   if (path === '/garage') {
     return { tab: 'garage', legalPage: null, vehicleId: null, guideId: null, obdCode: null, canonicalPath: '/garage' };
   }
@@ -108,6 +111,8 @@ export function buildTabPath(tab: ActiveTab): string {
       return '/guides';
     case 'needs-help':
       return '/needs-help';
+    case 'leaderboard':
+      return '/leaderboard';
     case 'garage':
       return '/garage';
     case 'profile':

@@ -9,6 +9,7 @@ export type ActiveTab =
   | 'obd-codes'
   | 'guides'
   | 'needs-help'
+  | 'leaderboard'
   | 'garage'
   | 'profile'
   | 'moderate'
@@ -28,6 +29,7 @@ interface HeaderProps {
   onMarkAllNotificationsRead: () => void;
   onDeleteNotification: (notificationId: string) => void;
   onManageFollowed: () => void;
+  showLeaderboard?: boolean;
 }
 
 export function Header({
@@ -44,12 +46,14 @@ export function Header({
   onMarkAllNotificationsRead,
   onDeleteNotification,
   onManageFollowed,
+  showLeaderboard = true,
 }: HeaderProps) {
   const navItems: Array<{ id: ActiveTab; label: string }> = [
     { id: 'lookup', label: 'Lookup' },
     { id: 'obd-codes', label: 'OBD2 Codes' },
     { id: 'guides', label: 'Guides' },
     { id: 'needs-help', label: 'Needs Help' },
+    ...(showLeaderboard ? [{ id: 'leaderboard' as ActiveTab, label: 'Top Wrench' }] : []),
     { id: 'garage', label: 'My Garage' },
     { id: 'profile', label: 'Profile' },
   ];

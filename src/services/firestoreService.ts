@@ -1296,6 +1296,14 @@ export interface CachedSiteControls {
   pauseNewGuides: boolean;
   pauseNewComments: boolean;
   pauseNewQuestions: boolean;
+  requireApprovalNewUsers: boolean;
+  newUserApprovalDays: number;
+  approvalFlaggedKeywords: string[];
+  newMemberDailyGuideCap: number;
+  newMemberCapDays: number;
+  blockedEmailDomains: string[];
+  flagExternalLinks: boolean;
+  preventDuplicatePosts: boolean;
 }
 
 let cachedSiteControls: CachedSiteControls = {
@@ -1303,7 +1311,32 @@ let cachedSiteControls: CachedSiteControls = {
   pauseNewGuides: false,
   pauseNewComments: false,
   pauseNewQuestions: false,
+  requireApprovalNewUsers: false,
+  newUserApprovalDays: 7,
+  approvalFlaggedKeywords: [],
+  newMemberDailyGuideCap: 0,
+  newMemberCapDays: 7,
+  blockedEmailDomains: [],
+  flagExternalLinks: false,
+  preventDuplicatePosts: true,
 };
+
+export function normalizeDomainList(domains: string[]): string[] {
+  const seen = new Set<string>();
+  const clean: string[] = [];
+  for (const raw of domains) {
+    const d = String(raw || '')
+      .trim()
+      .toLowerCase()
+      .replace(/^@+/, '')
+      .slice(0, VALIDATION_LIMITS.blockedTermMax);
+    if (d.length < 3 || !d.includes('.') || seen.has(d)) continue;
+    seen.add(d);
+    clean.push(d);
+    if (clean.length >= VALIDATION_LIMITS.blockedTermsMax) break;
+  }
+  return clean;
+}
 
 export function setCachedSiteControls(next: Partial<CachedSiteControls>): void {
   cachedSiteControls = {
@@ -1311,6 +1344,59 @@ export function setCachedSiteControls(next: Partial<CachedSiteControls>): void {
     pauseNewGuides: Boolean(next.pauseNewGuides),
     pauseNewComments: Boolean(next.pauseNewComments),
     pauseNewQuestions: Boolean(next.pauseNewQuestions),
+    requireApprovalNewUsers: Boolean(next.requireApprovalNewUsers),
+    newUserApprovalDays: Math.min(365, Math.max(0, Math.round(Number(next.newUserApprovalDays ?? 7)))),
+    approvalFlaggedKeywords: normalizeBlockedTerms(next.approvalFlaggedKeywords || []),
+    newMemberDailyGuideCap: Math.min(100, Math.max(0, Math.round(Number(next.newMemberDailyGuideCap ?? 0)))),
+    newMemberCapDays: Math.min(365, Math.max(0, Math.round(Number(next.newMemberCapDays ?? 7)))),
+    blockedEmailDomains: normalizeDomainList(next.blockedEmailDomains || []),
+    flagExternalLinks: Boolean(next.flagExternalLinks),
+    preventDuplicatePosts: next.preventDuplicatePosts !== false,
+  };
+}
+
+export function getCachedSiteControls(): CachedSiteControls {
+  return cachedSiteControls;
+}
+
+export function isEmailDomainBlocked(email: string | null | undefined): boolean {
+  if (!email || !cachedSiteControls.blockedEmailDomains.length) return false;
+  const parts = email.trim().toLowerCase().split('@');
+  if (parts.length !== 2) return false;
+  const domain = parts[1];
+  return cachedSiteControls.blockedEmailDomains.some(
+    (blocked) => domain === blocked || domain.endsWith(`.${blocked}`),
+  );
+}
+
+export function evaluateSubmissionGuardrails(input: {
+  author?: UserPublicProfile;
+  text: string;
+  isStaff?: boolean;
+}): { requiresApproval: boolean; reasons: string[] } {
+  if (input.isStaff) return { requiresApproval: false, reasons: [] };
+  const reasons: string[] = [];
+
+  if (cachedSiteControls.requireApprovalNewUsers && input.author?.joinedAt) {
+    const joinedMs = Date.parse(input.author.joinedAt);
+    const windowMs = cachedSiteControls.newUserApprovalDays * 24 * 60 * 60 * 1000;
+    if (Number.isFinite(joinedMs) && windowMs > 0 && Date.now() - joinedMs < windowMs) {
+      reasons.push(`New member (${cachedSiteControls.newUserApprovalDays}-day review window)`);
+    }
+  }
+
+  const flaggedKeyword = findBlockedTermMatch(input.text, cachedSiteControls.approvalFlaggedKeywords);
+  if (flaggedKeyword) {
+    reasons.push(`Contains flagged keyword: "${flaggedKeyword}"`);
+  }
+
+  if (cachedSiteControls.flagExternalLinks && /https?:\/\/|www\./i.test(input.text)) {
+    reasons.push('Contains external link');
+  }
+
+  return {
+    requiresApproval: reasons.length > 0,
+    reasons,
   };
 }
 
@@ -1425,6 +1511,17 @@ export async function fetchSiteSettings(): Promise<SiteSettings | null> {
     const blockedTerms = normalizeBlockedTerms(rawBlocked);
     cachedBlockedTerms = blockedTerms;
 
+    const approvalFlaggedKeywords = normalizeBlockedTerms(
+      Array.isArray(data.approvalFlaggedKeywords)
+        ? (data.approvalFlaggedKeywords as unknown[]).map((t) => String(t || ''))
+        : [],
+    );
+    const blockedEmailDomains = normalizeDomainList(
+      Array.isArray(data.blockedEmailDomains)
+        ? (data.blockedEmailDomains as unknown[]).map((t) => String(t || ''))
+        : [],
+    );
+
     const rawTone = String(data.announcementTone || 'info');
     const announcementTone: AnnouncementTone =
       rawTone === 'warning' || rawTone === 'urgent' ? rawTone : 'info';
@@ -1442,11 +1539,35 @@ export async function fetchSiteSettings(): Promise<SiteSettings | null> {
     const pauseNewGuides = Boolean(data.pauseNewGuides);
     const pauseNewComments = Boolean(data.pauseNewComments);
     const pauseNewQuestions = Boolean(data.pauseNewQuestions);
+    const requireApprovalNewUsers = Boolean(data.requireApprovalNewUsers);
+    const newUserApprovalDays = Math.min(
+      365,
+      Math.max(0, Math.round(Number(data.newUserApprovalDays ?? 7))),
+    );
+    const newMemberDailyGuideCap = Math.min(
+      100,
+      Math.max(0, Math.round(Number(data.newMemberDailyGuideCap ?? 0))),
+    );
+    const newMemberCapDays = Math.min(
+      365,
+      Math.max(0, Math.round(Number(data.newMemberCapDays ?? 7))),
+    );
+    const flagExternalLinks = Boolean(data.flagExternalLinks);
+    const preventDuplicatePosts = data.preventDuplicatePosts !== false;
+
     setCachedSiteControls({
       readOnlyMode,
       pauseNewGuides,
       pauseNewComments,
       pauseNewQuestions,
+      requireApprovalNewUsers,
+      newUserApprovalDays,
+      approvalFlaggedKeywords,
+      newMemberDailyGuideCap,
+      newMemberCapDays,
+      blockedEmailDomains,
+      flagExternalLinks,
+      preventDuplicatePosts,
     });
 
     return {
@@ -1465,6 +1586,20 @@ export async function fetchSiteSettings(): Promise<SiteSettings | null> {
       contactEmail: String(data.contactEmail || ''),
       safetyNotice: String(data.safetyNotice || ''),
       blockedTerms,
+      requireApprovalNewUsers,
+      newUserApprovalDays,
+      approvalFlaggedKeywords,
+      newMemberDailyGuideCap,
+      newMemberCapDays,
+      blockedEmailDomains,
+      flagExternalLinks,
+      preventDuplicatePosts,
+      heroHeadline: String(data.heroHeadline || ''),
+      heroSubtitle: String(data.heroSubtitle || ''),
+      showLeaderboardSection: data.showLeaderboardSection !== false,
+      showWalletSavings: data.showWalletSavings !== false,
+      termsOverride: String(data.termsOverride || ''),
+      privacyOverride: String(data.privacyOverride || ''),
       updatedBy: String(data.updatedBy || ''),
       updatedAt: toIsoString(data.updatedAt),
     };

@@ -1,5 +1,5 @@
 import React, { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
-import { AlertCircle, ExternalLink, Lock, Star } from 'lucide-react';
+import { AlertCircle, ExternalLink, Eye, Lock, Star } from 'lucide-react';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { type ActiveTab, Header } from './components/Header';
 import { MobileNav } from './components/MobileNav';
@@ -16,6 +16,9 @@ const AuthModal = lazy(() =>
 );
 const GuideDetailView = lazy(() =>
   import('./components/GuideDetailView').then((m) => ({ default: m.GuideDetailView })),
+);
+const LeaderboardView = lazy(() =>
+  import('./components/LeaderboardView').then((m) => ({ default: m.LeaderboardView })),
 );
 const GuideListView = lazy(() =>
   import('./components/GuideListView').then((m) => ({ default: m.GuideListView })),
@@ -118,6 +121,7 @@ import type {
   SymptomTag,
   Vehicle,
   VehicleFollow,
+  ViewAsRoleState,
   WalletSavingsSummary,
 } from './types/repair';
 
@@ -154,6 +158,7 @@ function WrenchItGuideShell() {
   );
 
   const [activeTab, setActiveTab] = useState<ActiveTab>(initialRoute.tab);
+  const [viewAsRole, setViewAsRole] = useState<ViewAsRoleState>({ mode: 'off' });
   const [vehicles, setVehicles] = useState<Vehicle[]>([]);
   const [problems, setProblems] = useState<Problem[]>([]);
   const [guides, setGuides] = useState<RepairGuide[]>([]);
@@ -1127,15 +1132,50 @@ function WrenchItGuideShell() {
     activeObdCode,
   ]);
 
+  const previewActive = isAdmin && viewAsRole.mode !== 'off';
+  const effectiveIsSignedIn = previewActive
+    ? viewAsRole.mode !== 'guest'
+    : Boolean(firebaseUser);
+  const effectiveIsAdmin = previewActive ? false : isAdmin;
+  const effectiveIsModerator = previewActive
+    ? viewAsRole.mode === 'moderator'
+    : isModerator;
+
   return (
     <div className="min-h-screen bg-[#0B0D10] text-slate-100 flex flex-col pb-24 md:pb-0 print:pb-0 print:bg-white print:text-slate-900">
+      {previewActive && (
+        <div className="bg-orange-500/20 border-b border-orange-500/40 px-4 py-2 text-xs text-orange-100 flex flex-wrap items-center justify-between gap-2 print:hidden">
+          <div className="flex items-center gap-2 font-semibold">
+            <Eye className="w-4 h-4 text-orange-300 shrink-0" />
+            <span>
+              Read-only preview active — viewing as{' '}
+              <strong className="text-white">
+                {viewAsRole.mode === 'guest'
+                  ? 'Guest Visitor'
+                  : viewAsRole.mode === 'new_member'
+                    ? 'New Member'
+                    : `Moderator (${viewAsRole.moderatorName})`}
+              </strong>
+              . Real account permissions are unchanged.
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setViewAsRole({ mode: 'off' })}
+            className="px-3 py-1 rounded-lg bg-orange-500 hover:bg-orange-400 text-white text-xs font-bold cursor-pointer"
+          >
+            Exit Preview
+          </button>
+        </div>
+      )}
       <Header
         activeTab={activeTab}
         onNavigate={handleNavigate}
         onPrimaryAction={handleHeaderPrimaryAction}
-        isSignedIn={Boolean(firebaseUser)}
-        isAdmin={isAdmin}
-        isModerator={isModerator}
+        isSignedIn={effectiveIsSignedIn}
+        isAdmin={effectiveIsAdmin}
+        isModerator={effectiveIsModerator}
+        showLeaderboard={siteSettings?.showLeaderboardSection !== false}
         notifications={notifications}
         unreadNotificationCount={unreadNotificationCount}
         followedVehicleCount={vehicleFollows.length}
@@ -1229,6 +1269,8 @@ function WrenchItGuideShell() {
               page={legalPage}
               onNavigatePage={openLegalPage}
               onBackHome={closeLegalPage}
+              termsOverride={siteSettings?.termsOverride}
+              privacyOverride={siteSettings?.privacyOverride}
             />
           </Suspense>
         ) : loadingCatalog && vehicles.length === 0 ? (
@@ -1304,8 +1346,9 @@ function WrenchItGuideShell() {
               onOpenPostFix={handleOpenPostFix}
               onNavigateNeedsHelp={() => handleNavigate('needs-help')}
               onRequireAuth={() => setAuthModalOpen(true)}
-              isSignedIn={Boolean(firebaseUser)}
+              isSignedIn={effectiveIsSignedIn}
               allowCommunityVehicles={siteSettings?.allowCommunityVehicles ?? true}
+              siteSettings={siteSettings}
             />
           </div>
         ) : (
@@ -1425,6 +1468,21 @@ function WrenchItGuideShell() {
             onRequireAuth={() => setAuthModalOpen(true)}
             onNotify={notify}
           />
+        ) : activeTab === 'leaderboard' ? (
+          <LeaderboardView
+            guides={guides}
+            problems={problems}
+            helpQuestions={helpQuestions}
+            currentUserId={profile?.uid}
+            onOpenProfile={(uid) => {
+              setViewingProfileUid(uid);
+              setActiveTab('profile');
+              pushPath('/profile');
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
+            onNavigateNeedsHelp={() => handleNavigate('needs-help')}
+            onOpenPostFix={() => handleOpenPostFix()}
+          />
         ) : activeTab === 'garage' ? (
           <MyGarageView
             garageCars={garageCars}
@@ -1507,6 +1565,8 @@ function WrenchItGuideShell() {
           <ProfileView
             viewingUid={viewingProfileUid}
             guides={guides}
+            problems={problems}
+            helpQuestions={helpQuestions}
             walletSavingsSummary={walletSavingsSummary}
             onBackToOwnProfile={() => setViewingProfileUid(null)}
             onOpenGuide={openGuidePage}
@@ -1519,6 +1579,7 @@ function WrenchItGuideShell() {
             onOpenAdmin={isAdmin ? () => handleNavigate('admin') : undefined}
             onOpenModerator={isModerator ? () => handleNavigate('moderate') : undefined}
             onOpenQuickTour={() => setManualTourOpen(true)}
+            onOpenLeaderboard={() => handleNavigate('leaderboard')}
           />
         ) : activeTab === 'moderate' ? (
           <ModeratorDashboardView
@@ -1542,6 +1603,8 @@ function WrenchItGuideShell() {
               setPostModalOpen(true);
             }}
             onOpenModeratorTools={() => handleNavigate('moderate')}
+            viewAsRole={viewAsRole}
+            onSetViewAsRole={setViewAsRole}
           />
             )}
           </Suspense>
@@ -1620,6 +1683,18 @@ function WrenchItGuideShell() {
               className="hover:text-slate-300 transition-colors"
             >
               Needs Help
+            </a>
+            <a
+              href="/leaderboard"
+              onClick={(e) => {
+                if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey && e.button === 0) {
+                  e.preventDefault();
+                  handleNavigate('leaderboard');
+                }
+              }}
+              className="hover:text-slate-300 transition-colors"
+            >
+              Top Wrench
             </a>
             <button
               type="button"

@@ -8,11 +8,14 @@ import {
   BookOpen,
   Car,
   CheckCircle2,
+  ClipboardCheck,
   Database,
   DollarSign,
   Download,
   Edit3,
   ExternalLink,
+  Eye,
+  FileText,
   Flag,
   Globe,
   HardDrive,
@@ -40,8 +43,22 @@ import {
   deleteRepairGuide,
   mergeModeratorPermissions,
   normalizeBlockedTerms,
+  normalizeDomainList,
   seedStarterCatalogIfNeeded,
 } from '../services/firestoreService';
+import {
+  archiveToTrash,
+  deleteApprovalItem,
+  deleteModerationTemplate,
+  fetchApprovalQueue,
+  fetchModerationTemplates,
+  fetchTrashItems,
+  purgeExpiredTrash,
+  purgeTrashItem,
+  restoreTrashItem,
+  reviewApprovalItem,
+  saveModerationTemplate,
+} from '../services/adminGovernanceService';
 import {
   adminBulkDeleteComments,
   adminBulkDeleteGuides,
@@ -73,6 +90,7 @@ import {
   migrateFirestoreMediaToCloud,
   migrateLegacyUploadFromOrigin,
 } from '../services/uploadService';
+import { AdminApprovalQueuePanel } from './admin/AdminApprovalQueuePanel';
 import { AdminAuditLogPanel } from './admin/AdminAuditLogPanel';
 import { AdminBackupsPanel } from './admin/AdminBackupsPanel';
 import { AdminBroadcastPanel } from './admin/AdminBroadcastPanel';
@@ -85,17 +103,23 @@ import { AdminDataHealthPanel } from './admin/AdminDataHealthPanel';
 import { AdminGarageInsightsPanel } from './admin/AdminGarageInsightsPanel';
 import { AdminGrowthAnalytics } from './admin/AdminGrowthAnalytics';
 import { AdminHelpQuestionsPanel } from './admin/AdminHelpQuestionsPanel';
+import { AdminModeratorSlaPanel } from './admin/AdminModeratorSlaPanel';
 import { AdminQuickSearchModal } from './admin/AdminQuickSearchModal';
 import { AdminSeoHealthPanel } from './admin/AdminSeoHealthPanel';
 import {
   AdminSiteSettingsPanel,
   type SiteControlsFormState,
 } from './admin/AdminSiteSettingsPanel';
+import { AdminTemplatesPanel } from './admin/AdminTemplatesPanel';
+import { AdminTrashBinPanel } from './admin/AdminTrashBinPanel';
 import { AdminUserDossierDrawer } from './admin/AdminUserDossierDrawer';
+import { AdminViewAsPanel } from './admin/AdminViewAsPanel';
 import { AdminWalletSavingsPanel } from './admin/AdminWalletSavingsPanel';
 import { MediaImage } from './MediaImage';
 import {
   type AdminRole,
+  type AdminTrashItem,
+  type ApprovalQueueItem,
   type AuditLogEntry,
   type ContentReport,
   DEFAULT_MODERATOR_PERMISSIONS,
@@ -103,6 +127,7 @@ import {
   type HelpAnswer,
   type HelpQuestion,
   type MediaCleanupItem,
+  type ModerationTemplate,
   type ModeratorPermissions,
   type ModeratorRole,
   type Problem,
@@ -116,6 +141,7 @@ import {
   type UserPublicProfile,
   VALIDATION_LIMITS,
   type Vehicle,
+  type ViewAsRoleState,
   type WalletSaving,
 } from '../types/repair';
 
@@ -130,6 +156,11 @@ type AdminSection =
   | 'seo-health'
   | 'content-gaps'
   | 'reports'
+  | 'approval-queue'
+  | 'trash-bin'
+  | 'templates'
+  | 'mod-sla'
+  | 'view-as'
   | 'storage-cleanup'
   | 'help-qa'
   | 'wallet-savings'
@@ -149,6 +180,8 @@ interface AdminDashboardViewProps {
   onOpenGuide: (guide: RepairGuide) => void;
   onEditGuide: (guide: RepairGuide) => void;
   onOpenModeratorTools?: () => void;
+  viewAsRole?: ViewAsRoleState;
+  onSetViewAsRole?: (next: ViewAsRoleState) => void;
 }
 
 export function AdminDashboardView({
@@ -161,6 +194,8 @@ export function AdminDashboardView({
   onOpenGuide,
   onEditGuide,
   onOpenModeratorTools,
+  viewAsRole = { mode: 'off' },
+  onSetViewAsRole,
 }: AdminDashboardViewProps) {
   const { firebaseUser, profile, isAdmin } = useAuth();
   const [section, setSection] = useState<AdminSection>('overview');
@@ -179,6 +214,10 @@ export function AdminDashboardView({
   const [helpAnswers, setHelpAnswers] = useState<HelpAnswer[]>([]);
   const [walletSavings, setWalletSavings] = useState<WalletSaving[]>([]);
   const [auditLogs, setAuditLogs] = useState<AuditLogEntry[]>([]);
+  const [trashItems, setTrashItems] = useState<AdminTrashItem[]>([]);
+  const [approvalQueue, setApprovalQueue] = useState<ApprovalQueueItem[]>([]);
+  const [moderationTemplates, setModerationTemplates] = useState<ModerationTemplate[]>([]);
+  const [governanceBusyId, setGovernanceBusyId] = useState<string | null>(null);
   const [auditBusyId, setAuditBusyId] = useState<string | null>(null);
   const [cleanupBusyId, setCleanupBusyId] = useState<string | null>(null);
   const [cleanupBulkBusy, setCleanupBulkBusy] = useState(false);
@@ -227,6 +266,20 @@ export function AdminDashboardView({
     contactEmail: siteSettings?.contactEmail || '',
     safetyNotice: siteSettings?.safetyNotice || '',
     blockedTermsText: (siteSettings?.blockedTerms || []).join('\n'),
+    requireApprovalNewUsers: Boolean(siteSettings?.requireApprovalNewUsers),
+    newUserApprovalDays: siteSettings?.newUserApprovalDays ?? 7,
+    approvalFlaggedKeywordsText: (siteSettings?.approvalFlaggedKeywords || []).join('\n'),
+    newMemberDailyGuideCap: siteSettings?.newMemberDailyGuideCap ?? 0,
+    newMemberCapDays: siteSettings?.newMemberCapDays ?? 7,
+    blockedEmailDomainsText: (siteSettings?.blockedEmailDomains || []).join('\n'),
+    flagExternalLinks: Boolean(siteSettings?.flagExternalLinks),
+    preventDuplicatePosts: siteSettings?.preventDuplicatePosts !== false,
+    heroHeadline: siteSettings?.heroHeadline || '',
+    heroSubtitle: siteSettings?.heroSubtitle || '',
+    showLeaderboardSection: siteSettings?.showLeaderboardSection !== false,
+    showWalletSavings: siteSettings?.showWalletSavings !== false,
+    termsOverride: siteSettings?.termsOverride || '',
+    privacyOverride: siteSettings?.privacyOverride || '',
   });
   const [savingSettings, setSavingSettings] = useState(false);
   const [settingsSavedNote, setSettingsSavedNote] = useState<string | null>(null);
@@ -274,7 +327,12 @@ export function AdminDashboardView({
     setLoading(true);
     setErrorMsg(null);
     try {
-      const data = await adminFetchDashboardData();
+      const [data, nextTrash, nextQueue, nextTemplates] = await Promise.all([
+        adminFetchDashboardData(),
+        fetchTrashItems().catch(() => [] as AdminTrashItem[]),
+        fetchApprovalQueue().catch(() => [] as ApprovalQueueItem[]),
+        fetchModerationTemplates().catch(() => [] as ModerationTemplate[]),
+      ]);
       setUsers(data.users);
       setPrivateUsers(data.privateUsers);
       setAdmins(data.admins);
@@ -287,6 +345,9 @@ export function AdminDashboardView({
       setWalletSavings(data.walletSavings);
       setAuditLogs(data.auditLogs);
       setCounts(data.counts);
+      setTrashItems(nextTrash);
+      setApprovalQueue(nextQueue);
+      setModerationTemplates(nextTemplates);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Failed to load admin records.');
     } finally {
@@ -327,6 +388,20 @@ export function AdminDashboardView({
         contactEmail: siteSettings.contactEmail || '',
         safetyNotice: siteSettings.safetyNotice || '',
         blockedTermsText: (siteSettings.blockedTerms || []).join('\n'),
+        requireApprovalNewUsers: Boolean(siteSettings.requireApprovalNewUsers),
+        newUserApprovalDays: siteSettings.newUserApprovalDays ?? 7,
+        approvalFlaggedKeywordsText: (siteSettings.approvalFlaggedKeywords || []).join('\n'),
+        newMemberDailyGuideCap: siteSettings.newMemberDailyGuideCap ?? 0,
+        newMemberCapDays: siteSettings.newMemberCapDays ?? 7,
+        blockedEmailDomainsText: (siteSettings.blockedEmailDomains || []).join('\n'),
+        flagExternalLinks: Boolean(siteSettings.flagExternalLinks),
+        preventDuplicatePosts: siteSettings.preventDuplicatePosts !== false,
+        heroHeadline: siteSettings.heroHeadline || '',
+        heroSubtitle: siteSettings.heroSubtitle || '',
+        showLeaderboardSection: siteSettings.showLeaderboardSection !== false,
+        showWalletSavings: siteSettings.showWalletSavings !== false,
+        termsOverride: siteSettings.termsOverride || '',
+        privacyOverride: siteSettings.privacyOverride || '',
       });
     }
   }, [siteSettings]);
@@ -408,6 +483,12 @@ export function AdminDashboardView({
     const parsedBlockedTerms = normalizeBlockedTerms(
       siteControlsForm.blockedTermsText.split(/[\n,]+/g).map((t) => t.trim()),
     );
+    const parsedFlaggedKeywords = normalizeBlockedTerms(
+      siteControlsForm.approvalFlaggedKeywordsText.split(/[\n,]+/g).map((t) => t.trim()),
+    );
+    const parsedBlockedDomains = normalizeDomainList(
+      siteControlsForm.blockedEmailDomainsText.split(/[\n,]+/g).map((t) => t.trim()),
+    );
     try {
       await adminSaveSiteSettings(
         {
@@ -426,17 +507,33 @@ export function AdminDashboardView({
           contactEmail: siteControlsForm.contactEmail,
           safetyNotice: siteControlsForm.safetyNotice,
           blockedTerms: parsedBlockedTerms,
+          requireApprovalNewUsers: siteControlsForm.requireApprovalNewUsers,
+          newUserApprovalDays: siteControlsForm.newUserApprovalDays,
+          approvalFlaggedKeywords: parsedFlaggedKeywords,
+          newMemberDailyGuideCap: siteControlsForm.newMemberDailyGuideCap,
+          newMemberCapDays: siteControlsForm.newMemberCapDays,
+          blockedEmailDomains: parsedBlockedDomains,
+          flagExternalLinks: siteControlsForm.flagExternalLinks,
+          preventDuplicatePosts: siteControlsForm.preventDuplicatePosts,
+          heroHeadline: siteControlsForm.heroHeadline,
+          heroSubtitle: siteControlsForm.heroSubtitle,
+          showLeaderboardSection: siteControlsForm.showLeaderboardSection,
+          showWalletSavings: siteControlsForm.showWalletSavings,
+          termsOverride: siteControlsForm.termsOverride,
+          privacyOverride: siteControlsForm.privacyOverride,
         },
         firebaseUser.uid,
       );
       setSiteControlsForm((prev) => ({
         ...prev,
         blockedTermsText: parsedBlockedTerms.join('\n'),
+        approvalFlaggedKeywordsText: parsedFlaggedKeywords.join('\n'),
+        blockedEmailDomainsText: parsedBlockedDomains.join('\n'),
       }));
       await onRefreshSettings();
-      const summary = `Read-only: ${siteControlsForm.readOnlyMode ? 'ON' : 'OFF'}, Guides paused: ${siteControlsForm.pauseNewGuides ? 'ON' : 'OFF'}, Pinned: ${siteControlsForm.featuredGuideIds.length}, Blocked terms: ${parsedBlockedTerms.length}`;
+      const summary = `Read-only: ${siteControlsForm.readOnlyMode ? 'ON' : 'OFF'}, Approval hold: ${siteControlsForm.requireApprovalNewUsers ? 'ON' : 'OFF'}, Daily guide cap: ${siteControlsForm.newMemberDailyGuideCap}, Blocked terms: ${parsedBlockedTerms.length}, Blocked domains: ${parsedBlockedDomains.length}`;
       await recordAudit('settings_save', 'settings', 'site', 'Site Controls', summary);
-      const msg = `Site controls saved (${parsedBlockedTerms.length} blocked spam term${parsedBlockedTerms.length === 1 ? '' : 's'} active).`;
+      const msg = `Site controls saved (${parsedBlockedTerms.length} spam terms, ${parsedBlockedDomains.length} blocked domains).`;
       setSettingsSavedNote(msg);
       setStatusMsg(msg);
     } catch (err) {
@@ -847,6 +944,18 @@ export function AdminDashboardView({
     setErrorMsg(null);
     setStatusMsg(null);
     try {
+      for (const g of targets) {
+        await archiveToTrash({
+          itemType: 'guide',
+          itemId: g.id,
+          itemTitle: g.title,
+          parentId: g.problemId,
+          snapshot: g,
+          deletedBy: firebaseUser.uid,
+          deletedByName: profile?.username || 'Admin',
+          reason: 'Bulk deleted via Admin Console',
+        });
+      }
       const res = await adminBulkDeleteGuides(targets, {
         uid: firebaseUser.uid,
         name: profile?.username || 'Admin',
@@ -862,8 +971,8 @@ export function AdminDashboardView({
       await Promise.all([onRefreshCatalog(), loadAdminData()]);
       setStatusMsg(
         res.queuedForCleanup > 0
-          ? `Deleted ${res.deletedCount} guide(s). ${res.queuedForCleanup} file(s) queued for storage cleanup.`
-          : `Deleted ${res.deletedCount} guide(s).`,
+          ? `Moved ${res.deletedCount} guide(s) to 30-day Trash Bin. ${res.queuedForCleanup} file(s) queued for storage cleanup.`
+          : `Moved ${res.deletedCount} guide(s) to 30-day Trash Bin.`,
       );
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Failed to bulk delete guides.');
@@ -873,13 +982,25 @@ export function AdminDashboardView({
   }
 
   async function handleBulkDeleteSelectedComments() {
-    if (selectedCommentIds.length === 0) return;
+    if (selectedCommentIds.length === 0 || !firebaseUser) return;
     const targets = comments.filter((c) => selectedCommentIds.includes(c.id));
     if (targets.length === 0) return;
     setBulkBusy(true);
     setErrorMsg(null);
     setStatusMsg(null);
     try {
+      for (const c of targets) {
+        await archiveToTrash({
+          itemType: 'comment',
+          itemId: c.id,
+          itemTitle: `Comment by ${c.authorName}: ${c.body.slice(0, 60)}`,
+          parentId: c.guideId,
+          snapshot: c,
+          deletedBy: firebaseUser.uid,
+          deletedByName: profile?.username || 'Admin',
+          reason: 'Bulk deleted via Admin Console',
+        });
+      }
       const deleted = await adminBulkDeleteComments(targets);
       await recordAudit(
         'comment_bulk_delete',
@@ -890,7 +1011,7 @@ export function AdminDashboardView({
       );
       setSelectedCommentIds([]);
       await Promise.all([onRefreshCatalog(), loadAdminData()]);
-      setStatusMsg(`Deleted ${deleted} comment${deleted === 1 ? '' : 's'}.`);
+      setStatusMsg(`Moved ${deleted} comment${deleted === 1 ? '' : 's'} to 30-day Trash Bin.`);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Failed to bulk delete comments.');
     } finally {
@@ -918,6 +1039,8 @@ export function AdminDashboardView({
   const openReportsCount = reports.filter((r) => r.status === 'open').length;
   const openHelpCount = helpQuestions.filter((q) => q.status === 'open').length;
   const pendingCleanupCount = mediaCleanupQueue.length;
+  const pendingApprovalCount = approvalQueue.filter((q) => q.status === 'pending').length;
+  const trashCount = trashItems.length;
   const navGroups: Array<{
     group: string;
     items: Array<{
@@ -943,6 +1066,22 @@ export function AdminDashboardView({
           icon: Flag,
           alert: openReportsCount > 0,
         },
+        {
+          id: 'approval-queue',
+          label:
+            pendingApprovalCount > 0
+              ? `Approval Queue (${pendingApprovalCount})`
+              : 'Approval Queue',
+          icon: ClipboardCheck,
+          alert: pendingApprovalCount > 0,
+        },
+        {
+          id: 'trash-bin',
+          label: trashCount > 0 ? `Trash Bin (${trashCount})` : 'Trash Bin (30d)',
+          icon: Trash2,
+        },
+        { id: 'templates', label: 'Saved Templates', icon: FileText },
+        { id: 'mod-sla', label: 'Mod SLA & Workload', icon: Activity },
         {
           id: 'storage-cleanup',
           label:
@@ -977,6 +1116,12 @@ export function AdminDashboardView({
       group: 'System',
       items: [
         { id: 'settings', label: 'Site Controls', icon: SlidersHorizontal },
+        {
+          id: 'view-as',
+          label: viewAsRole.mode !== 'off' ? 'View As (Active)' : 'View As Preview',
+          icon: Eye,
+          alert: viewAsRole.mode !== 'off',
+        },
         { id: 'audit-log', label: 'Audit Log', icon: History },
         { id: 'data-health', label: 'Data Health & Sync', icon: Activity },
         { id: 'backups', label: 'Backups & Exports', icon: Download },
@@ -1351,6 +1496,7 @@ export function AdminDashboardView({
             <AdminBroadcastPanel
               users={users}
               moderators={moderators}
+              templates={moderationTemplates}
               onSendNotice={async ({ recipientIds, audienceLabel, type, title, body }) => {
                 const count = await adminSendNotifications({
                   recipientIds,
@@ -1368,6 +1514,214 @@ export function AdminDashboardView({
                   `${type === 'admin_warning' ? 'Warning' : 'Notice'}: "${title}" (${count} delivered)`,
                 );
                 return count;
+              }}
+            />
+          )}
+
+          {/* 1B2. PRE-PUBLISH APPROVAL QUEUE */}
+          {section === 'approval-queue' && (
+            <AdminApprovalQueuePanel
+              items={approvalQueue}
+              isAdmin={isAdmin}
+              busyId={governanceBusyId}
+              onApprove={async (item) => {
+                setGovernanceBusyId(item.id);
+                setErrorMsg(null);
+                try {
+                  await reviewApprovalItem(
+                    item,
+                    'approved',
+                    firebaseUser.uid,
+                    profile?.username || 'Admin',
+                  );
+                  await recordAudit(
+                    'approval_approve',
+                    item.itemType,
+                    item.id,
+                    item.title,
+                    `Approved post by ${item.authorName}`,
+                  );
+                  setStatusMsg(`Approved and published "${item.title}".`);
+                  await Promise.all([onRefreshCatalog(), loadAdminData()]);
+                } catch (err) {
+                  setErrorMsg(err instanceof Error ? err.message : 'Failed to approve item.');
+                } finally {
+                  setGovernanceBusyId(null);
+                }
+              }}
+              onReject={async (item) => {
+                setGovernanceBusyId(item.id);
+                setErrorMsg(null);
+                try {
+                  await reviewApprovalItem(
+                    item,
+                    'rejected',
+                    firebaseUser.uid,
+                    profile?.username || 'Admin',
+                  );
+                  await recordAudit(
+                    'approval_reject',
+                    item.itemType,
+                    item.id,
+                    item.title,
+                    `Rejected post by ${item.authorName}`,
+                  );
+                  setStatusMsg(`Rejected "${item.title}".`);
+                  await loadAdminData();
+                } catch (err) {
+                  setErrorMsg(err instanceof Error ? err.message : 'Failed to reject item.');
+                } finally {
+                  setGovernanceBusyId(null);
+                }
+              }}
+              onDelete={async (item) => {
+                setGovernanceBusyId(item.id);
+                try {
+                  await deleteApprovalItem(item.id);
+                  setApprovalQueue((prev) => prev.filter((q) => q.id !== item.id));
+                } catch (err) {
+                  setErrorMsg(err instanceof Error ? err.message : 'Failed to remove queue item.');
+                } finally {
+                  setGovernanceBusyId(null);
+                }
+              }}
+            />
+          )}
+
+          {/* 1B3. 30-DAY RECOVERABLE TRASH BIN */}
+          {section === 'trash-bin' && (
+            <AdminTrashBinPanel
+              items={trashItems}
+              busyId={governanceBusyId}
+              onRestore={async (item) => {
+                setGovernanceBusyId(item.id);
+                setErrorMsg(null);
+                try {
+                  await restoreTrashItem(item);
+                  await recordAudit(
+                    'trash_restore',
+                    item.itemType,
+                    item.itemId,
+                    item.itemTitle,
+                    'Restored from 30-day Trash Bin',
+                  );
+                  setStatusMsg(`Restored "${item.itemTitle}".`);
+                  await Promise.all([onRefreshCatalog(), loadAdminData()]);
+                } catch (err) {
+                  setErrorMsg(err instanceof Error ? err.message : 'Failed to restore item.');
+                } finally {
+                  setGovernanceBusyId(null);
+                }
+              }}
+              onPurge={async (item) => {
+                setGovernanceBusyId(item.id);
+                setErrorMsg(null);
+                try {
+                  await purgeTrashItem(item.id);
+                  await recordAudit(
+                    'trash_purge',
+                    item.itemType,
+                    item.itemId,
+                    item.itemTitle,
+                    'Permanently purged from Trash Bin',
+                  );
+                  setTrashItems((prev) => prev.filter((t) => t.id !== item.id));
+                  setStatusMsg(`Permanently purged "${item.itemTitle}".`);
+                } catch (err) {
+                  setErrorMsg(err instanceof Error ? err.message : 'Failed to purge item.');
+                } finally {
+                  setGovernanceBusyId(null);
+                }
+              }}
+              onPurgeExpired={async () => {
+                setGovernanceBusyId('trash-purge-expired');
+                setErrorMsg(null);
+                try {
+                  const removed = await purgeExpiredTrash(trashItems);
+                  setStatusMsg(`Purged ${removed} expired item${removed === 1 ? '' : 's'}.`);
+                  await loadAdminData();
+                } catch (err) {
+                  setErrorMsg(err instanceof Error ? err.message : 'Failed to purge expired items.');
+                } finally {
+                  setGovernanceBusyId(null);
+                }
+              }}
+            />
+          )}
+
+          {/* 1B4. CANNED WARNING & REMOVAL TEMPLATES */}
+          {section === 'templates' && (
+            <AdminTemplatesPanel
+              templates={moderationTemplates}
+              isAdmin={isAdmin}
+              busyId={governanceBusyId}
+              onSave={async (input) => {
+                setGovernanceBusyId('template-save');
+                try {
+                  const saved = await saveModerationTemplate({
+                    ...input,
+                    actorUid: firebaseUser.uid,
+                  });
+                  await recordAudit(
+                    'template_save',
+                    'template',
+                    saved.id,
+                    saved.label,
+                    saved.category,
+                  );
+                  setStatusMsg(`Saved template "${saved.label}".`);
+                  await loadAdminData();
+                } finally {
+                  setGovernanceBusyId(null);
+                }
+              }}
+              onDelete={async (tpl) => {
+                setGovernanceBusyId(tpl.id);
+                try {
+                  await deleteModerationTemplate(tpl.id);
+                  await recordAudit('template_delete', 'template', tpl.id, tpl.label, tpl.category);
+                  setModerationTemplates((prev) => prev.filter((t) => t.id !== tpl.id));
+                  setStatusMsg(`Deleted template "${tpl.label}".`);
+                } catch (err) {
+                  setErrorMsg(err instanceof Error ? err.message : 'Failed to delete template.');
+                } finally {
+                  setGovernanceBusyId(null);
+                }
+              }}
+            />
+          )}
+
+          {/* 1B5. MODERATOR SLA & WORKLOAD */}
+          {section === 'mod-sla' && (
+            <AdminModeratorSlaPanel
+              reports={reports}
+              auditLogs={auditLogs}
+              admins={admins}
+              moderators={moderators}
+              users={users}
+              onOpenReports={() => setSection('reports')}
+              onInspectUser={(uid) => setDossierUserId(uid)}
+            />
+          )}
+
+          {/* 1B6. VIEW AS ROLE PREVIEW */}
+          {section === 'view-as' && (
+            <AdminViewAsPanel
+              currentViewAs={viewAsRole}
+              moderators={moderators}
+              onSelectViewAs={(next) => {
+                onSetViewAsRole?.(next);
+                setStatusMsg(
+                  next.mode === 'off'
+                    ? 'Exited View As preview mode.'
+                    : `Preview mode active: ${
+                        next.mode === 'guest'
+                          ? 'Guest Visitor'
+                          : next.mode === 'new_member'
+                            ? 'New Member'
+                            : `Moderator (${next.moderatorName})`
+                      }. Use the top banner to exit anytime.`,
+                );
               }}
             />
           )}
@@ -1671,6 +2025,16 @@ export function AdminDashboardView({
                                     setStatusMsg(null);
                                     try {
                                       if (r.targetType === 'guide' && targetGuide) {
+                                        await archiveToTrash({
+                                          itemType: 'guide',
+                                          itemId: targetGuide.id,
+                                          itemTitle: targetGuide.title,
+                                          parentId: targetGuide.problemId,
+                                          snapshot: targetGuide,
+                                          deletedBy: firebaseUser.uid,
+                                          deletedByName: reviewerLabel,
+                                          reason: `Via report: ${r.reason}`,
+                                        });
                                         await deleteRepairGuide(targetGuide, {
                                           deletedByUid: firebaseUser.uid,
                                           deletedByName: reviewerLabel,
@@ -1678,6 +2042,16 @@ export function AdminDashboardView({
                                         });
                                         await recordAudit('guide_delete', 'guide', targetGuide.id, targetGuide.title, `Via report: ${r.reason}`);
                                       } else if (r.targetType === 'comment' && targetComment) {
+                                        await archiveToTrash({
+                                          itemType: 'comment',
+                                          itemId: targetComment.id,
+                                          itemTitle: `Comment by ${targetComment.authorName}: ${targetComment.body.slice(0, 60)}`,
+                                          parentId: targetComment.guideId,
+                                          snapshot: targetComment,
+                                          deletedBy: firebaseUser.uid,
+                                          deletedByName: reviewerLabel,
+                                          reason: `Via report: ${r.reason}`,
+                                        });
                                         await deleteGuideComment(targetComment);
                                         await recordAudit('comment_delete', 'comment', targetComment.id, targetComment.authorName, `Via report: ${r.reason}`);
                                       }
@@ -2877,12 +3251,24 @@ export function AdminDashboardView({
                       <button
                         type="button"
                         onClick={async () => {
+                          await archiveToTrash({
+                            itemType: 'guide',
+                            itemId: g.id,
+                            itemTitle: g.title,
+                            parentId: g.problemId,
+                            snapshot: g,
+                            deletedBy: firebaseUser.uid,
+                            deletedByName: profile?.username || 'Admin',
+                            reason: 'Deleted from Repair Guides tab',
+                          });
                           await deleteRepairGuide(g, {
                             deletedByUid: firebaseUser.uid,
                             deletedByName: profile?.username || 'Admin',
                             queueOnFailure: true,
                           });
+                          await recordAudit('guide_delete', 'guide', g.id, g.title, 'Moved to 30-day Trash Bin');
                           setSelectedGuideIds((prev) => prev.filter((id) => id !== g.id));
+                          setStatusMsg(`Moved "${g.title}" to 30-day Trash Bin.`);
                           await Promise.all([onRefreshCatalog(), loadAdminData()]);
                         }}
                         className="min-h-[36px] px-3 rounded-lg bg-red-500/10 text-xs text-red-300"
@@ -2988,8 +3374,20 @@ export function AdminDashboardView({
                       <button
                         type="button"
                         onClick={async () => {
+                          await archiveToTrash({
+                            itemType: 'comment',
+                            itemId: c.id,
+                            itemTitle: `Comment by ${c.authorName}: ${c.body.slice(0, 60)}`,
+                            parentId: c.guideId,
+                            snapshot: c,
+                            deletedBy: firebaseUser.uid,
+                            deletedByName: profile?.username || 'Admin',
+                            reason: 'Deleted from Q&A Comments tab',
+                          });
                           await deleteGuideComment(c);
+                          await recordAudit('comment_delete', 'comment', c.id, c.authorName, 'Moved to 30-day Trash Bin');
                           setSelectedCommentIds((prev) => prev.filter((id) => id !== c.id));
+                          setStatusMsg('Moved comment to 30-day Trash Bin.');
                           await loadAdminData();
                         }}
                         className="min-h-[36px] px-3 rounded-lg bg-red-500/10 text-xs text-red-300 shrink-0"

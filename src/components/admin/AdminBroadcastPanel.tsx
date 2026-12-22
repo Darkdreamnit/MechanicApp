@@ -9,6 +9,7 @@ import {
   Users,
 } from 'lucide-react';
 import {
+  type ModerationTemplate,
   type ModeratorRole,
   type UserPublicProfile,
   VALIDATION_LIMITS,
@@ -19,6 +20,7 @@ type AudienceType = 'single' | 'moderators' | 'all';
 interface AdminBroadcastPanelProps {
   users: UserPublicProfile[];
   moderators: Record<string, ModeratorRole>;
+  templates?: ModerationTemplate[];
   onSendNotice: (payload: {
     recipientIds: string[];
     audienceLabel: string;
@@ -31,6 +33,7 @@ interface AdminBroadcastPanelProps {
 export function AdminBroadcastPanel({
   users,
   moderators,
+  templates = [],
   onSendNotice,
 }: AdminBroadcastPanelProps) {
   const [audience, setAudience] = useState<AudienceType>('single');
@@ -235,6 +238,33 @@ export function AdminBroadcastPanel({
             </button>
           </div>
         </div>
+
+        {/* One-Click Canned Templates */}
+        {templates.length > 0 && (
+          <div className="space-y-2">
+            <label className="block text-xs font-bold uppercase tracking-wider text-slate-400">
+              Quick-Fill Template
+            </label>
+            <div className="flex flex-wrap gap-2">
+              {templates.map((tpl) => (
+                <button
+                  key={tpl.id}
+                  type="button"
+                  onClick={() => {
+                    setTitle(tpl.title.slice(0, VALIDATION_LIMITS.notificationTitleMax));
+                    setBody(tpl.body.slice(0, VALIDATION_LIMITS.notificationBodyMax));
+                    if (tpl.category === 'warning' || tpl.category === 'unsafe_removal') {
+                      setNoticeType('admin_warning');
+                    }
+                  }}
+                  className="px-2.5 py-1.5 rounded-lg bg-[#0B0D10] hover:bg-orange-500/15 border border-white/10 hover:border-orange-500/40 text-xs font-semibold text-slate-200 transition-colors cursor-pointer"
+                >
+                  {tpl.label}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
 
         {/* Title & Body */}
         <div className="space-y-1.5">

@@ -21,10 +21,19 @@ interface LegalPageViewProps {
   page: LegalPageType;
   onNavigatePage: (page: LegalPageType) => void;
   onBackHome: () => void;
+  termsOverride?: string;
+  privacyOverride?: string;
 }
 
-export function LegalPageView({ page, onNavigatePage, onBackHome }: LegalPageViewProps) {
+export function LegalPageView({
+  page,
+  onNavigatePage,
+  onBackHome,
+  termsOverride,
+  privacyOverride,
+}: LegalPageViewProps) {
   const isTerms = page === 'terms';
+  const activeOverride = (isTerms ? termsOverride : privacyOverride)?.trim() || '';
 
   function handleLegalLinkClick(
     event: React.MouseEvent<HTMLAnchorElement>,
@@ -104,7 +113,15 @@ export function LegalPageView({ page, onNavigatePage, onBackHome }: LegalPageVie
           </p>
         </header>
 
-        {isTerms ? <TermsContent /> : <PrivacyContent />}
+        {activeOverride ? (
+          <div className="text-sm text-slate-300 leading-relaxed whitespace-pre-wrap">
+            {activeOverride}
+          </div>
+        ) : isTerms ? (
+          <TermsContent />
+        ) : (
+          <PrivacyContent />
+        )}
 
         <footer className="pt-5 border-t border-white/10 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-slate-400">
           <span>

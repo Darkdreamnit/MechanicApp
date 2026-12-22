@@ -716,6 +716,28 @@
             "maxLength": 80
           }
         },
+        "requireApprovalNewUsers": { "type": "boolean" },
+        "newUserApprovalDays": { "type": "number", "minimum": 0, "maximum": 90 },
+        "approvalFlaggedKeywords": {
+          "type": "array",
+          "maxItems": 100,
+          "items": { "type": "string", "maxLength": 80 }
+        },
+        "newMemberDailyGuideCap": { "type": "number", "minimum": 0, "maximum": 50 },
+        "newMemberCapDays": { "type": "number", "minimum": 0, "maximum": 90 },
+        "blockedEmailDomains": {
+          "type": "array",
+          "maxItems": 100,
+          "items": { "type": "string", "maxLength": 80 }
+        },
+        "flagExternalLinks": { "type": "boolean" },
+        "preventDuplicatePosts": { "type": "boolean" },
+        "heroHeadline": { "type": "string", "maxLength": 140 },
+        "heroSubtitle": { "type": "string", "maxLength": 280 },
+        "showLeaderboardSection": { "type": "boolean" },
+        "showWalletSavings": { "type": "boolean" },
+        "termsOverride": { "type": "string", "maxLength": 20000 },
+        "privacyOverride": { "type": "string", "maxLength": 20000 },
         "updatedBy": {
           "type": "string",
           "maxLength": 128
@@ -1491,6 +1513,18 @@
     "/audit_logs/{logId}": {
       "schema": { "$ref": "#/entities/AuditLog" },
       "description": "Chronological admin and moderator action history; staff can append their own entries, only admins can read or purge."
+    },
+    "/admin_trash/{trashId}": {
+      "schema": { "type": "object" },
+      "description": "30-day recoverable soft-delete snapshots for guides, comments, and Q&A threads."
+    },
+    "/approval_queue/{queueId}": {
+      "schema": { "type": "object" },
+      "description": "Pre-publish holding queue for new-account or flagged submissions awaiting staff review."
+    },
+    "/moderation_templates/{templateId}": {
+      "schema": { "type": "object" },
+      "description": "Reusable warning, rejection, and removal message templates managed by admins."
     }
   }
 }

@@ -6,28 +6,57 @@ import {
   Camera,
   CheckCircle2,
   Compass,
+  Cpu,
+  DollarSign,
   Edit3,
+  Flame,
+  HelpCircle,
+  Lock,
   LogOut,
   ShieldCheck,
   Star,
   ThumbsUp,
   Trash2,
+  Trophy,
+  Wrench,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import {
+  type BadgeId,
+  type CommunityActivitySnapshot,
+  computeSingleMemberStats,
+  evaluateMemberBadges,
+  fetchCommunityActivitySnapshot,
+} from '../services/achievementsService';
 import { getUserPublicProfile } from '../services/firestoreService';
 import { deleteStoredMedia, uploadRepairPhoto } from '../services/uploadService';
 import { MediaImage } from './MediaImage';
 import {
   type AccountType,
+  type HelpQuestion,
+  type Problem,
   type RepairGuide,
   type UserPublicProfile,
   VALIDATION_LIMITS,
   type WalletSavingsSummary,
 } from '../types/repair';
 
+const PROFILE_BADGE_ICONS: Record<BadgeId, React.ComponentType<{ className?: string }>> = {
+  first_fix: Wrench,
+  obd_detective: Cpu,
+  savings_1k: DollarSign,
+  five_solved: CheckCircle2,
+  helpful_10: ThumbsUp,
+  verified_fix: ShieldCheck,
+  torque_master: Flame,
+  pit_crew: HelpCircle,
+};
+
 interface ProfileViewProps {
   viewingUid: string | null;
   guides: RepairGuide[];
+  problems?: Problem[];
+  helpQuestions?: HelpQuestion[];
   walletSavingsSummary?: WalletSavingsSummary;
   onBackToOwnProfile: () => void;
   onOpenGuide: (guide: RepairGuide) => void;
@@ -37,11 +66,14 @@ interface ProfileViewProps {
   onOpenAdmin?: () => void;
   onOpenModerator?: () => void;
   onOpenQuickTour?: () => void;
+  onOpenLeaderboard?: () => void;
 }
 
 export function ProfileView({
   viewingUid,
   guides,
+  problems = [],
+  helpQuestions = [],
   walletSavingsSummary,
   onBackToOwnProfile,
   onOpenGuide,
@@ -51,6 +83,7 @@ export function ProfileView({
   onOpenAdmin,
   onOpenModerator,
   onOpenQuickTour,
+  onOpenLeaderboard,
 }: ProfileViewProps) {
   const {
     firebaseUser,
@@ -66,6 +99,10 @@ export function ProfileView({
 
   const [viewedProfile, setViewedProfile] = useState<UserPublicProfile | null>(null);
   const [loadingProfile, setLoadingProfile] = useState(false);
+  const [communityActivity, setCommunityActivity] = useState<CommunityActivitySnapshot>({
+    helpAnswers: [],
+    walletSavings: [],
+  });
 
   const [editing, setEditing] = useState(false);
   const [username, setUsername] = useState('');
@@ -100,12 +137,35 @@ export function ProfileView({
     };
   }, [viewingUid, ownProfile]);
 
+  useEffect(() => {
+    let mounted = true;
+    fetchCommunityActivitySnapshot().then((snap) => {
+      if (mounted) setCommunityActivity(snap);
+    });
+    return () => {
+      mounted = false;
+    };
+  }, []);
+
   const authoredGuides = useMemo(() => {
     if (!activeProfile) return [];
     return guides
       .filter((g) => g.authorId === activeProfile.uid)
       .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
   }, [guides, activeProfile]);
+
+  const evaluatedBadges = useMemo(() => {
+    if (!activeProfile) return [];
+    const stats = computeSingleMemberStats({
+      uid: activeProfile.uid,
+      guides,
+      problems,
+      helpQuestions,
+      helpAnswers: communityActivity.helpAnswers,
+      walletSavings: communityActivity.walletSavings,
+    });
+    return evaluateMemberBadges(stats);
+  }, [activeProfile, guides, problems, helpQuestions, communityActivity]);
 
   if (isViewingOwn && !firebaseUser) {
     return (
@@ -410,6 +470,85 @@ export function ProfileView({
             </div>
           </div>
         </div>
+
+        {/* Achievement Badges */}
+        {evaluatedBadges.length > 0 && (
+          <div className="pt-5 border-t border-white/10 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Trophy className="w-4 h-4 text-orange-400" />
+                <h2 className="text-sm font-bold text-white">
+                  Achievement Badges ({evaluatedBadges.filter((b) => b.unlocked).length}/
+                  {evaluatedBadges.length})
+                </h2>
+              </div>
+              {onOpenLeaderboard && (
+                <button
+                  type="button"
+                  onClick={onOpenLeaderboard}
+                  className="text-xs font-semibold text-orange-400 hover:underline cursor-pointer"
+                >
+                  View Top Wrench Leaderboard →
+                </button>
+              )}
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+              {evaluatedBadges.map((b) => {
+                const Icon = PROFILE_BADGE_ICONS[b.id];
+                return (
+                  <div
+                    key={b.id}
+                    className={`rounded-xl border p-3 space-y-2 transition-colors ${
+                      b.unlocked
+                        ? 'bg-orange-500/10 border-orange-500/40'
+                        : 'bg-[#0B0D10] border-white/10 opacity-75'
+                    }`}
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div
+                        className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${
+                          b.unlocked
+                            ? 'bg-orange-500/20 text-orange-300'
+                            : 'bg-white/5 text-slate-500'
+                        }`}
+                      >
+                        <Icon className="w-3.5 h-3.5" />
+                      </div>
+                      {b.unlocked ? (
+                        <span className="text-[10px] font-bold text-emerald-300 uppercase">
+                          Earned
+                        </span>
+                      ) : (
+                        <Lock className="w-3 h-3 text-slate-600 mt-1" />
+                      )}
+                    </div>
+                    <div>
+                      <div className="text-xs font-bold text-white">{b.title}</div>
+                      <div className="text-[10px] text-slate-400 leading-snug mt-0.5">
+                        {b.description}
+                      </div>
+                    </div>
+                    <div className="space-y-1">
+                      <div className="h-1.5 rounded-full bg-black/50 overflow-hidden">
+                        <div
+                          className={`h-full rounded-full ${
+                            b.unlocked ? 'bg-orange-400' : 'bg-slate-600'
+                          }`}
+                          style={{ width: `${b.pct}%` }}
+                        />
+                      </div>
+                      <div className="text-[10px] text-slate-400 tabular-nums">
+                        {b.unit === '$ saved'
+                          ? `$${b.current.toLocaleString()} / $${b.target.toLocaleString()}`
+                          : `${b.current} / ${b.target} ${b.unit}`}
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
 
         {/* Inline Profile Editor */}
         {editing && isViewingOwn && (

@@ -55,6 +55,12 @@ const ACTION_LABELS: Record<string, string> = {
   data_export: 'Exported backup / CSV',
   bulk_import_vehicles: 'Bulk imported vehicles CSV',
   bulk_import_problems: 'Bulk imported problems CSV',
+  trash_restore: 'Restored item from Trash Bin',
+  trash_purge: 'Permanently purged trash item',
+  approval_approve: 'Approved & published queued post',
+  approval_reject: 'Rejected queued post',
+  template_save: 'Saved moderation template',
+  template_delete: 'Deleted moderation template',
 };
 
 function formatTimestamp(iso: string): string {

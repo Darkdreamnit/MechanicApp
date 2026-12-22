@@ -28,6 +28,7 @@ import {
   mapWalletSaving,
   mergeModeratorPermissions,
   normalizeBlockedTerms,
+  normalizeDomainList,
   setCachedBlockedTerms,
   setCachedSiteControls,
   toIsoString,
@@ -589,11 +590,27 @@ export async function adminSaveSiteSettings(
     contactEmail?: string;
     safetyNotice?: string;
     blockedTerms?: string[];
+    requireApprovalNewUsers?: boolean;
+    newUserApprovalDays?: number;
+    approvalFlaggedKeywords?: string[];
+    newMemberDailyGuideCap?: number;
+    newMemberCapDays?: number;
+    blockedEmailDomains?: string[];
+    flagExternalLinks?: boolean;
+    preventDuplicatePosts?: boolean;
+    heroHeadline?: string;
+    heroSubtitle?: string;
+    showLeaderboardSection?: boolean;
+    showWalletSavings?: boolean;
+    termsOverride?: string;
+    privacyOverride?: string;
   },
   adminUid: string,
 ): Promise<void> {
   const path = 'settings/site';
   const cleanBlockedTerms = normalizeBlockedTerms(settings.blockedTerms || []);
+  const cleanApprovalKeywords = normalizeBlockedTerms(settings.approvalFlaggedKeywords || []);
+  const cleanBlockedDomains = normalizeDomainList(settings.blockedEmailDomains || []);
   const cleanTone: AnnouncementTone =
     settings.announcementTone === 'warning' || settings.announcementTone === 'urgent'
       ? settings.announcementTone
@@ -621,6 +638,23 @@ export async function adminSaveSiteSettings(
   const pauseNewGuides = Boolean(settings.pauseNewGuides);
   const pauseNewComments = Boolean(settings.pauseNewComments);
   const pauseNewQuestions = Boolean(settings.pauseNewQuestions);
+  const requireApprovalNewUsers = Boolean(settings.requireApprovalNewUsers);
+  const newUserApprovalDays = Math.min(
+    365,
+    Math.max(0, Math.round(Number(settings.newUserApprovalDays ?? 7))),
+  );
+  const newMemberDailyGuideCap = Math.min(
+    100,
+    Math.max(0, Math.round(Number(settings.newMemberDailyGuideCap ?? 0))),
+  );
+  const newMemberCapDays = Math.min(
+    365,
+    Math.max(0, Math.round(Number(settings.newMemberCapDays ?? 7))),
+  );
+  const flagExternalLinks = Boolean(settings.flagExternalLinks);
+  const preventDuplicatePosts = settings.preventDuplicatePosts !== false;
+  const showLeaderboardSection = settings.showLeaderboardSection !== false;
+  const showWalletSavings = settings.showWalletSavings !== false;
 
   try {
     await setDoc(doc(db, 'settings', 'site'), {
@@ -639,6 +673,20 @@ export async function adminSaveSiteSettings(
       contactEmail: clampStr(settings.contactEmail || '', VALIDATION_LIMITS.contactEmailMax),
       safetyNotice: clampStr(settings.safetyNotice || '', VALIDATION_LIMITS.safetyNoticeMax),
       blockedTerms: cleanBlockedTerms,
+      requireApprovalNewUsers,
+      newUserApprovalDays,
+      approvalFlaggedKeywords: cleanApprovalKeywords,
+      newMemberDailyGuideCap,
+      newMemberCapDays,
+      blockedEmailDomains: cleanBlockedDomains,
+      flagExternalLinks,
+      preventDuplicatePosts,
+      heroHeadline: clampStr(settings.heroHeadline || '', VALIDATION_LIMITS.heroHeadlineMax),
+      heroSubtitle: clampStr(settings.heroSubtitle || '', VALIDATION_LIMITS.heroSubtitleMax),
+      showLeaderboardSection,
+      showWalletSavings,
+      termsOverride: clampStr(settings.termsOverride || '', VALIDATION_LIMITS.legalOverrideMax),
+      privacyOverride: clampStr(settings.privacyOverride || '', VALIDATION_LIMITS.legalOverrideMax),
       updatedBy: adminUid,
       updatedAt: serverTimestamp(),
     });
@@ -648,6 +696,14 @@ export async function adminSaveSiteSettings(
       pauseNewGuides,
       pauseNewComments,
       pauseNewQuestions,
+      requireApprovalNewUsers,
+      newUserApprovalDays,
+      approvalFlaggedKeywords: cleanApprovalKeywords,
+      newMemberDailyGuideCap,
+      newMemberCapDays,
+      blockedEmailDomains: cleanBlockedDomains,
+      flagExternalLinks,
+      preventDuplicatePosts,
     });
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, path);

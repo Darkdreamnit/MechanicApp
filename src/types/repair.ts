@@ -117,6 +117,12 @@ export const VALIDATION_LIMITS = {
   safetyNoticeMax: 320,
   auditLabelMax: 160,
   auditDetailsMax: 400,
+  heroHeadlineMax: 140,
+  heroSubtitleMax: 280,
+  legalOverrideMax: 20000,
+  templateLabelMax: 80,
+  templateTitleMax: 140,
+  templateBodyMax: 600,
 } as const;
 
 export type SymptomTag =
@@ -453,6 +459,20 @@ export interface SiteSettings {
   contactEmail?: string;
   safetyNotice?: string;
   blockedTerms?: string[];
+  requireApprovalNewUsers?: boolean;
+  newUserApprovalDays?: number;
+  approvalFlaggedKeywords?: string[];
+  newMemberDailyGuideCap?: number;
+  newMemberCapDays?: number;
+  blockedEmailDomains?: string[];
+  flagExternalLinks?: boolean;
+  preventDuplicatePosts?: boolean;
+  heroHeadline?: string;
+  heroSubtitle?: string;
+  showLeaderboardSection?: boolean;
+  showWalletSavings?: boolean;
+  termsOverride?: string;
+  privacyOverride?: string;
   updatedBy: string;
   updatedAt: string;
 }
@@ -596,3 +616,58 @@ export interface AuditLogEntry {
   details: string;
   createdAt: string;
 }
+
+export type TrashItemType = 'guide' | 'comment' | 'help_question' | 'help_answer';
+
+export interface AdminTrashItem {
+  id: string;
+  itemType: TrashItemType;
+  itemId: string;
+  itemTitle: string;
+  parentId: string;
+  snapshotJson: string;
+  deletedBy: string;
+  deletedByName: string;
+  reason: string;
+  expiresAt: string;
+  createdAt: string;
+}
+
+export type ApprovalItemType = 'guide' | 'comment' | 'help_question';
+
+export interface ApprovalQueueItem {
+  id: string;
+  itemType: ApprovalItemType;
+  title: string;
+  summary: string;
+  vehicleId: string;
+  vehicleLabel: string;
+  authorId: string;
+  authorName: string;
+  reason: string;
+  payloadJson: string;
+  status: 'pending' | 'approved' | 'rejected';
+  reviewedBy: string;
+  reviewedByName: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type ModerationTemplateCategory = 'warning' | 'report_reject' | 'unsafe_removal' | 'general';
+
+export interface ModerationTemplate {
+  id: string;
+  category: ModerationTemplateCategory;
+  label: string;
+  title: string;
+  body: string;
+  createdBy: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type ViewAsRoleState =
+  | { mode: 'off' }
+  | { mode: 'guest' }
+  | { mode: 'new_member' }
+  | { mode: 'moderator'; moderatorUid: string; moderatorName: string };
