@@ -28,18 +28,35 @@ import {
   evaluateMemberBadges,
   fetchCommunityActivitySnapshot,
 } from '../services/achievementsService';
+import {
+  fetchMyAppeals,
+  fetchUserCustomBadges,
+  submitMemberAppeal,
+} from '../services/adminControlsService';
 import { getUserPublicProfile } from '../services/firestoreService';
 import { deleteStoredMedia, uploadRepairPhoto } from '../services/uploadService';
 import { MediaImage } from './MediaImage';
 import {
   type AccountType,
+  type AppealType,
+  type CustomBadgeAward,
   type HelpQuestion,
+  type MemberAppeal,
   type Problem,
   type RepairGuide,
   type UserPublicProfile,
   VALIDATION_LIMITS,
   type WalletSavingsSummary,
 } from '../types/repair';
+
+const SPECIAL_BADGE_STYLES: Record<string, string> = {
+  orange: 'bg-orange-500/15 border-orange-500/35 text-orange-300',
+  sky: 'bg-sky-500/15 border-sky-500/35 text-sky-300',
+  emerald: 'bg-emerald-500/15 border-emerald-500/35 text-emerald-300',
+  purple: 'bg-purple-500/15 border-purple-500/35 text-purple-300',
+  amber: 'bg-amber-500/15 border-amber-500/35 text-amber-300',
+  rose: 'bg-rose-500/15 border-rose-500/35 text-rose-300',
+};
 
 const PROFILE_BADGE_ICONS: Record<BadgeId, React.ComponentType<{ className?: string }>> = {
   first_fix: Wrench,
@@ -114,6 +131,14 @@ export function ProfileView({
   const [saveBusy, setSaveBusy] = useState(false);
   const [avatarUploading, setAvatarUploading] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+  const [customBadges, setCustomBadges] = useState<CustomBadgeAward[]>([]);
+  const [myAppeals, setMyAppeals] = useState<MemberAppeal[]>([]);
+  const [appealOpen, setAppealOpen] = useState(false);
+  const [appealType, setAppealType] = useState<AppealType>('general');
+  const [appealRefId, setAppealRefId] = useState('');
+  const [appealMessage, setAppealMessage] = useState('');
+  const [appealBusy, setAppealBusy] = useState(false);
+  const [appealFeedback, setAppealFeedback] = useState<string | null>(null);
 
   const isViewingOwn = !viewingUid || (ownProfile && viewingUid === ownProfile.uid);
   const activeProfile = isViewingOwn ? ownProfile : viewedProfile;
@@ -146,6 +171,41 @@ export function ProfileView({
       mounted = false;
     };
   }, []);
+
+  useEffect(() => {
+    if (!activeProfile?.uid) {
+      setCustomBadges([]);
+      return;
+    }
+    let mounted = true;
+    fetchUserCustomBadges(activeProfile.uid).then((list) => {
+      if (mounted) setCustomBadges(list);
+    });
+    return () => {
+      mounted = false;
+    };
+  }, [activeProfile?.uid]);
+
+  useEffect(() => {
+    if (!isViewingOwn || !ownProfile?.uid) {
+      setMyAppeals([]);
+      return;
+    }
+    let mounted = true;
+    fetchMyAppeals(ownProfile.uid).then((list) => {
+      if (mounted) setMyAppeals(list);
+    });
+    if (ownProfile.isSuspended) {
+      setAppealType('suspension');
+      setAppealOpen(true);
+    } else if (ownProfile.isMuted) {
+      setAppealType('mute');
+      setAppealOpen(true);
+    }
+    return () => {
+      mounted = false;
+    };
+  }, [isViewingOwn, ownProfile?.uid, ownProfile?.isSuspended, ownProfile?.isMuted]);
 
   const authoredGuides = useMemo(() => {
     if (!activeProfile) return [];
@@ -547,6 +607,180 @@ export function ProfileView({
                 );
               })}
             </div>
+          </div>
+        )}
+
+        {/* Admin-Awarded Special Badges */}
+        {customBadges.length > 0 && (
+          <div className="pt-4 border-t border-white/10 space-y-2.5">
+            <div className="flex items-center gap-2">
+              <Award className="w-4 h-4 text-amber-400" />
+              <h2 className="text-sm font-bold text-white">Special Recognition Badges</h2>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {customBadges.map((cb) => (
+                <div
+                  key={cb.id}
+                  title={cb.description || cb.label}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-bold ${
+                    SPECIAL_BADGE_STYLES[cb.accent] || SPECIAL_BADGE_STYLES.orange
+                  }`}
+                >
+                  <Award className="w-3.5 h-3.5" />
+                  <span>{cb.label}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* Member Appeal & Help Inbox Card (own profile only) */}
+        {isViewingOwn && ownProfile && (
+          <div
+            className={`pt-4 border-t border-white/10 space-y-3 ${
+              ownProfile.isSuspended || ownProfile.isMuted ? 'rounded-xl bg-amber-500/5 border border-amber-500/30 p-4 mt-4' : ''
+            }`}
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="space-y-0.5">
+                <h2 className="text-sm font-bold text-white flex items-center gap-2">
+                  <HelpCircle className="w-4 h-4 text-orange-400" />
+                  {ownProfile.isSuspended
+                    ? 'Account Suspended — Submit an Appeal'
+                    : ownProfile.isMuted
+                      ? 'Account Muted — Submit an Appeal'
+                      : 'Appeals & Help Inbox'}
+                </h2>
+                <p className="text-[11px] text-slate-400">
+                  Appeal a suspension, mute, or rejected post directly to site staff.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setAppealOpen((v) => !v)}
+                className="px-3 py-1.5 rounded-lg bg-[#1D2432] hover:bg-[#273145] text-xs font-semibold text-white cursor-pointer"
+              >
+                {appealOpen ? 'Hide Form' : 'Submit Appeal'}
+              </button>
+            </div>
+
+            {appealFeedback && (
+              <div className="p-2.5 rounded-lg bg-emerald-500/10 border border-emerald-500/30 text-xs text-emerald-200">
+                {appealFeedback}
+              </div>
+            )}
+
+            {appealOpen && (
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  setAppealBusy(true);
+                  setAppealFeedback(null);
+                  try {
+                    const created = await submitMemberAppeal({
+                      userId: ownProfile.uid,
+                      username: ownProfile.username,
+                      appealType,
+                      referenceId: appealRefId.trim(),
+                      message: appealMessage.trim(),
+                    });
+                    setMyAppeals((prev) => [created, ...prev]);
+                    setAppealMessage('');
+                    setAppealRefId('');
+                    setAppealFeedback('Your appeal has been sent to our staff inbox.');
+                  } catch (err) {
+                    setAppealFeedback(
+                      err instanceof Error ? err.message : 'Could not submit appeal.',
+                    );
+                  } finally {
+                    setAppealBusy(false);
+                  }
+                }}
+                className="rounded-xl bg-[#0B0D10] border border-white/10 p-4 space-y-3"
+              >
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <label className="space-y-1">
+                    <span className="text-[11px] font-semibold text-slate-400">Appeal Type</span>
+                    <select
+                      value={appealType}
+                      onChange={(e) => setAppealType(e.target.value as AppealType)}
+                      className="w-full h-10 px-3 rounded-xl bg-[#131720] border border-white/10 text-xs text-white"
+                    >
+                      <option value="suspension">Suspension Appeal</option>
+                      <option value="mute">Mute / Restriction Appeal</option>
+                      <option value="rejected_post">Rejected Post Appeal</option>
+                      <option value="general">General Help Request</option>
+                    </select>
+                  </label>
+                  <label className="space-y-1">
+                    <span className="text-[11px] font-semibold text-slate-400">
+                      Reference ID (optional)
+                    </span>
+                    <input
+                      type="text"
+                      maxLength={100}
+                      value={appealRefId}
+                      onChange={(e) => setAppealRefId(e.target.value)}
+                      placeholder="Guide or post ID"
+                      className="w-full h-10 px-3 rounded-xl bg-[#131720] border border-white/10 text-xs text-white"
+                    />
+                  </label>
+                </div>
+                <textarea
+                  rows={3}
+                  required
+                  minLength={10}
+                  maxLength={800}
+                  value={appealMessage}
+                  onChange={(e) => setAppealMessage(e.target.value)}
+                  placeholder="Briefly explain why this decision should be reviewed..."
+                  className="w-full p-3 rounded-xl bg-[#131720] border border-white/10 text-xs text-white placeholder:text-slate-500"
+                />
+                <div className="flex justify-end">
+                  <button
+                    type="submit"
+                    disabled={appealBusy}
+                    className="min-h-[38px] px-4 rounded-xl bg-[#F97316] hover:bg-[#EA580C] disabled:opacity-50 text-slate-950 text-xs font-bold cursor-pointer"
+                  >
+                    {appealBusy ? 'Sending...' : 'Send Appeal to Staff'}
+                  </button>
+                </div>
+              </form>
+            )}
+
+            {myAppeals.length > 0 && (
+              <div className="space-y-2">
+                {myAppeals.slice(0, 5).map((a) => (
+                  <div
+                    key={a.id}
+                    className="rounded-xl bg-[#0B0D10] border border-white/10 p-3 text-xs space-y-1.5"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-bold text-white capitalize">
+                        {a.appealType.replace('_', ' ')}
+                      </span>
+                      <span
+                        className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
+                          a.status === 'approved'
+                            ? 'bg-emerald-500/15 text-emerald-300'
+                            : a.status === 'dismissed'
+                              ? 'bg-slate-500/20 text-slate-300'
+                              : 'bg-amber-500/15 text-amber-300'
+                        }`}
+                      >
+                        {a.status}
+                      </span>
+                    </div>
+                    <p className="text-slate-400">{a.message}</p>
+                    {a.adminReply && (
+                      <div className="pt-1.5 border-t border-white/10 text-blue-200">
+                        <span className="font-bold">Staff reply:</span> {a.adminReply}
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         )}
 

@@ -473,6 +473,7 @@ export interface SiteSettings {
   showWalletSavings?: boolean;
   termsOverride?: string;
   privacyOverride?: string;
+  leaderboardExcludedUids?: string[];
   updatedBy: string;
   updatedAt: string;
 }
@@ -671,3 +672,122 @@ export type ViewAsRoleState =
   | { mode: 'guest' }
   | { mode: 'new_member' }
   | { mode: 'moderator'; moderatorUid: string; moderatorName: string };
+
+export type AppealType = 'suspension' | 'mute' | 'rejected_post' | 'general';
+
+export interface MemberAppeal {
+  id: string;
+  userId: string;
+  username: string;
+  appealType: AppealType;
+  referenceId: string;
+  message: string;
+  status: 'open' | 'approved' | 'dismissed';
+  adminReply: string;
+  reviewedBy: string;
+  reviewedByName: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type EscalationTriggerType =
+  | 'guide_reports_threshold'
+  | 'user_warnings_30d'
+  | 'unsafe_report_flag';
+
+export type EscalationActionType =
+  | 'flag_for_review'
+  | 'auto_mute_user'
+  | 'escalate_admins';
+
+export interface EscalationRule {
+  id: string;
+  name: string;
+  enabled: boolean;
+  triggerType: EscalationTriggerType;
+  threshold: number;
+  actionType: EscalationActionType;
+  notifyAdmins: boolean;
+  createdBy: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type BadgeAccent = 'orange' | 'sky' | 'emerald' | 'purple' | 'amber' | 'rose';
+
+export interface CustomBadgeAward {
+  id: string;
+  userId: string;
+  label: string;
+  accent: BadgeAccent;
+  description: string;
+  awardedBy: string;
+  awardedByName: string;
+  createdAt: string;
+}
+
+export const PRESET_SPECIAL_BADGES: Array<{
+  label: string;
+  accent: BadgeAccent;
+  description: string;
+}> = [
+  { label: 'Founding Member', accent: 'amber', description: 'Joined and supported WrenchItGuide early on.' },
+  { label: 'Audi Specialist', accent: 'sky', description: 'Recognized deep expertise with Audi platforms.' },
+  { label: 'Shop Verified', accent: 'emerald', description: 'Verified professional technician or shop.' },
+  { label: 'Beta Tester', accent: 'purple', description: 'Helped test and refine new site features.' },
+  { label: 'Safety Steward', accent: 'rose', description: 'Consistently promotes safe DIY repair practices.' },
+  { label: 'Top Wrench Champ', accent: 'orange', description: 'Monthly Top Wrench leaderboard champion.' },
+];
+
+export interface LeaderboardWinnerSnapshotEntry {
+  uid: string;
+  username: string;
+  score: number;
+  rank: number;
+}
+
+export interface LeaderboardSnapshot {
+  id: string;
+  periodKey: string;
+  periodLabel: string;
+  category: 'overall' | 'authors' | 'helpers';
+  winnersJson: string;
+  winners: LeaderboardWinnerSnapshotEntry[];
+  archivedBy: string;
+  createdAt: string;
+}
+
+export type StaffNoteTargetType = 'user' | 'guide' | 'problem' | 'report';
+
+export interface StaffNote {
+  id: string;
+  targetType: StaffNoteTargetType;
+  targetId: string;
+  targetLabel: string;
+  body: string;
+  authorId: string;
+  authorName: string;
+  authorRole: 'admin' | 'moderator';
+  createdAt: string;
+}
+
+export const CONTENT_QUALITY_TAG_OPTIONS: Array<{ id: string; label: string; style: string }> = [
+  { id: 'missing_torque', label: 'Missing Torque Specs', style: 'bg-amber-500/15 border-amber-500/35 text-amber-200' },
+  { id: 'needs_photos', label: 'Needs Photos', style: 'bg-sky-500/15 border-sky-500/35 text-sky-200' },
+  { id: 'needs_fact_check', label: 'Needs Fact-Check', style: 'bg-red-500/15 border-red-500/35 text-red-200' },
+  { id: 'incomplete_parts', label: 'Incomplete Parts List', style: 'bg-purple-500/15 border-purple-500/35 text-purple-200' },
+  { id: 'safety_review', label: 'Safety Review', style: 'bg-rose-500/15 border-rose-500/35 text-rose-200' },
+  { id: 'hidden_pending_review', label: 'Hidden / Review Flag', style: 'bg-red-600/20 border-red-500/45 text-red-200' },
+  { id: 'featured_candidate', label: 'Featured Candidate', style: 'bg-emerald-500/15 border-emerald-500/35 text-emerald-200' },
+];
+
+export interface ContentQualityTagRecord {
+  id: string;
+  targetType: 'guide' | 'problem';
+  targetId: string;
+  targetLabel: string;
+  tags: string[];
+  updatedBy: string;
+  updatedByName: string;
+  updatedAt: string;
+}

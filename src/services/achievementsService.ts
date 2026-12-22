@@ -278,9 +278,20 @@ export function buildLeaderboard(params: {
   walletSavings: WalletSaving[];
   period: LeaderboardPeriod;
   category: LeaderboardCategory;
+  excludedUids?: string[];
 }): { label: string; entries: LeaderboardEntry[] } {
-  const { guides, problems = [], helpQuestions, helpAnswers, walletSavings, period, category } = params;
+  const {
+    guides,
+    problems = [],
+    helpQuestions,
+    helpAnswers,
+    walletSavings,
+    period,
+    category,
+    excludedUids = [],
+  } = params;
   const { startMs, endMs, label } = getPeriodRange(period);
+  const excludedSet = new Set(excludedUids);
 
   const guideAuthorMap = new Map<string, string>();
   for (const g of guides) {
@@ -372,6 +383,7 @@ export function buildLeaderboard(params: {
   });
 
   const filtered = allEntries.filter((e) => {
+    if (excludedSet.has(e.uid)) return false;
     if (category === 'authors') return e.guidesCount > 0 || e.helpfulVotes > 0;
     if (category === 'helpers') return e.answersPosted > 0 || e.solvedThreads > 0;
     return e.overallScore > 0;

@@ -22,13 +22,15 @@ import {
   type LeaderboardCategory,
   type LeaderboardPeriod,
 } from '../services/achievementsService';
-import type { HelpQuestion, Problem, RepairGuide } from '../types/repair';
+import { fetchLeaderboardSnapshots } from '../services/adminControlsService';
+import type { HelpQuestion, LeaderboardSnapshot, Problem, RepairGuide } from '../types/repair';
 
 interface LeaderboardViewProps {
   guides: RepairGuide[];
   problems: Problem[];
   helpQuestions: HelpQuestion[];
   currentUserId?: string;
+  excludedUids?: string[];
   onOpenProfile: (uid: string) => void;
   onNavigateNeedsHelp: () => void;
   onOpenPostFix: () => void;
@@ -59,6 +61,7 @@ export function LeaderboardView({
   problems,
   helpQuestions,
   currentUserId,
+  excludedUids = [],
   onOpenProfile,
   onNavigateNeedsHelp,
   onOpenPostFix,
@@ -70,13 +73,16 @@ export function LeaderboardView({
     helpAnswers: [],
     walletSavings: [],
   });
+  const [archivedSnapshots, setArchivedSnapshots] = useState<LeaderboardSnapshot[]>([]);
 
   useEffect(() => {
     let mounted = true;
     setLoading(true);
-    fetchCommunityActivitySnapshot()
-      .then((data) => {
-        if (mounted) setSnapshot(data);
+    Promise.all([fetchCommunityActivitySnapshot(), fetchLeaderboardSnapshots()])
+      .then(([data, archived]) => {
+        if (!mounted) return;
+        setSnapshot(data);
+        setArchivedSnapshots(archived);
       })
       .finally(() => {
         if (mounted) setLoading(false);
@@ -96,8 +102,9 @@ export function LeaderboardView({
         walletSavings: snapshot.walletSavings,
         period,
         category,
+        excludedUids,
       }),
-    [guides, problems, helpQuestions, snapshot, period, category],
+    [guides, problems, helpQuestions, snapshot, period, category, excludedUids],
   );
 
   const scoreFor = (e: (typeof entries)[number]) =>
@@ -328,6 +335,51 @@ export function LeaderboardView({
             </div>
           </div>
         </div>
+      )}
+
+      {/* Archived Monthly Champions */}
+      {archivedSnapshots.length > 0 && (
+        <section className="space-y-3 pt-2">
+          <div>
+            <h2 className="text-base font-bold text-white flex items-center gap-2">
+              <Trophy className="w-4 h-4 text-amber-400" />
+              Past Monthly Champions
+            </h2>
+            <p className="text-xs text-slate-400 mt-0.5">
+              Officially archived Top Wrench podium winners from previous months.
+            </p>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+            {archivedSnapshots.slice(0, 6).map((snap) => (
+              <div
+                key={snap.id}
+                className="rounded-xl bg-[#131720] border border-amber-500/25 p-4 space-y-2.5"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-extrabold text-white">{snap.periodLabel}</span>
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-amber-300">
+                    {snap.category}
+                  </span>
+                </div>
+                <div className="space-y-1.5">
+                  {snap.winners.map((w) => (
+                    <button
+                      key={`${snap.id}_${w.uid}`}
+                      type="button"
+                      onClick={() => onOpenProfile(w.uid)}
+                      className="w-full flex items-center justify-between text-xs hover:text-orange-400 transition-colors cursor-pointer"
+                    >
+                      <span className="truncate font-semibold text-slate-200">
+                        #{w.rank} {w.username}
+                      </span>
+                      <span className="tabular-nums font-bold text-orange-400">{w.score}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
       )}
 
       {/* Unlockable Badges Showcase */}

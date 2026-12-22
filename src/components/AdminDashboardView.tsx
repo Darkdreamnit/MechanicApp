@@ -21,7 +21,9 @@ import {
   HardDrive,
   HelpCircle,
   History,
+  Inbox,
   KeyRound,
+  Lock,
   Megaphone,
   MessageSquare,
   RefreshCw,
@@ -29,11 +31,14 @@ import {
   Shield,
   ShieldCheck,
   SlidersHorizontal,
+  Sparkles,
   Trash2,
+  Trophy,
   Users,
   Volume2,
   VolumeX,
   Wrench,
+  Zap,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { isBootstrapAdminEmail } from '../lib/firebase';
@@ -60,6 +65,25 @@ import {
   saveModerationTemplate,
 } from '../services/adminGovernanceService';
 import {
+  archiveLeaderboardSnapshot,
+  awardCustomBadge,
+  createStaffNote,
+  deleteEscalationRule,
+  deleteLeaderboardSnapshot,
+  deleteMemberAppeal,
+  deleteStaffNote,
+  fetchAllAppeals,
+  fetchAllCustomBadges,
+  fetchContentQualityTags,
+  fetchEscalationRules,
+  fetchLeaderboardSnapshots,
+  fetchStaffNotes,
+  reviewMemberAppeal,
+  revokeCustomBadge,
+  saveContentQualityTags,
+  saveEscalationRule,
+} from '../services/adminControlsService';
+import {
   adminBulkDeleteComments,
   adminBulkDeleteGuides,
   adminClearAuditLogs,
@@ -68,6 +92,8 @@ import {
   adminDeleteUserRecords,
   adminDeleteVehicle,
   adminFetchDashboardData,
+  adminMergeProblems,
+  adminMergeVehicles,
   adminMigrateGuidePhotos,
   adminRecalculateReputations,
   adminSaveSiteSettings,
@@ -90,10 +116,15 @@ import {
   migrateFirestoreMediaToCloud,
   migrateLegacyUploadFromOrigin,
 } from '../services/uploadService';
+import { AdminAppealsInboxPanel } from './admin/AdminAppealsInboxPanel';
 import { AdminApprovalQueuePanel } from './admin/AdminApprovalQueuePanel';
 import { AdminAuditLogPanel } from './admin/AdminAuditLogPanel';
 import { AdminBackupsPanel } from './admin/AdminBackupsPanel';
+import { AdminBadgesLeaderboardPanel } from './admin/AdminBadgesLeaderboardPanel';
 import { AdminBroadcastPanel } from './admin/AdminBroadcastPanel';
+import { AdminDuplicatesPanel } from './admin/AdminDuplicatesPanel';
+import { AdminEscalationRulesPanel } from './admin/AdminEscalationRulesPanel';
+import { AdminStaffNotesPanel } from './admin/AdminStaffNotesPanel';
 import {
   AdminProblemMergeCard,
   AdminVehicleMergeCard,
@@ -121,12 +152,17 @@ import {
   type AdminTrashItem,
   type ApprovalQueueItem,
   type AuditLogEntry,
+  type ContentQualityTagRecord,
   type ContentReport,
+  type CustomBadgeAward,
   DEFAULT_MODERATOR_PERMISSIONS,
+  type EscalationRule,
   type GuideComment,
   type HelpAnswer,
   type HelpQuestion,
+  type LeaderboardSnapshot,
   type MediaCleanupItem,
+  type MemberAppeal,
   type ModerationTemplate,
   type ModeratorPermissions,
   type ModeratorRole,
@@ -137,6 +173,7 @@ import {
   type ProblemSeverity,
   type RepairGuide,
   type SiteSettings,
+  type StaffNote,
   type UserPrivateInfo,
   type UserPublicProfile,
   VALIDATION_LIMITS,
@@ -155,7 +192,12 @@ type AdminSection =
   | 'backups'
   | 'seo-health'
   | 'content-gaps'
+  | 'duplicates'
   | 'reports'
+  | 'appeals'
+  | 'escalation'
+  | 'badges-lb'
+  | 'staff-notes'
   | 'approval-queue'
   | 'trash-bin'
   | 'templates'
@@ -217,6 +259,12 @@ export function AdminDashboardView({
   const [trashItems, setTrashItems] = useState<AdminTrashItem[]>([]);
   const [approvalQueue, setApprovalQueue] = useState<ApprovalQueueItem[]>([]);
   const [moderationTemplates, setModerationTemplates] = useState<ModerationTemplate[]>([]);
+  const [appeals, setAppeals] = useState<MemberAppeal[]>([]);
+  const [escalationRules, setEscalationRules] = useState<EscalationRule[]>([]);
+  const [customBadges, setCustomBadges] = useState<CustomBadgeAward[]>([]);
+  const [lbSnapshots, setLbSnapshots] = useState<LeaderboardSnapshot[]>([]);
+  const [staffNotes, setStaffNotes] = useState<StaffNote[]>([]);
+  const [qualityTags, setQualityTags] = useState<ContentQualityTagRecord[]>([]);
   const [governanceBusyId, setGovernanceBusyId] = useState<string | null>(null);
   const [auditBusyId, setAuditBusyId] = useState<string | null>(null);
   const [cleanupBusyId, setCleanupBusyId] = useState<string | null>(null);
@@ -327,11 +375,28 @@ export function AdminDashboardView({
     setLoading(true);
     setErrorMsg(null);
     try {
-      const [data, nextTrash, nextQueue, nextTemplates] = await Promise.all([
+      const [
+        data,
+        nextTrash,
+        nextQueue,
+        nextTemplates,
+        nextAppeals,
+        nextRules,
+        nextBadges,
+        nextSnapshots,
+        nextNotes,
+        nextTags,
+      ] = await Promise.all([
         adminFetchDashboardData(),
         fetchTrashItems().catch(() => [] as AdminTrashItem[]),
         fetchApprovalQueue().catch(() => [] as ApprovalQueueItem[]),
         fetchModerationTemplates().catch(() => [] as ModerationTemplate[]),
+        fetchAllAppeals().catch(() => [] as MemberAppeal[]),
+        fetchEscalationRules().catch(() => [] as EscalationRule[]),
+        fetchAllCustomBadges().catch(() => [] as CustomBadgeAward[]),
+        fetchLeaderboardSnapshots().catch(() => [] as LeaderboardSnapshot[]),
+        fetchStaffNotes().catch(() => [] as StaffNote[]),
+        fetchContentQualityTags().catch(() => [] as ContentQualityTagRecord[]),
       ]);
       setUsers(data.users);
       setPrivateUsers(data.privateUsers);
@@ -348,6 +413,12 @@ export function AdminDashboardView({
       setTrashItems(nextTrash);
       setApprovalQueue(nextQueue);
       setModerationTemplates(nextTemplates);
+      setAppeals(nextAppeals);
+      setEscalationRules(nextRules);
+      setCustomBadges(nextBadges);
+      setLbSnapshots(nextSnapshots);
+      setStaffNotes(nextNotes);
+      setQualityTags(nextTags);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Failed to load admin records.');
     } finally {
@@ -521,6 +592,7 @@ export function AdminDashboardView({
           showWalletSavings: siteControlsForm.showWalletSavings,
           termsOverride: siteControlsForm.termsOverride,
           privacyOverride: siteControlsForm.privacyOverride,
+          leaderboardExcludedUids: siteSettings?.leaderboardExcludedUids || [],
         },
         firebaseUser.uid,
       );
@@ -1040,6 +1112,7 @@ export function AdminDashboardView({
   const openHelpCount = helpQuestions.filter((q) => q.status === 'open').length;
   const pendingCleanupCount = mediaCleanupQueue.length;
   const pendingApprovalCount = approvalQueue.filter((q) => q.status === 'pending').length;
+  const openAppealsCount = appeals.filter((a) => a.status === 'open').length;
   const trashCount = trashItems.length;
   const navGroups: Array<{
     group: string;
@@ -1066,6 +1139,15 @@ export function AdminDashboardView({
           icon: Flag,
           alert: openReportsCount > 0,
         },
+        {
+          id: 'appeals',
+          label: openAppealsCount > 0 ? `Appeals Inbox (${openAppealsCount})` : 'Appeals Inbox',
+          icon: Inbox,
+          alert: openAppealsCount > 0,
+        },
+        { id: 'escalation', label: 'Escalation Rules', icon: Zap },
+        { id: 'staff-notes', label: 'Staff Notes & Tags', icon: Lock },
+        { id: 'badges-lb', label: 'Badges & Leaderboard', icon: Trophy },
         {
           id: 'approval-queue',
           label:
@@ -1108,6 +1190,7 @@ export function AdminDashboardView({
         { id: 'problems', label: 'Problems', icon: Wrench },
         { id: 'guides', label: 'Repair Guides', icon: BookOpen },
         { id: 'comments', label: 'Q&A Comments', icon: MessageSquare },
+        { id: 'duplicates', label: 'Duplicate Detector', icon: Sparkles },
         { id: 'content-gaps', label: 'Gaps & CSV Import', icon: AlertCircle },
         { id: 'seo-health', label: 'Content & SEO', icon: Globe },
       ],
@@ -1514,6 +1597,427 @@ export function AdminDashboardView({
                   `${type === 'admin_warning' ? 'Warning' : 'Notice'}: "${title}" (${count} delivered)`,
                 );
                 return count;
+              }}
+            />
+          )}
+
+          {/* 1B1. MEMBER APPEALS & HELP INBOX */}
+          {section === 'appeals' && (
+            <AdminAppealsInboxPanel
+              appeals={appeals}
+              users={users}
+              templates={moderationTemplates}
+              isAdmin={isAdmin}
+              busyId={governanceBusyId}
+              onInspectUser={(uid) => setDossierUserId(uid)}
+              onReview={async ({ appeal, status, adminReply, reinstateUser }) => {
+                setGovernanceBusyId(appeal.id);
+                setErrorMsg(null);
+                try {
+                  await reviewMemberAppeal({
+                    appealId: appeal.id,
+                    status,
+                    adminReply,
+                    reviewerUid: firebaseUser.uid,
+                    reviewerName: profile?.username || 'Admin',
+                  });
+                  if (reinstateUser) {
+                    await adminUpdateUser(appeal.userId, {
+                      isSuspended: false,
+                      isMuted: false,
+                      suspendedUntil: '',
+                    });
+                  }
+                  if (adminReply.trim()) {
+                    await adminSendNotifications({
+                      recipientIds: [appeal.userId],
+                      actorId: firebaseUser.uid,
+                      actorName: profile?.username || 'Admin',
+                      type: 'admin_notice',
+                      title: `Update on your ${appeal.appealType.replace('_', ' ')} appeal (${status})`,
+                      body: adminReply.trim(),
+                    }).catch(() => 0);
+                  }
+                  await recordAudit(
+                    status === 'approved' ? 'appeal_approve' : 'appeal_dismiss',
+                    'appeal',
+                    appeal.id,
+                    appeal.username,
+                    `${appeal.appealType}${reinstateUser ? ' · Member reinstated' : ''}`,
+                  );
+                  setStatusMsg(
+                    `Appeal from ${appeal.username} ${status}${reinstateUser ? ' & member reinstated' : ''}.`,
+                  );
+                  await loadAdminData();
+                } catch (err) {
+                  setErrorMsg(err instanceof Error ? err.message : 'Failed to review appeal.');
+                } finally {
+                  setGovernanceBusyId(null);
+                }
+              }}
+              onDelete={async (appeal) => {
+                setGovernanceBusyId(appeal.id);
+                try {
+                  await deleteMemberAppeal(appeal.id);
+                  setAppeals((prev) => prev.filter((a) => a.id !== appeal.id));
+                  setStatusMsg('Appeal deleted.');
+                } catch (err) {
+                  setErrorMsg(err instanceof Error ? err.message : 'Failed to delete appeal.');
+                } finally {
+                  setGovernanceBusyId(null);
+                }
+              }}
+            />
+          )}
+
+          {/* 1B1B. AUTOMATED ESCALATION RULES */}
+          {section === 'escalation' && (
+            <AdminEscalationRulesPanel
+              rules={escalationRules}
+              reports={reports}
+              guides={guides}
+              users={users}
+              auditLogs={auditLogs}
+              busyId={governanceBusyId}
+              onSaveRule={async (input) => {
+                setGovernanceBusyId(input.id || 'rule-save');
+                try {
+                  const saved = await saveEscalationRule({
+                    ...input,
+                    actorUid: firebaseUser.uid,
+                  });
+                  await recordAudit('escalation_save', 'escalation_rule', saved.id, saved.name, `${saved.triggerType} -> ${saved.actionType}`);
+                  setStatusMsg(`Saved escalation rule "${saved.name}".`);
+                  await loadAdminData();
+                } finally {
+                  setGovernanceBusyId(null);
+                }
+              }}
+              onDeleteRule={async (rule) => {
+                setGovernanceBusyId(rule.id);
+                try {
+                  await deleteEscalationRule(rule.id);
+                  await recordAudit('escalation_delete', 'escalation_rule', rule.id, rule.name, '');
+                  setEscalationRules((prev) => prev.filter((r) => r.id !== rule.id));
+                  setStatusMsg(`Deleted rule "${rule.name}".`);
+                } finally {
+                  setGovernanceBusyId(null);
+                }
+              }}
+              onExecuteMatch={async (match) => {
+                const key = `exec_${match.rule.id}_${match.targetId}`;
+                setGovernanceBusyId(key);
+                setErrorMsg(null);
+                try {
+                  if (match.rule.actionType === 'auto_mute_user' && match.targetType === 'user') {
+                    await adminUpdateUser(match.targetId, { isMuted: true });
+                  } else if (
+                    match.rule.actionType === 'flag_for_review' &&
+                    (match.targetType === 'guide' || match.targetType === 'report')
+                  ) {
+                    const existing = qualityTags.find(
+                      (q) => q.targetType === 'guide' && q.targetId === match.targetId,
+                    );
+                    const nextTags = Array.from(
+                      new Set([...(existing?.tags || []), 'hidden_pending_review', 'needs_fact_check']),
+                    );
+                    await saveContentQualityTags({
+                      targetType: 'guide',
+                      targetId: match.targetId,
+                      targetLabel: match.targetLabel,
+                      tags: nextTags,
+                      updatedBy: firebaseUser.uid,
+                      updatedByName: profile?.username || 'Admin',
+                    });
+                  }
+                  if (match.rule.notifyAdmins || match.rule.actionType === 'escalate_admins') {
+                    const adminIds = Object.keys(admins);
+                    if (adminIds.length > 0) {
+                      await adminSendNotifications({
+                        recipientIds: adminIds,
+                        actorId: firebaseUser.uid,
+                        actorName: profile?.username || 'Admin',
+                        type: 'admin_warning',
+                        title: `Escalation Alert: ${match.rule.name}`,
+                        body: `${match.targetLabel} — ${match.reason}`,
+                      }).catch(() => 0);
+                    }
+                  }
+                  await recordAudit(
+                    'escalation_run',
+                    match.targetType,
+                    match.targetId,
+                    match.targetLabel,
+                    `${match.rule.name}: ${match.reason}`,
+                  );
+                  setStatusMsg(`Executed escalation rule "${match.rule.name}".`);
+                  await loadAdminData();
+                } catch (err) {
+                  setErrorMsg(err instanceof Error ? err.message : 'Failed to execute rule.');
+                } finally {
+                  setGovernanceBusyId(null);
+                }
+              }}
+            />
+          )}
+
+          {/* 1B1C. AUTO-DUPLICATE DETECTOR & SMART MERGE */}
+          {section === 'duplicates' && (
+            <AdminDuplicatesPanel
+              vehicles={vehicles}
+              problems={problems}
+              guides={guides}
+              busyId={governanceBusyId}
+              onOpenGuide={onOpenGuide}
+              onMergeVehicles={async (source, target) => {
+                const pairId = `dv_${[source.id, target.id].sort().join('__')}`;
+                setGovernanceBusyId(pairId);
+                setErrorMsg(null);
+                try {
+                  const res = await adminMergeVehicles(source, target);
+                  await recordAudit(
+                    'vehicle_merge',
+                    'vehicle',
+                    target.id,
+                    `${target.year} ${target.make} ${target.model}`,
+                    `Merged duplicate ${source.year} ${source.make} ${source.model} (${res.movedProblems}p, ${res.movedGuides}g)`,
+                  );
+                  setStatusMsg(`Merged duplicate vehicle into ${target.year} ${target.make} ${target.model}.`);
+                  await Promise.all([onRefreshCatalog(), loadAdminData()]);
+                } catch (err) {
+                  setErrorMsg(err instanceof Error ? err.message : 'Vehicle merge failed.');
+                } finally {
+                  setGovernanceBusyId(null);
+                }
+              }}
+              onMergeProblems={async (source, target) => {
+                const pairId = `dp_${[source.id, target.id].sort().join('__')}`;
+                setGovernanceBusyId(pairId);
+                setErrorMsg(null);
+                try {
+                  const res = await adminMergeProblems(source, target);
+                  await recordAudit(
+                    'problem_merge',
+                    'problem',
+                    target.id,
+                    target.title,
+                    `Merged duplicate "${source.title}" (${res.movedGuides} guides moved)`,
+                  );
+                  setStatusMsg(`Merged duplicate problem into "${target.title}".`);
+                  await Promise.all([onRefreshCatalog(), loadAdminData()]);
+                } catch (err) {
+                  setErrorMsg(err instanceof Error ? err.message : 'Problem merge failed.');
+                } finally {
+                  setGovernanceBusyId(null);
+                }
+              }}
+            />
+          )}
+
+          {/* 1B1D. BADGE & LEADERBOARD CONTROLS */}
+          {section === 'badges-lb' && (
+            <AdminBadgesLeaderboardPanel
+              users={users}
+              customBadges={customBadges}
+              snapshots={lbSnapshots}
+              excludedUids={siteSettings?.leaderboardExcludedUids || []}
+              guides={guides}
+              problems={problems}
+              helpQuestions={helpQuestions}
+              helpAnswers={helpAnswers}
+              walletSavings={walletSavings}
+              busyId={governanceBusyId}
+              onAwardBadge={async (input) => {
+                setGovernanceBusyId('badge-award');
+                try {
+                  const created = await awardCustomBadge({
+                    ...input,
+                    awardedBy: firebaseUser.uid,
+                    awardedByName: profile?.username || 'Admin',
+                  });
+                  await recordAudit(
+                    'badge_award',
+                    'user',
+                    input.userId,
+                    users.find((u) => u.uid === input.userId)?.username || input.userId,
+                    `Granted "${created.label}"`,
+                  );
+                  setCustomBadges((prev) => [created, ...prev]);
+                  setStatusMsg(`Granted "${created.label}" badge.`);
+                } finally {
+                  setGovernanceBusyId(null);
+                }
+              }}
+              onRevokeBadge={async (badge) => {
+                setGovernanceBusyId(badge.id);
+                try {
+                  await revokeCustomBadge(badge.id);
+                  await recordAudit('badge_revoke', 'user', badge.userId, badge.userId, `Revoked "${badge.label}"`);
+                  setCustomBadges((prev) => prev.filter((b) => b.id !== badge.id));
+                  setStatusMsg(`Revoked "${badge.label}" badge.`);
+                } finally {
+                  setGovernanceBusyId(null);
+                }
+              }}
+              onToggleExcludeUid={async (uid) => {
+                setGovernanceBusyId(`excl_${uid}`);
+                setErrorMsg(null);
+                try {
+                  const current = siteSettings?.leaderboardExcludedUids || [];
+                  const nextExcluded = current.includes(uid)
+                    ? current.filter((x) => x !== uid)
+                    : [...current, uid];
+                  await adminSaveSiteSettings(
+                    {
+                      announcement: siteControlsForm.announcement,
+                      announcementTone: siteControlsForm.announcementTone,
+                      announcementLink: siteControlsForm.announcementLink,
+                      announcementStartsAt: siteControlsForm.announcementStartsAt,
+                      announcementEndsAt: siteControlsForm.announcementEndsAt,
+                      allowCommunityVehicles: siteControlsForm.allowCommunityVehicles,
+                      maintenanceNotice: siteControlsForm.maintenanceNotice,
+                      readOnlyMode: siteControlsForm.readOnlyMode,
+                      pauseNewGuides: siteControlsForm.pauseNewGuides,
+                      pauseNewComments: siteControlsForm.pauseNewComments,
+                      pauseNewQuestions: siteControlsForm.pauseNewQuestions,
+                      featuredGuideIds: siteControlsForm.featuredGuideIds,
+                      contactEmail: siteControlsForm.contactEmail,
+                      safetyNotice: siteControlsForm.safetyNotice,
+                      blockedTerms: normalizeBlockedTerms(
+                        siteControlsForm.blockedTermsText.split(/[\n,]+/g).map((t) => t.trim()),
+                      ),
+                      requireApprovalNewUsers: siteControlsForm.requireApprovalNewUsers,
+                      newUserApprovalDays: siteControlsForm.newUserApprovalDays,
+                      approvalFlaggedKeywords: normalizeBlockedTerms(
+                        siteControlsForm.approvalFlaggedKeywordsText.split(/[\n,]+/g).map((t) => t.trim()),
+                      ),
+                      newMemberDailyGuideCap: siteControlsForm.newMemberDailyGuideCap,
+                      newMemberCapDays: siteControlsForm.newMemberCapDays,
+                      blockedEmailDomains: normalizeDomainList(
+                        siteControlsForm.blockedEmailDomainsText.split(/[\n,]+/g).map((t) => t.trim()),
+                      ),
+                      flagExternalLinks: siteControlsForm.flagExternalLinks,
+                      preventDuplicatePosts: siteControlsForm.preventDuplicatePosts,
+                      heroHeadline: siteControlsForm.heroHeadline,
+                      heroSubtitle: siteControlsForm.heroSubtitle,
+                      showLeaderboardSection: siteControlsForm.showLeaderboardSection,
+                      showWalletSavings: siteControlsForm.showWalletSavings,
+                      termsOverride: siteControlsForm.termsOverride,
+                      privacyOverride: siteControlsForm.privacyOverride,
+                      leaderboardExcludedUids: nextExcluded,
+                    },
+                    firebaseUser.uid,
+                  );
+                  await onRefreshSettings();
+                  setStatusMsg(
+                    current.includes(uid)
+                      ? 'Member restored to public leaderboard.'
+                      : 'Member excluded from public leaderboard.',
+                  );
+                } catch (err) {
+                  setErrorMsg(err instanceof Error ? err.message : 'Failed to update exclusion.');
+                } finally {
+                  setGovernanceBusyId(null);
+                }
+              }}
+              onArchiveWinners={async (input) => {
+                setGovernanceBusyId('lb-archive');
+                try {
+                  const snap = await archiveLeaderboardSnapshot({
+                    ...input,
+                    archivedBy: firebaseUser.uid,
+                  });
+                  await recordAudit(
+                    'leaderboard_archive',
+                    'leaderboard',
+                    snap.id,
+                    snap.periodLabel,
+                    `${snap.category}: ${snap.winners.map((w) => `#${w.rank} ${w.username}`).join(', ')}`,
+                  );
+                  setLbSnapshots((prev) => [snap, ...prev]);
+                  setStatusMsg(`Archived ${snap.periodLabel} (${snap.category}) winners.`);
+                } finally {
+                  setGovernanceBusyId(null);
+                }
+              }}
+              onDeleteSnapshot={async (snap) => {
+                setGovernanceBusyId(snap.id);
+                try {
+                  await deleteLeaderboardSnapshot(snap.id);
+                  setLbSnapshots((prev) => prev.filter((s) => s.id !== snap.id));
+                  setStatusMsg(`Removed snapshot for ${snap.periodLabel}.`);
+                } finally {
+                  setGovernanceBusyId(null);
+                }
+              }}
+            />
+          )}
+
+          {/* 1B1E. PRIVATE STAFF NOTES & CONTENT QUALITY TAGS */}
+          {section === 'staff-notes' && (
+            <AdminStaffNotesPanel
+              notes={staffNotes}
+              qualityTags={qualityTags}
+              users={users}
+              guides={guides}
+              problems={problems}
+              reports={reports}
+              currentUserId={firebaseUser.uid}
+              isAdmin={isAdmin}
+              busyId={governanceBusyId}
+              onAddNote={async (input) => {
+                setGovernanceBusyId('staff-note-add');
+                try {
+                  const created = await createStaffNote({
+                    ...input,
+                    authorId: firebaseUser.uid,
+                    authorName: profile?.username || 'Admin',
+                    authorRole: 'admin',
+                  });
+                  await recordAudit('staff_note_add', input.targetType, input.targetId, input.targetLabel, '');
+                  setStaffNotes((prev) => [created, ...prev]);
+                  setStatusMsg('Private staff note saved.');
+                } finally {
+                  setGovernanceBusyId(null);
+                }
+              }}
+              onDeleteNote={async (note) => {
+                setGovernanceBusyId(note.id);
+                try {
+                  await deleteStaffNote(note.id);
+                  await recordAudit('staff_note_delete', note.targetType, note.targetId, note.targetLabel, '');
+                  setStaffNotes((prev) => prev.filter((n) => n.id !== note.id));
+                  setStatusMsg('Staff note deleted.');
+                } finally {
+                  setGovernanceBusyId(null);
+                }
+              }}
+              onSaveQualityTags={async (input) => {
+                setGovernanceBusyId('quality-tags-save');
+                try {
+                  const saved = await saveContentQualityTags({
+                    ...input,
+                    updatedBy: firebaseUser.uid,
+                    updatedByName: profile?.username || 'Admin',
+                  });
+                  await recordAudit(
+                    'quality_tags_update',
+                    input.targetType,
+                    input.targetId,
+                    input.targetLabel,
+                    saved.tags.join(', ') || 'Cleared all flags',
+                  );
+                  setQualityTags((prev) => {
+                    const idx = prev.findIndex((p) => p.id === saved.id);
+                    if (idx === -1) return [saved, ...prev];
+                    const next = [...prev];
+                    next[idx] = saved;
+                    return next;
+                  });
+                  setStatusMsg(`Updated quality flags for "${input.targetLabel}".`);
+                } finally {
+                  setGovernanceBusyId(null);
+                }
               }}
             />
           )}

@@ -1474,6 +1474,7 @@ function WrenchItGuideShell() {
             problems={problems}
             helpQuestions={helpQuestions}
             currentUserId={profile?.uid}
+            excludedUids={siteSettings?.leaderboardExcludedUids}
             onOpenProfile={(uid) => {
               setViewingProfileUid(uid);
               setActiveTab('profile');

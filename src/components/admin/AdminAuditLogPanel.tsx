@@ -61,6 +61,17 @@ const ACTION_LABELS: Record<string, string> = {
   approval_reject: 'Rejected queued post',
   template_save: 'Saved moderation template',
   template_delete: 'Deleted moderation template',
+  appeal_approve: 'Approved member appeal',
+  appeal_dismiss: 'Dismissed member appeal',
+  escalation_save: 'Saved escalation rule',
+  escalation_delete: 'Deleted escalation rule',
+  escalation_run: 'Executed escalation rule action',
+  badge_award: 'Awarded special badge',
+  badge_revoke: 'Revoked special badge',
+  leaderboard_archive: 'Archived monthly leaderboard winners',
+  staff_note_add: 'Added private staff note',
+  staff_note_delete: 'Deleted private staff note',
+  quality_tags_update: 'Updated content quality tags',
 };
 
 function formatTimestamp(iso: string): string {

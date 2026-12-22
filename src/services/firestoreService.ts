@@ -1600,6 +1600,12 @@ export async function fetchSiteSettings(): Promise<SiteSettings | null> {
       showWalletSavings: data.showWalletSavings !== false,
       termsOverride: String(data.termsOverride || ''),
       privacyOverride: String(data.privacyOverride || ''),
+      leaderboardExcludedUids: Array.isArray(data.leaderboardExcludedUids)
+        ? (data.leaderboardExcludedUids as unknown[])
+            .map((id) => String(id || '').trim())
+            .filter((id) => id.length > 0 && VALIDATION_LIMITS.idPattern.test(id))
+            .slice(0, 100)
+        : [],
       updatedBy: String(data.updatedBy || ''),
       updatedAt: toIsoString(data.updatedAt),
     };

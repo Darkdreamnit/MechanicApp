@@ -604,6 +604,7 @@ export async function adminSaveSiteSettings(
     showWalletSavings?: boolean;
     termsOverride?: string;
     privacyOverride?: string;
+    leaderboardExcludedUids?: string[];
   },
   adminUid: string,
 ): Promise<void> {
@@ -611,6 +612,13 @@ export async function adminSaveSiteSettings(
   const cleanBlockedTerms = normalizeBlockedTerms(settings.blockedTerms || []);
   const cleanApprovalKeywords = normalizeBlockedTerms(settings.approvalFlaggedKeywords || []);
   const cleanBlockedDomains = normalizeDomainList(settings.blockedEmailDomains || []);
+  const cleanExcludedUids = Array.from(
+    new Set(
+      (settings.leaderboardExcludedUids || [])
+        .map((id) => String(id || '').trim())
+        .filter((id) => id.length > 0 && VALIDATION_LIMITS.idPattern.test(id)),
+    ),
+  ).slice(0, 100);
   const cleanTone: AnnouncementTone =
     settings.announcementTone === 'warning' || settings.announcementTone === 'urgent'
       ? settings.announcementTone
@@ -687,6 +695,7 @@ export async function adminSaveSiteSettings(
       showWalletSavings,
       termsOverride: clampStr(settings.termsOverride || '', VALIDATION_LIMITS.legalOverrideMax),
       privacyOverride: clampStr(settings.privacyOverride || '', VALIDATION_LIMITS.legalOverrideMax),
+      leaderboardExcludedUids: cleanExcludedUids,
       updatedBy: adminUid,
       updatedAt: serverTimestamp(),
     });

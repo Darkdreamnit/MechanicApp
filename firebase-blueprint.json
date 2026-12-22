@@ -717,14 +717,14 @@
           }
         },
         "requireApprovalNewUsers": { "type": "boolean" },
-        "newUserApprovalDays": { "type": "number", "minimum": 0, "maximum": 90 },
+        "newUserApprovalDays": { "type": "number", "minimum": 0, "maximum": 365 },
         "approvalFlaggedKeywords": {
           "type": "array",
           "maxItems": 100,
           "items": { "type": "string", "maxLength": 80 }
         },
-        "newMemberDailyGuideCap": { "type": "number", "minimum": 0, "maximum": 50 },
-        "newMemberCapDays": { "type": "number", "minimum": 0, "maximum": 90 },
+        "newMemberDailyGuideCap": { "type": "number", "minimum": 0, "maximum": 100 },
+        "newMemberCapDays": { "type": "number", "minimum": 0, "maximum": 365 },
         "blockedEmailDomains": {
           "type": "array",
           "maxItems": 100,
@@ -738,6 +738,11 @@
         "showWalletSavings": { "type": "boolean" },
         "termsOverride": { "type": "string", "maxLength": 20000 },
         "privacyOverride": { "type": "string", "maxLength": 20000 },
+        "leaderboardExcludedUids": {
+          "type": "array",
+          "maxItems": 100,
+          "items": { "type": "string", "maxLength": 128 }
+        },
         "updatedBy": {
           "type": "string",
           "maxLength": 128
@@ -1525,6 +1530,30 @@
     "/moderation_templates/{templateId}": {
       "schema": { "type": "object" },
       "description": "Reusable warning, rejection, and removal message templates managed by admins."
+    },
+    "/member_appeals/{appealId}": {
+      "schema": { "type": "object" },
+      "description": "Appeals submitted by suspended/muted members or authors of rejected posts for staff review."
+    },
+    "/escalation_rules/{ruleId}": {
+      "schema": { "type": "object" },
+      "description": "Admin-configured automated escalation rules for reports and repeated warnings."
+    },
+    "/custom_badges/{badgeId}": {
+      "schema": { "type": "object" },
+      "description": "Manually awarded special community badges shown on member profiles."
+    },
+    "/leaderboard_snapshots/{snapshotId}": {
+      "schema": { "type": "object" },
+      "description": "Archived monthly Top Wrench leaderboard winners."
+    },
+    "/staff_notes/{noteId}": {
+      "schema": { "type": "object" },
+      "description": "Private admin and moderator-only internal notes attached to users, guides, problems, or reports."
+    },
+    "/content_quality_tags/{tagDocId}": {
+      "schema": { "type": "object" },
+      "description": "Private staff-only content quality flags such as Missing Torque Specs, Needs Photos, or Needs Fact-Check."
     }
   }
 }

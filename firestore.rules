@@ -456,7 +456,7 @@ service cloud.firestore {
           'newMemberDailyGuideCap', 'newMemberCapDays', 'blockedEmailDomains',
           'flagExternalLinks', 'preventDuplicatePosts',
           'heroHeadline', 'heroSubtitle', 'showLeaderboardSection', 'showWalletSavings',
-          'termsOverride', 'privacyOverride',
+          'termsOverride', 'privacyOverride', 'leaderboardExcludedUids',
           'updatedBy', 'updatedAt'
         ]) &&
         data.announcement is string && data.announcement.size() <= 240 &&
@@ -475,10 +475,10 @@ service cloud.firestore {
         (!('safetyNotice' in data) || (data.safetyNotice is string && data.safetyNotice.size() <= 320)) &&
         (!('blockedTerms' in data) || isBoundedStringList(data.blockedTerms, 100)) &&
         (!('requireApprovalNewUsers' in data) || data.requireApprovalNewUsers is bool) &&
-        (!('newUserApprovalDays' in data) || (data.newUserApprovalDays is number && data.newUserApprovalDays >= 0 && data.newUserApprovalDays <= 90)) &&
+        (!('newUserApprovalDays' in data) || (data.newUserApprovalDays is number && data.newUserApprovalDays >= 0 && data.newUserApprovalDays <= 365)) &&
         (!('approvalFlaggedKeywords' in data) || isBoundedStringList(data.approvalFlaggedKeywords, 100)) &&
-        (!('newMemberDailyGuideCap' in data) || (data.newMemberDailyGuideCap is number && data.newMemberDailyGuideCap >= 0 && data.newMemberDailyGuideCap <= 50)) &&
-        (!('newMemberCapDays' in data) || (data.newMemberCapDays is number && data.newMemberCapDays >= 0 && data.newMemberCapDays <= 90)) &&
+        (!('newMemberDailyGuideCap' in data) || (data.newMemberDailyGuideCap is number && data.newMemberDailyGuideCap >= 0 && data.newMemberDailyGuideCap <= 100)) &&
+        (!('newMemberCapDays' in data) || (data.newMemberCapDays is number && data.newMemberCapDays >= 0 && data.newMemberCapDays <= 365)) &&
         (!('blockedEmailDomains' in data) || isBoundedStringList(data.blockedEmailDomains, 100)) &&
         (!('flagExternalLinks' in data) || data.flagExternalLinks is bool) &&
         (!('preventDuplicatePosts' in data) || data.preventDuplicatePosts is bool) &&
@@ -488,6 +488,7 @@ service cloud.firestore {
         (!('showWalletSavings' in data) || data.showWalletSavings is bool) &&
         (!('termsOverride' in data) || (data.termsOverride is string && data.termsOverride.size() <= 20000)) &&
         (!('privacyOverride' in data) || (data.privacyOverride is string && data.privacyOverride.size() <= 20000)) &&
+        (!('leaderboardExcludedUids' in data) || isBoundedStringList(data.leaderboardExcludedUids, 100)) &&
         isValidId(data.updatedBy) &&
         data.updatedAt is timestamp;
     }
@@ -560,6 +561,129 @@ service cloud.firestore {
         data.body is string && data.body.size() >= 3 && data.body.size() <= 600 &&
         isValidId(data.createdBy) &&
         data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidMemberAppeal(data) {
+      return data.keys().hasAll([
+          'id', 'userId', 'username', 'appealType', 'referenceId',
+          'message', 'status', 'adminReply', 'reviewedBy',
+          'reviewedByName', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'userId', 'username', 'appealType', 'referenceId',
+          'message', 'status', 'adminReply', 'reviewedBy',
+          'reviewedByName', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidId(data.userId) &&
+        data.username is string && data.username.size() >= 1 && data.username.size() <= 50 &&
+        data.appealType in ['suspension', 'mute', 'rejected_post', 'general'] &&
+        data.referenceId is string && data.referenceId.size() <= 128 &&
+        data.message is string && data.message.size() >= 10 && data.message.size() <= 800 &&
+        data.status in ['open', 'approved', 'dismissed'] &&
+        data.adminReply is string && data.adminReply.size() <= 600 &&
+        data.reviewedBy is string && data.reviewedBy.size() <= 128 &&
+        data.reviewedByName is string && data.reviewedByName.size() <= 50 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidEscalationRule(data) {
+      return data.keys().hasAll([
+          'id', 'name', 'enabled', 'triggerType', 'threshold',
+          'actionType', 'notifyAdmins', 'createdBy', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'name', 'enabled', 'triggerType', 'threshold',
+          'actionType', 'notifyAdmins', 'createdBy', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        data.name is string && data.name.size() >= 3 && data.name.size() <= 100 &&
+        data.enabled is bool &&
+        data.triggerType in ['guide_reports_threshold', 'user_warnings_30d', 'unsafe_report_flag'] &&
+        data.threshold is number && data.threshold >= 1 && data.threshold <= 50 &&
+        data.actionType in ['flag_for_review', 'auto_mute_user', 'escalate_admins'] &&
+        data.notifyAdmins is bool &&
+        isValidId(data.createdBy) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidCustomBadge(data) {
+      return data.keys().hasAll([
+          'id', 'userId', 'label', 'accent', 'description',
+          'awardedBy', 'awardedByName', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'userId', 'label', 'accent', 'description',
+          'awardedBy', 'awardedByName', 'createdAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidId(data.userId) &&
+        data.label is string && data.label.size() >= 2 && data.label.size() <= 40 &&
+        data.accent in ['orange', 'sky', 'emerald', 'purple', 'amber', 'rose'] &&
+        data.description is string && data.description.size() <= 160 &&
+        isValidId(data.awardedBy) &&
+        data.awardedByName is string && data.awardedByName.size() >= 1 && data.awardedByName.size() <= 50 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidLeaderboardSnapshot(data) {
+      return data.keys().hasAll([
+          'id', 'periodKey', 'periodLabel', 'category', 'winnersJson',
+          'archivedBy', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'periodKey', 'periodLabel', 'category', 'winnersJson',
+          'archivedBy', 'createdAt'
+        ]) &&
+        isValidId(data.id) &&
+        data.periodKey is string && data.periodKey.size() >= 4 && data.periodKey.size() <= 32 &&
+        data.periodLabel is string && data.periodLabel.size() >= 3 && data.periodLabel.size() <= 60 &&
+        data.category in ['overall', 'authors', 'helpers'] &&
+        data.winnersJson is string && data.winnersJson.size() >= 2 && data.winnersJson.size() <= 10000 &&
+        isValidId(data.archivedBy) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidStaffNote(data) {
+      return data.keys().hasAll([
+          'id', 'targetType', 'targetId', 'targetLabel', 'body',
+          'authorId', 'authorName', 'authorRole', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'targetType', 'targetId', 'targetLabel', 'body',
+          'authorId', 'authorName', 'authorRole', 'createdAt'
+        ]) &&
+        isValidId(data.id) &&
+        data.targetType in ['user', 'guide', 'problem', 'report'] &&
+        isValidId(data.targetId) &&
+        data.targetLabel is string && data.targetLabel.size() <= 160 &&
+        data.body is string && data.body.size() >= 2 && data.body.size() <= 600 &&
+        isValidId(data.authorId) &&
+        data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 50 &&
+        data.authorRole in ['admin', 'moderator'] &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidContentQualityTag(data) {
+      return data.keys().hasAll([
+          'id', 'targetType', 'targetId', 'targetLabel', 'tags',
+          'updatedBy', 'updatedByName', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'targetType', 'targetId', 'targetLabel', 'tags',
+          'updatedBy', 'updatedByName', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        data.targetType in ['guide', 'problem'] &&
+        isValidId(data.targetId) &&
+        data.targetLabel is string && data.targetLabel.size() <= 160 &&
+        data.tags is list && data.tags.size() <= 10 &&
+        (data.tags.size() == 0 || data.tags[0] is string) &&
+        isValidId(data.updatedBy) &&
+        data.updatedByName is string && data.updatedByName.size() >= 1 && data.updatedByName.size() <= 50 &&
         data.updatedAt is timestamp;
     }
 
@@ -1744,6 +1868,152 @@ service cloud.firestore {
         incoming().updatedAt == request.time;
 
       allow delete: if isAdmin() && isValidId(templateId);
+    }
+
+    // 25. Member Appeals & Help Inbox (member can submit/view own; staff review & resolve)
+    match /member_appeals/{appealId} {
+      allow get: if isValidId(appealId) && (
+        isAdmin() ||
+        modHasPerm('manageUsers') ||
+        modHasPerm('resolveReports') ||
+        (isSignedIn() && existing().userId == request.auth.uid)
+      );
+      allow list: if isAdmin() ||
+        modHasPerm('manageUsers') ||
+        modHasPerm('resolveReports') ||
+        (isSignedIn() && resource.data.userId == request.auth.uid);
+
+      allow create: if isSignedIn() &&
+        isValidId(appealId) &&
+        isValidMemberAppeal(incoming()) &&
+        incoming().id == appealId &&
+        incoming().userId == request.auth.uid &&
+        incoming().status == 'open' &&
+        incoming().adminReply == '' &&
+        incoming().reviewedBy == '' &&
+        incoming().reviewedByName == '' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if (isAdmin() || modHasPerm('manageUsers') || modHasPerm('resolveReports')) &&
+        isValidId(appealId) &&
+        isValidMemberAppeal(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().reviewedBy == request.auth.uid &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'status', 'adminReply', 'reviewedBy', 'reviewedByName', 'updatedAt'
+        ]);
+
+      allow delete: if isAdmin() && isValidId(appealId);
+    }
+
+    // 26. Automated Escalation Rules (admin-only configuration)
+    match /escalation_rules/{ruleId} {
+      allow get: if isAdmin() && isValidId(ruleId);
+      allow list: if isAdmin();
+
+      allow create: if isAdmin() &&
+        isValidId(ruleId) &&
+        isValidEscalationRule(incoming()) &&
+        incoming().id == ruleId &&
+        incoming().createdBy == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isAdmin() &&
+        isValidId(ruleId) &&
+        isValidEscalationRule(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().createdBy == existing().createdBy &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time;
+
+      allow delete: if isAdmin() && isValidId(ruleId);
+    }
+
+    // 27. Manually Awarded Special Badges (public read; admin grant/revoke)
+    match /custom_badges/{badgeId} {
+      allow get: if isValidId(badgeId);
+      allow list: if true;
+
+      allow create: if isAdmin() &&
+        isValidId(badgeId) &&
+        isValidCustomBadge(incoming()) &&
+        incoming().id == badgeId &&
+        incoming().awardedBy == request.auth.uid &&
+        incoming().createdAt == request.time;
+
+      allow update: if false;
+
+      allow delete: if isAdmin() && isValidId(badgeId);
+    }
+
+    // 28. Archived Monthly Top Wrench Leaderboard Winners (public read; admin archive)
+    match /leaderboard_snapshots/{snapshotId} {
+      allow get: if isValidId(snapshotId);
+      allow list: if true;
+
+      allow create: if isAdmin() &&
+        isValidId(snapshotId) &&
+        isValidLeaderboardSnapshot(incoming()) &&
+        incoming().id == snapshotId &&
+        incoming().archivedBy == request.auth.uid &&
+        incoming().createdAt == request.time;
+
+      allow update: if false;
+
+      allow delete: if isAdmin() && isValidId(snapshotId);
+    }
+
+    // 29. Private Staff Notes (strictly staff-only — never public)
+    match /staff_notes/{noteId} {
+      allow get: if isStaff() && isValidId(noteId);
+      allow list: if isStaff();
+
+      allow create: if isStaff() &&
+        isVerifiedUser() &&
+        isNotSuspended() &&
+        isValidId(noteId) &&
+        isValidStaffNote(incoming()) &&
+        incoming().id == noteId &&
+        incoming().authorId == request.auth.uid &&
+        incoming().createdAt == request.time;
+
+      allow update: if false;
+
+      allow delete: if isValidId(noteId) && (
+        isAdmin() ||
+        (isStaff() && existing().authorId == request.auth.uid)
+      );
+    }
+
+    // 30. Internal Content Quality Tags (strictly staff-only — never public)
+    match /content_quality_tags/{tagDocId} {
+      allow get: if isStaff() && isValidId(tagDocId);
+      allow list: if isStaff();
+
+      allow create: if isStaff() &&
+        isVerifiedUser() &&
+        isNotSuspended() &&
+        isValidId(tagDocId) &&
+        isValidContentQualityTag(incoming()) &&
+        incoming().id == tagDocId &&
+        incoming().updatedBy == request.auth.uid &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isStaff() &&
+        isVerifiedUser() &&
+        isNotSuspended() &&
+        isValidId(tagDocId) &&
+        isValidContentQualityTag(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().updatedBy == request.auth.uid &&
+        incoming().updatedAt == request.time;
+
+      allow delete: if isAdmin() && isValidId(tagDocId);
     }
   }
 }
