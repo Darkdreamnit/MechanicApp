@@ -49,6 +49,10 @@ const ACTION_LABELS: Record<string, string> = {
   settings_save: 'Updated site controls',
   notice_sent: 'Sent notice / broadcast',
   cleanup_delete: 'Cleared media cleanup item',
+  counter_sync: 'Synced catalog counters',
+  orphan_delete: 'Deleted orphaned file',
+  orphan_bulk_delete: 'Bulk deleted orphaned files',
+  data_export: 'Exported backup / CSV',
 };
 
 function formatTimestamp(iso: string): string {

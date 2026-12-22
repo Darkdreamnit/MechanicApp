@@ -52,6 +52,11 @@ service firebase.storage {
       allow delete: if isVerifiedOwner(uid) || isAdmin();
     }
 
+    // Admin-only listing across upload folders for orphan file scanning
+    match /uploads/{allPaths=**} {
+      allow list: if isAdmin();
+    }
+
     // Default deny everything else
     match /{allPaths=**} {
       allow read, write: if false;

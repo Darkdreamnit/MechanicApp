@@ -99,7 +99,7 @@ export function makeSafeId(prefix: string): string {
   return `${prefix}_${ts}_${rand}`.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, VALIDATION_LIMITS.idMax);
 }
 
-function mapVehicle(id: string, data: Record<string, unknown>): Vehicle {
+export function mapVehicle(id: string, data: Record<string, unknown>): Vehicle {
   return {
     id,
     year: Number(data.year || 2020),
@@ -116,7 +116,7 @@ function mapVehicle(id: string, data: Record<string, unknown>): Vehicle {
   };
 }
 
-function mapProblem(id: string, data: Record<string, unknown>): Problem {
+export function mapProblem(id: string, data: Record<string, unknown>): Problem {
   return {
     id,
     vehicleId: String(data.vehicleId || ''),
@@ -142,7 +142,7 @@ function isLegacySamplePhotoUrl(url: string): boolean {
   return url.startsWith(LEGACY_SAMPLE_PHOTO_PREFIX);
 }
 
-function mapGuide(id: string, data: Record<string, unknown>): RepairGuide {
+export function mapGuide(id: string, data: Record<string, unknown>): RepairGuide {
   return {
     id,
     vehicleId: String(data.vehicleId || ''),

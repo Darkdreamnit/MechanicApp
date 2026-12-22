@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  Activity,
   AlertTriangle,
   Ban,
   BookOpen,
@@ -7,9 +8,11 @@ import {
   CheckCircle2,
   Database,
   DollarSign,
+  Download,
   Edit3,
   ExternalLink,
   Flag,
+  Globe,
   HardDrive,
   HelpCircle,
   History,
@@ -68,12 +71,15 @@ import {
   migrateLegacyUploadFromOrigin,
 } from '../services/uploadService';
 import { AdminAuditLogPanel } from './admin/AdminAuditLogPanel';
+import { AdminBackupsPanel } from './admin/AdminBackupsPanel';
 import { AdminBroadcastPanel } from './admin/AdminBroadcastPanel';
 import {
   AdminProblemMergeCard,
   AdminVehicleMergeCard,
 } from './admin/AdminCatalogMergeCard';
+import { AdminDataHealthPanel } from './admin/AdminDataHealthPanel';
 import { AdminHelpQuestionsPanel } from './admin/AdminHelpQuestionsPanel';
+import { AdminSeoHealthPanel } from './admin/AdminSeoHealthPanel';
 import {
   AdminSiteSettingsPanel,
   type SiteControlsFormState,
@@ -110,6 +116,9 @@ type AdminSection =
   | 'settings'
   | 'broadcast'
   | 'audit-log'
+  | 'data-health'
+  | 'backups'
+  | 'seo-health'
   | 'reports'
   | 'storage-cleanup'
   | 'help-qa'
@@ -888,6 +897,9 @@ export function AdminDashboardView({
     { id: 'settings', label: 'Site Controls', icon: SlidersHorizontal },
     { id: 'broadcast', label: 'Send Notice', icon: Megaphone },
     { id: 'audit-log', label: 'Audit Log', icon: History },
+    { id: 'data-health', label: 'Data Health & Sync', icon: Activity },
+    { id: 'backups', label: 'Backups & Exports', icon: Download },
+    { id: 'seo-health', label: 'Content & SEO', icon: Globe },
     {
       id: 'reports',
       label: openReportsCount > 0 ? `Reports Queue (${openReportsCount})` : 'Reports Queue',
@@ -1283,6 +1295,51 @@ export function AdminDashboardView({
                   setAuditBusyId(null);
                 }
               }}
+            />
+          )}
+
+          {/* 1D. DATA HEALTH, COUNTER SYNC & ORPHAN SCANNER */}
+          {section === 'data-health' && (
+            <AdminDataHealthPanel
+              guides={guides}
+              users={users}
+              mediaCleanupQueue={mediaCleanupQueue}
+              onRefreshCatalog={onRefreshCatalog}
+              onOpenGuide={onOpenGuide}
+              onAudit={recordAudit}
+              onStatus={(msg) => {
+                setErrorMsg(null);
+                setStatusMsg(msg);
+              }}
+              onError={(msg) => {
+                setStatusMsg(null);
+                setErrorMsg(msg);
+              }}
+            />
+          )}
+
+          {/* 1E. ONE-CLICK BACKUPS & EXPORTS */}
+          {section === 'backups' && (
+            <AdminBackupsPanel
+              onAudit={recordAudit}
+              onStatus={(msg) => {
+                setErrorMsg(null);
+                setStatusMsg(msg);
+              }}
+              onError={(msg) => {
+                setStatusMsg(null);
+                setErrorMsg(msg);
+              }}
+            />
+          )}
+
+          {/* 1F. CONTENT & SEO HEALTH DASHBOARD */}
+          {section === 'seo-health' && (
+            <AdminSeoHealthPanel
+              guides={guides}
+              problems={problems}
+              onOpenGuide={onOpenGuide}
+              onEditGuide={onEditGuide}
             />
           )}
 
