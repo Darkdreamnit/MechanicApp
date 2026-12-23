@@ -16,10 +16,17 @@ import {
   PROBLEM_SEVERITIES,
   type ProblemCategory,
   type ProblemSeverity,
+  type RepairGuide,
   SYMPTOM_TAGS,
   type SymptomTag,
   type Vehicle,
 } from '../types/repair';
+import {
+  getRelatedGuidesForObdCode,
+  getRelatedObdCodes,
+} from '../utils/relatedGuides';
+import { buildObdCodePath } from '../utils/seoRouting';
+import { RelatedFixesSection, type DiagnosticFlowStep } from './RelatedFixesSection';
 
 type CodeSystemFilter = 'All' | 'P' | 'B' | 'C' | 'U';
 
@@ -46,6 +53,8 @@ interface ObdCodeLookupViewProps {
   isSignedIn: boolean;
   initialCodeQuery?: string | null;
   onSelectCode?: (code: string | null) => void;
+  guides?: RepairGuide[];
+  onOpenGuide?: (guide: RepairGuide) => void;
 }
 
 const SYSTEM_FILTERS: Array<{ id: CodeSystemFilter; label: string }> = [
@@ -91,6 +100,8 @@ export function ObdCodeLookupView({
   isSignedIn,
   initialCodeQuery = null,
   onSelectCode,
+  guides = [],
+  onOpenGuide,
 }: ObdCodeLookupViewProps) {
   const [codeQuery, setCodeQuery] = useState(initialCodeQuery || '');
   const [systemFilter, setSystemFilter] = useState<CodeSystemFilter>('All');
@@ -203,6 +214,120 @@ export function ObdCodeLookupView({
     () => problems.filter((p) => p.dtcCodes.length > 0).length,
     [problems],
   );
+
+  const anchorVehicleForSuggestions = useMemo(() => {
+    if (vehicleFilterId !== 'all') {
+      return vehicles.find((v) => v.id === vehicleFilterId) || null;
+    }
+    return selectedVehicle;
+  }, [vehicleFilterId, vehicles, selectedVehicle]);
+
+  const relatedMatches = useMemo(
+    () =>
+      getRelatedGuidesForObdCode(
+        activeDtcToken || null,
+        matchedProblemsForActiveCode,
+        guides,
+        vehicles,
+        problems,
+        anchorVehicleForSuggestions,
+        3,
+      ),
+    [
+      activeDtcToken,
+      matchedProblemsForActiveCode,
+      guides,
+      vehicles,
+      problems,
+      anchorVehicleForSuggestions,
+    ],
+  );
+
+  const relatedObdCodes = useMemo(() => {
+    if (!activeDtcToken) return [];
+    return getRelatedObdCodes(activeDtcToken, matchedProblemsForActiveCode, problems, 4);
+  }, [activeDtcToken, matchedProblemsForActiveCode, problems]);
+
+  const diagnosticSteps = useMemo<DiagnosticFlowStep[]>(() => {
+    const firstMatchedProblem = matchedProblemsForActiveCode[0] || null;
+    const firstMatchedVehicle = firstMatchedProblem
+      ? vehicles.find((v) => v.id === firstMatchedProblem.vehicleId) || null
+      : anchorVehicleForSuggestions;
+
+    const codeLabel = activeDtcToken || 'your trouble code';
+    const vehShort = firstMatchedVehicle
+      ? `${firstMatchedVehicle.year} ${firstMatchedVehicle.make} ${firstMatchedVehicle.model}`
+      : 'your vehicle';
+
+    return [
+      {
+        number: '01',
+        title: activeDtcToken ? `Verify ${activeDtcToken} meaning` : 'Decode your scanner code',
+        description: activeDtcToken
+          ? 'Confirm whether companion codes are stored—often a single vacuum leak or sensor triggers multiple faults together.'
+          : 'Enter the exact P, B, C, or U trouble code above to match it against known vehicle issues and fixes.',
+        actionLabel:
+          !activeDtcToken && relatedObdCodes.length === 0
+            ? 'Check P0300'
+            : relatedObdCodes[0]
+              ? `Check ${relatedObdCodes[0].code}`
+              : undefined,
+        href:
+          !activeDtcToken && relatedObdCodes.length === 0
+            ? buildObdCodePath('P0300')
+            : relatedObdCodes[0]
+              ? buildObdCodePath(relatedObdCodes[0].code)
+              : undefined,
+        onClick: () => {
+          const next = !activeDtcToken ? 'P0300' : relatedObdCodes[0]?.code;
+          if (!next) return;
+          setCodeQuery(next);
+          onSelectCode?.(next);
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        },
+      },
+      {
+        number: '02',
+        title: `Inspect ${vehShort} guides`,
+        description:
+          relatedMatches.length > 0
+            ? 'Start with direct code matches first, then review common failures on the same engine or chassis.'
+            : `No direct guide yet—log ${codeLabel} on your vehicle so mechanics can post a step-by-step fix.`,
+        actionLabel: firstMatchedProblem
+          ? 'Open matched issue'
+          : activeDtcToken
+            ? `Log ${activeDtcToken}`
+            : undefined,
+        onClick: firstMatchedProblem
+          ? () => {
+              if (firstMatchedVehicle) onSelectVehicle(firstMatchedVehicle.id);
+              onSelectProblem(firstMatchedProblem);
+            }
+          : activeDtcToken
+            ? () => openLogCodeModal(activeDtcToken)
+            : undefined,
+      },
+      {
+        number: '03',
+        title: 'Get a second opinion',
+        description:
+          'Share freeze-frame data or live symptoms in Needs Help to narrow down the root cause before ordering parts.',
+        actionLabel: 'Ask in Needs Help',
+        onClick: onNavigateNeedsHelp,
+      },
+    ];
+  }, [
+    activeDtcToken,
+    matchedProblemsForActiveCode,
+    vehicles,
+    anchorVehicleForSuggestions,
+    relatedObdCodes,
+    relatedMatches.length,
+    onSelectCode,
+    onSelectVehicle,
+    onSelectProblem,
+    onNavigateNeedsHelp,
+  ]);
 
   function openLogCodeModal(prefillCode: string) {
     if (!isSignedIn) {
@@ -612,6 +737,40 @@ export function ObdCodeLookupView({
           )}
         </div>
       </section>
+
+      {/* Related Fixes & Next-Step Diagnostic Flow */}
+      {onOpenGuide && (relatedMatches.length > 0 || Boolean(activeDtcToken)) && (
+        <RelatedFixesSection
+          heading={
+            activeDtcToken
+              ? `Related Fixes & Next Steps for ${activeDtcToken}`
+              : 'Next-Step Repair Guides'
+          }
+          subtitle={
+            activeDtcToken
+              ? anchorVehicleForSuggestions
+                ? `Matching step-by-step guides for ${activeDtcToken} and similar issues on the ${anchorVehicleForSuggestions.year} ${anchorVehicleForSuggestions.make} ${anchorVehicleForSuggestions.model}.`
+                : `Matching step-by-step guides linked to ${activeDtcToken} and related engines or systems.`
+              : anchorVehicleForSuggestions
+                ? `Recommended guides for your ${anchorVehicleForSuggestions.year} ${anchorVehicleForSuggestions.make} ${anchorVehicleForSuggestions.model} (${anchorVehicleForSuggestions.engine}).`
+                : 'Jump from trouble codes straight into top-rated community repair guides.'
+          }
+          matches={relatedMatches}
+          diagnosticSteps={diagnosticSteps}
+          relatedCodes={relatedObdCodes}
+          onOpenGuide={onOpenGuide}
+          onOpenObdCode={(code) => {
+            setCodeQuery(code);
+            onSelectCode?.(code);
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+          }}
+          emptyMessage={
+            activeDtcToken
+              ? `No repair guide is linked to ${activeDtcToken} yet. Log the issue above or check a related trouble code below.`
+              : undefined
+          }
+        />
+      )}
 
       {/* Log OBD-II Issue Modal */}
       {showLogModal && (

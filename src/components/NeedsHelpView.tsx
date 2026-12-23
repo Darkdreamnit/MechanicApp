@@ -21,6 +21,16 @@ import {
   fetchAnswersForQuestion,
 } from '../services/firestoreService';
 import {
+  extractMentionedUsers,
+  type MentionCandidate,
+  sendMentionNotifications,
+} from '../services/messagingService';
+import {
+  applyMentionSelection,
+  MentionAutocomplete,
+  MentionText,
+} from './MentionTools';
+import {
   type HelpAnswer,
   type HelpQuestion,
   OBD_CODE_DICTIONARY,
@@ -50,6 +60,7 @@ interface NeedsHelpViewProps {
   onOpenProfile: (uid: string) => void;
   onRequireAuth: () => void;
   onNotify: (msg: string) => void;
+  mentionCandidates?: MentionCandidate[];
 }
 
 export function NeedsHelpView({
@@ -67,6 +78,7 @@ export function NeedsHelpView({
   onOpenProfile,
   onRequireAuth,
   onNotify,
+  mentionCandidates = [],
 }: NeedsHelpViewProps) {
   const [filterMode, setFilterMode] = useState<QuestionFilterMode>('open');
   const [categoryFilter, setCategoryFilter] = useState<'All' | ProblemCategory>('All');
@@ -130,6 +142,18 @@ export function NeedsHelpView({
     }
     return { unanswered, open, solved, all: questions.length };
   }, [questions]);
+
+  const getQuestionMentionCandidates = (q: HelpQuestion): MentionCandidate[] => {
+    const map = new Map<string, MentionCandidate>();
+    const push = (uid?: string, username?: string) => {
+      if (!uid || !username?.trim()) return;
+      if (!map.has(uid)) map.set(uid, { uid, username: username.trim() });
+    };
+    push(q.authorId, q.authorName);
+    for (const ans of answersByQ[q.id] || []) push(ans.authorId, ans.authorName);
+    for (const c of mentionCandidates) push(c.uid, c.username);
+    return Array.from(map.values());
+  };
 
   const filteredQuestions = useMemo(() => {
     const qLower = searchQuery.trim().toLowerCase();
@@ -246,6 +270,22 @@ export function NeedsHelpView({
     setReplyBusyId(q.id);
     try {
       const created = await createHelpAnswer(q, body, currentUser);
+      const mentioned = extractMentionedUsers(
+        body,
+        getQuestionMentionCandidates(q),
+        currentUser.uid,
+      );
+      if (mentioned.length > 0) {
+        void sendMentionNotifications({
+          mentioned,
+          actor: currentUser,
+          targetType: 'help_question',
+          targetId: q.id,
+          targetTitle: q.title,
+          vehicleLabel: q.vehicleLabel,
+          body,
+        });
+      }
       setAnswersByQ((prev) => ({
         ...prev,
         [q.id]: [...(prev[q.id] || []), created],
@@ -652,7 +692,11 @@ export function NeedsHelpView({
                               </div>
 
                               <p className="text-sm text-slate-200 leading-relaxed whitespace-pre-line">
-                                {ans.body}
+                                <MentionText
+                                  text={ans.body}
+                                  candidates={getQuestionMentionCandidates(q)}
+                                  onOpenProfile={onOpenProfile}
+                                />
                               </p>
                             </div>
                           );
@@ -664,30 +708,45 @@ export function NeedsHelpView({
                     {q.status === 'open' && (
                       <form
                         onSubmit={(e) => handleReplySubmit(e, q)}
-                        className="flex flex-col sm:flex-row gap-2.5 pt-1"
+                        className="space-y-2 pt-1"
                       >
-                        <textarea
-                          rows={2}
-                          maxLength={VALIDATION_LIMITS.answerMax}
-                          value={replyDrafts[q.id] || ''}
-                          onChange={(e) =>
-                            setReplyDrafts((prev) => ({ ...prev, [q.id]: e.target.value }))
-                          }
-                          placeholder={
-                            currentUser
-                              ? 'Share diagnostic steps, known TSBs, voltage/vacuum checks...'
-                              : 'Sign in to help troubleshoot and earn +25 reputation points...'
-                          }
-                          className="flex-1 p-3 rounded-xl bg-[#131720] border border-white/10 text-sm text-white placeholder:text-slate-500 focus:outline-none focus:border-blue-500"
-                        />
-                        <button
-                          type="submit"
-                          disabled={replyBusyId === q.id || !(replyDrafts[q.id] || '').trim()}
-                          className="inline-flex items-center justify-center gap-2 min-h-[46px] px-5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-sm font-semibold whitespace-nowrap shrink-0 disabled:opacity-50 cursor-pointer"
-                        >
-                          <Send className="w-4 h-4" />
-                          {replyBusyId === q.id ? 'Posting...' : 'Post Answer'}
-                        </button>
+                        <div className="flex flex-col sm:flex-row gap-2.5">
+                          <textarea
+                            rows={2}
+                            maxLength={VALIDATION_LIMITS.answerMax}
+                            value={replyDrafts[q.id] || ''}
+                            onChange={(e) =>
+                              setReplyDrafts((prev) => ({ ...prev, [q.id]: e.target.value }))
+                            }
+                            placeholder={
+                              currentUser
+                                ? 'Share diagnostic steps, checks, or type @name to tag someone...'
+                                : 'Sign in to help troubleshoot and earn +25 reputation points...'
+                            }
+                            className="flex-1 p-3 rounded-xl bg-[#131720] border border-white/10 text-sm text-white placeholder:text-slate-500 focus:outline-none focus:border-blue-500"
+                          />
+                          <button
+                            type="submit"
+                            disabled={replyBusyId === q.id || !(replyDrafts[q.id] || '').trim()}
+                            className="inline-flex items-center justify-center gap-2 min-h-[46px] px-5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-sm font-semibold whitespace-nowrap shrink-0 disabled:opacity-50 cursor-pointer"
+                          >
+                            <Send className="w-4 h-4" />
+                            {replyBusyId === q.id ? 'Posting...' : 'Post Answer'}
+                          </button>
+                        </div>
+                        {currentUser && (
+                          <MentionAutocomplete
+                            draft={replyDrafts[q.id] || ''}
+                            candidates={getQuestionMentionCandidates(q)}
+                            excludeUid={currentUser.uid}
+                            onInsertMention={(username) =>
+                              setReplyDrafts((prev) => ({
+                                ...prev,
+                                [q.id]: applyMentionSelection(prev[q.id] || '', username),
+                              }))
+                            }
+                          />
+                        )}
                       </form>
                     )}
                   </div>

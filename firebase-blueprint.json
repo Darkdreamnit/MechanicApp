@@ -61,6 +61,20 @@
           "maxLength": 128,
           "pattern": "^[a-zA-Z0-9_\\-]+$"
         },
+        "dmPrivacy": {
+          "type": "string",
+          "enum": ["everyone", "verified_only", "off"]
+        },
+        "contactLinks": {
+          "type": "object"
+        },
+        "localHelpEnabled": {
+          "type": "boolean"
+        },
+        "localRegion": {
+          "type": "string",
+          "maxLength": 80
+        },
         "joinedAt": {
           "type": "string",
           "format": "date-time"
@@ -1436,6 +1450,63 @@
         "details",
         "createdAt"
       ]
+    },
+    "DmThread": {
+      "title": "DmThread",
+      "description": "Private 1-on-1 message thread and request status between two members.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 3, "maxLength": 260, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "participantIds": { "type": "array" },
+        "initiatorId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "recipientId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "participantNames": { "type": "object" },
+        "participantPhotos": { "type": "object" },
+        "status": { "type": "string", "enum": ["pending", "accepted", "declined"] },
+        "contextType": { "type": "string", "enum": ["profile", "guide", "help_question"] },
+        "contextId": { "type": "string", "maxLength": 128 },
+        "contextLabel": { "type": "string", "maxLength": 140 },
+        "lastMessageText": { "type": "string", "maxLength": 240 },
+        "lastMessageSenderId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "lastMessageAt": { "type": "string", "format": "date-time" },
+        "unreadBy": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id", "participantIds", "initiatorId", "recipientId",
+        "participantNames", "participantPhotos", "status",
+        "contextType", "contextId", "contextLabel",
+        "lastMessageText", "lastMessageSenderId", "lastMessageAt",
+        "unreadBy", "createdAt", "updatedAt"
+      ]
+    },
+    "DmMessage": {
+      "title": "DmMessage",
+      "description": "Individual immutable message inside a private DmThread.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "threadId": { "type": "string", "minLength": 3, "maxLength": 260 },
+        "senderId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "senderName": { "type": "string", "minLength": 1, "maxLength": 50 },
+        "body": { "type": "string", "minLength": 1, "maxLength": 1000 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "threadId", "senderId", "senderName", "body", "createdAt"]
+    },
+    "UserBlock": {
+      "title": "UserBlock",
+      "description": "Per-user block record preventing unwanted DMs and message requests.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 3, "maxLength": 260 },
+        "blockerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "blockedId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "blockedName": { "type": "string", "minLength": 1, "maxLength": 50 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "blockerId", "blockedId", "blockedName", "createdAt"]
     }
   },
   "firestore": {
@@ -1566,6 +1637,18 @@
     "/signup_events/{eventId}": {
       "schema": { "type": "object" },
       "description": "Admin-only real-time alerts for completed new user signups and abandoned signup attempts (stores no email or password)."
+    },
+    "/dm_threads/{threadId}": {
+      "schema": { "$ref": "#/entities/DmThread" },
+      "description": "Private 1-on-1 message threads with request gate (pending/accepted/declined) between two members."
+    },
+    "/dm_threads/{threadId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/DmMessage" },
+      "description": "Private immutable messages belonging to a DmThread, strictly readable by participants and admins."
+    },
+    "/user_blocks/{blockId}": {
+      "schema": { "$ref": "#/entities/UserBlock" },
+      "description": "Member-to-member block records keyed deterministically by ${blockerId}_${blockedId}."
     }
   }
 }

@@ -127,6 +127,12 @@ export const VALIDATION_LIMITS = {
   footerTaglineMax: 160,
   guideCollectionsJsonMax: 15000,
   scheduledSwitchesJsonMax: 10000,
+  contactUrlMax: 200,
+  forumHandleMax: 60,
+  localRegionMax: 80,
+  dmBodyMax: 1000,
+  dmPreviewMax: 240,
+  dmContextLabelMax: 140,
 } as const;
 
 export type SymptomTag =
@@ -150,6 +156,15 @@ export const SYMPTOM_TAGS: SymptomTag[] = [
 
 export const OBD_CODE_DICTIONARY: Record<string, string> = obdCodesJson;
 
+export type DmPrivacyMode = 'everyone' | 'verified_only' | 'off';
+
+export interface UserContactLinks {
+  youtube?: string;
+  instagram?: string;
+  website?: string;
+  forumHandle?: string;
+}
+
 export interface UserPublicProfile {
   uid: string;
   username: string;
@@ -164,6 +179,10 @@ export interface UserPublicProfile {
   isMuted?: boolean;
   suspendedUntil?: string;
   suspensionReason?: string;
+  dmPrivacy?: DmPrivacyMode;
+  contactLinks?: UserContactLinks;
+  localHelpEnabled?: boolean;
+  localRegion?: string;
   joinedAt: string;
   updatedAt: string;
 }
@@ -424,12 +443,20 @@ export type NotificationType =
   | 'new_guide'
   | 'guide_vote'
   | 'wallet_saved'
+  | 'dm_message'
+  | 'mention'
   | 'admin_notice'
   | 'admin_warning'
   | 'signup_completed'
   | 'signup_abandoned';
 
-export type NotificationTargetType = 'guide' | 'help_question' | 'vehicle' | 'site' | 'signup_event';
+export type NotificationTargetType =
+  | 'guide'
+  | 'help_question'
+  | 'vehicle'
+  | 'site'
+  | 'signup_event'
+  | 'dm_thread';
 
 export interface AppNotification {
   id: string;
@@ -564,7 +591,7 @@ export interface SiteSettings {
   updatedAt: string;
 }
 
-export type ReportTargetType = 'guide' | 'comment';
+export type ReportTargetType = 'guide' | 'comment' | 'dm_message';
 
 export type ReportReason =
   | 'Spam or self-promotion'
@@ -596,6 +623,45 @@ export interface ContentReport {
   reviewedByName: string;
   createdAt: string;
   updatedAt: string;
+}
+
+export type DmThreadStatus = 'pending' | 'accepted' | 'declined';
+export type DmContextType = 'profile' | 'guide' | 'help_question';
+
+export interface DmThread {
+  id: string;
+  participantIds: string[];
+  initiatorId: string;
+  recipientId: string;
+  participantNames: Record<string, string>;
+  participantPhotos: Record<string, string>;
+  status: DmThreadStatus;
+  contextType: DmContextType;
+  contextId: string;
+  contextLabel: string;
+  lastMessageText: string;
+  lastMessageSenderId: string;
+  lastMessageAt: string;
+  unreadBy: string[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface DmMessage {
+  id: string;
+  threadId: string;
+  senderId: string;
+  senderName: string;
+  body: string;
+  createdAt: string;
+}
+
+export interface UserBlock {
+  id: string;
+  blockerId: string;
+  blockedId: string;
+  blockedName: string;
+  createdAt: string;
 }
 
 export type ServiceType =

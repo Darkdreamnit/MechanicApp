@@ -63,6 +63,15 @@ interface AuthContextValue {
     bio: string;
     accountType: AccountType;
     certification: string;
+    dmPrivacy?: 'everyone' | 'verified_only' | 'off';
+    contactLinks?: {
+      youtube?: string;
+      instagram?: string;
+      website?: string;
+      forumHandle?: string;
+    };
+    localHelpEnabled?: boolean;
+    localRegion?: string;
   }) => Promise<void>;
   reloadProfile: () => Promise<void>;
 }
@@ -254,6 +263,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       bio: string;
       accountType: AccountType;
       certification: string;
+      dmPrivacy?: 'everyone' | 'verified_only' | 'off';
+      contactLinks?: {
+        youtube?: string;
+        instagram?: string;
+        website?: string;
+        forumHandle?: string;
+      };
+      localHelpEnabled?: boolean;
+      localRegion?: string;
     }) => {
       if (!firebaseUser) throw new Error('Not signed in.');
       const updated = await updateOwnUserProfile(firebaseUser.uid, updates);

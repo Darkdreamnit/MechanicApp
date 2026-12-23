@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   ArrowDown,
@@ -50,6 +50,22 @@ import {
 } from '../services/uploadService';
 import { MediaImage } from './MediaImage';
 import {
+  applyMentionSelection,
+  MentionAutocomplete,
+  MentionText,
+} from './MentionTools';
+import {
+  extractMentionedUsers,
+  type MentionCandidate,
+  sendMentionNotifications,
+} from '../services/messagingService';
+import { RelatedFixesSection, type DiagnosticFlowStep } from './RelatedFixesSection';
+import {
+  getRelatedGuidesForGuide,
+  getRelatedObdCodes,
+} from '../utils/relatedGuides';
+import { buildObdCodePath } from '../utils/seoRouting';
+import {
   ESTIMATED_TIMES,
   type EstimatedTime,
   GUIDE_DIFFICULTIES,
@@ -58,6 +74,7 @@ import {
   type GuidePhoto,
   type GuideStep,
   type GuideVote,
+  type Problem,
   PROBLEM_CATEGORIES,
   type ProblemCategory,
   type ProblemSeverity,
@@ -67,6 +84,7 @@ import {
   type ReportTargetType,
   type UserPublicProfile,
   VALIDATION_LIMITS,
+  type Vehicle,
   type WalletSaving,
   type WalletSavingsSummary,
 } from '../types/repair';
@@ -101,6 +119,15 @@ interface GuideDetailViewProps {
   onRequireAuth: () => void;
   problemSeverity?: ProblemSeverity;
   onOpenSafetyModal?: () => void;
+  allGuides?: RepairGuide[];
+  vehicles?: Vehicle[];
+  problems?: Problem[];
+  onOpenGuide?: (guide: RepairGuide) => void;
+  onSelectVehicleFixes?: (vehicleId: string) => void;
+  onOpenObdCode?: (code: string) => void;
+  onNavigateNeedsHelp?: () => void;
+  onMessageAuthor?: (authorUid: string, guide: RepairGuide) => void;
+  mentionCandidates?: MentionCandidate[];
 }
 
 export function GuideDetailView({
@@ -120,6 +147,15 @@ export function GuideDetailView({
   onRequireAuth,
   problemSeverity,
   onOpenSafetyModal,
+  allGuides = [],
+  vehicles = [],
+  problems = [],
+  onOpenGuide,
+  onSelectVehicleFixes,
+  onOpenObdCode,
+  onNavigateNeedsHelp,
+  onMessageAuthor,
+  mentionCandidates = [],
 }: GuideDetailViewProps) {
   const [checkedSteps, setCheckedSteps] = useState<Record<number, boolean>>({});
   const [readerMode, setReaderMode] = useState(false);
@@ -127,12 +163,101 @@ export function GuideDetailView({
   const [voteBusy, setVoteBusy] = useState(false);
   const [voteFeedback, setVoteFeedback] = useState<string | null>(null);
 
+  const activeProblem = useMemo(
+    () => problems.find((p) => p.id === guide.problemId) || null,
+    [problems, guide.problemId],
+  );
+  const activeVehicle = useMemo(
+    () => vehicles.find((v) => v.id === guide.vehicleId) || null,
+    [vehicles, guide.vehicleId],
+  );
+  const primaryDtcCode = useMemo(() => {
+    const first = activeProblem?.dtcCodes?.[0];
+    return first ? first.trim().toUpperCase() : '';
+  }, [activeProblem]);
+
+  const relatedMatches = useMemo(
+    () => getRelatedGuidesForGuide(guide, allGuides, vehicles, problems, 3),
+    [guide, allGuides, vehicles, problems],
+  );
+
+  const relatedObdCodes = useMemo(() => {
+    if (!primaryDtcCode) return [];
+    const sameProblems = activeProblem ? [activeProblem] : [];
+    return getRelatedObdCodes(primaryDtcCode, sameProblems, problems, 4);
+  }, [primaryDtcCode, activeProblem, problems]);
+
+  const diagnosticSteps = useMemo<DiagnosticFlowStep[]>(() => {
+    const shortVeh = activeVehicle
+      ? `${activeVehicle.year} ${activeVehicle.make} ${activeVehicle.model}`
+      : guide.vehicleLabel.split('·')[0].trim();
+
+    const stepOne: DiagnosticFlowStep = primaryDtcCode
+      ? {
+          number: '01',
+          title: `Clear ${primaryDtcCode} & verify`,
+          description:
+            'After reassembly, clear stored trouble codes and take a short road test to confirm the symptom does not return.',
+          actionLabel: onOpenObdCode ? `Inspect ${primaryDtcCode}` : undefined,
+          href: onOpenObdCode ? buildObdCodePath(primaryDtcCode) : undefined,
+          onClick: onOpenObdCode ? () => onOpenObdCode(primaryDtcCode) : undefined,
+        }
+      : {
+          number: '01',
+          title: 'Confirm the symptom is gone',
+          description:
+            'Double-check fasteners, fluid levels, and connectors, then test drive under the same conditions where the issue appeared.',
+        };
+
+    const stepTwo: DiagnosticFlowStep = {
+      number: '02',
+      title: `Explore more ${shortVeh} fixes`,
+      description:
+        relatedMatches.length > 0
+          ? 'Compare adjacent components or alternative fixes commonly paired with this job.'
+          : 'Browse other known issues and DIY repairs logged for this vehicle platform.',
+      actionLabel: onSelectVehicleFixes ? `View ${shortVeh}` : undefined,
+      onClick: onSelectVehicleFixes ? () => onSelectVehicleFixes(guide.vehicleId) : undefined,
+    };
+
+    const stepThree: DiagnosticFlowStep = {
+      number: '03',
+      title: 'Still chasing a symptom?',
+      description:
+        'Post your scanner codes, freeze-frame notes, or photos in Needs Help for community diagnostics.',
+      actionLabel: onNavigateNeedsHelp ? 'Ask in Needs Help' : undefined,
+      onClick: onNavigateNeedsHelp,
+    };
+
+    return [stepOne, stepTwo, stepThree];
+  }, [
+    activeVehicle,
+    guide.vehicleId,
+    guide.vehicleLabel,
+    primaryDtcCode,
+    relatedMatches.length,
+    onOpenObdCode,
+    onSelectVehicleFixes,
+    onNavigateNeedsHelp,
+  ]);
+
   const [userWalletSaving, setUserWalletSaving] = useState<WalletSaving | null>(null);
   const [walletAmount, setWalletAmount] = useState<number>(250);
   const [walletBusy, setWalletBusy] = useState(false);
   const [walletFeedback, setWalletFeedback] = useState<string | null>(null);
 
   const [comments, setComments] = useState<GuideComment[]>([]);
+  const combinedMentionCandidates = useMemo<MentionCandidate[]>(() => {
+    const map = new Map<string, MentionCandidate>();
+    const push = (uid?: string, username?: string) => {
+      if (!uid || !username?.trim()) return;
+      if (!map.has(uid)) map.set(uid, { uid, username: username.trim() });
+    };
+    push(guide.authorId, guide.authorName);
+    for (const c of comments) push(c.authorId, c.authorName);
+    for (const c of mentionCandidates) push(c.uid, c.username);
+    return Array.from(map.values());
+  }, [guide.authorId, guide.authorName, comments, mentionCandidates]);
   const [commentBody, setCommentBody] = useState('');
   const [isQuestion, setIsQuestion] = useState(true);
   const [replyingTo, setReplyingTo] = useState<GuideComment | null>(null);
@@ -490,6 +615,22 @@ export function GuideDetailView({
         isQuestion,
         replyPayload,
       );
+      const mentioned = extractMentionedUsers(
+        commentBody,
+        combinedMentionCandidates,
+        currentUser.uid,
+      );
+      if (mentioned.length > 0) {
+        void sendMentionNotifications({
+          mentioned,
+          actor: currentUser,
+          targetType: 'guide',
+          targetId: guide.id,
+          targetTitle: guide.title,
+          vehicleLabel: guide.vehicleLabel,
+          body: commentBody,
+        });
+      }
       setComments((prev) => [created, ...prev]);
       onGuideUpdated({ ...guide, commentCount: guide.commentCount + 1 });
       setCommentBody('');
@@ -993,6 +1134,54 @@ export function GuideDetailView({
             </span>
           </div>
         </div>
+
+        {/* Ask the Author Strip */}
+        {(!currentUser || currentUser.uid !== guide.authorId) && (
+          <div className="pt-3 border-t border-white/10 flex flex-wrap items-center justify-between gap-2.5 print:hidden">
+            <span className="text-xs text-slate-400">
+              Have a question for <span className="text-slate-200 font-medium">{guide.authorName}</span> about this fix?
+            </span>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  if (!currentUser) {
+                    onRequireAuth();
+                    return;
+                  }
+                  setIsQuestion(true);
+                  setReplyingTo(null);
+                  const prefix = `@${guide.authorName} `;
+                  setCommentBody((prev) => (prev.startsWith(prefix) ? prev : `${prefix}${prev}`));
+                  commentTextareaRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                  setTimeout(() => {
+                    commentTextareaRef.current?.focus();
+                  }, 250);
+                }}
+                className="inline-flex items-center gap-1.5 min-h-[38px] px-3.5 rounded-xl bg-[#0B0D10] hover:bg-[#1D2432] border border-white/10 text-xs font-medium text-slate-200 hover:text-white transition-colors cursor-pointer"
+              >
+                <MessageSquare className="w-3.5 h-3.5 text-[#F97316]" />
+                Ask in Q&amp;A
+              </button>
+              {onMessageAuthor && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!currentUser) {
+                      onRequireAuth();
+                      return;
+                    }
+                    onMessageAuthor(guide.authorId, guide);
+                  }}
+                  className="inline-flex items-center gap-1.5 min-h-[38px] px-3.5 rounded-xl bg-blue-600/15 hover:bg-blue-600/25 border border-blue-500/35 text-xs font-semibold text-blue-300 hover:text-blue-200 transition-colors cursor-pointer"
+                >
+                  <Send className="w-3.5 h-3.5" />
+                  Message Author
+                </button>
+              )}
+            </div>
+          </div>
+        )}
       </article>
 
       {problemSeverity === 'Safety Critical' && (
@@ -2150,32 +2339,44 @@ export function GuideDetailView({
             <p className="text-xs text-red-300">{commentError}</p>
           )}
 
-          <div className="flex flex-col sm:flex-row gap-2.5">
-            <textarea
-              ref={commentTextareaRef}
-              rows={2}
-              maxLength={600}
-              value={commentBody}
-              onChange={(e) => setCommentBody(e.target.value)}
-              placeholder={
-                currentUser
-                  ? replyingTo
-                    ? `Write your reply to ${replyingTo.authorName}...`
-                    : isQuestion
-                      ? 'Ask about torque specs, tool clearance, or symptoms...'
-                      : 'Add a helpful note or confirmation from your own repair...'
-                  : 'Sign in to ask a question or share a tip...'
-              }
-              className="flex-1 p-3.5 rounded-xl bg-[#0B0D10] border border-white/10 text-sm text-white placeholder:text-slate-500 focus:outline-none focus:border-blue-500"
-            />
-            <button
-              type="submit"
-              disabled={commentBusy || !commentBody.trim()}
-              className="inline-flex items-center justify-center gap-2 min-h-[48px] px-5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-sm font-semibold whitespace-nowrap shrink-0 disabled:opacity-50 transition-colors cursor-pointer"
-            >
-              <Send className="w-4 h-4" />
-              {replyingTo ? 'Reply' : 'Post'}
-            </button>
+          <div className="space-y-2">
+            <div className="flex flex-col sm:flex-row gap-2.5">
+              <textarea
+                ref={commentTextareaRef}
+                rows={2}
+                maxLength={600}
+                value={commentBody}
+                onChange={(e) => setCommentBody(e.target.value)}
+                placeholder={
+                  currentUser
+                    ? replyingTo
+                      ? `Write your reply to ${replyingTo.authorName}...`
+                      : isQuestion
+                        ? 'Ask about torque specs, clearance, or type @name to tag someone...'
+                        : 'Add a helpful note or type @name to tag someone...'
+                    : 'Sign in to ask a question or share a tip...'
+                }
+                className="flex-1 p-3.5 rounded-xl bg-[#0B0D10] border border-white/10 text-sm text-white placeholder:text-slate-500 focus:outline-none focus:border-blue-500"
+              />
+              <button
+                type="submit"
+                disabled={commentBusy || !commentBody.trim()}
+                className="inline-flex items-center justify-center gap-2 min-h-[48px] px-5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-sm font-semibold whitespace-nowrap shrink-0 disabled:opacity-50 transition-colors cursor-pointer"
+              >
+                <Send className="w-4 h-4" />
+                {replyingTo ? 'Reply' : 'Post'}
+              </button>
+            </div>
+            {currentUser && (
+              <MentionAutocomplete
+                draft={commentBody}
+                candidates={combinedMentionCandidates}
+                excludeUid={currentUser.uid}
+                onInsertMention={(username) =>
+                  setCommentBody((prev) => applyMentionSelection(prev, username))
+                }
+              />
+            )}
           </div>
         </form>
 
@@ -2271,13 +2472,44 @@ export function GuideDetailView({
                       )}
                     </div>
                   </div>
-                  <p className="text-sm text-slate-200 leading-relaxed">{cmt.body}</p>
+                  <p className="text-sm text-slate-200 leading-relaxed">
+                    <MentionText
+                      text={cmt.body}
+                      candidates={combinedMentionCandidates}
+                      onOpenProfile={onOpenAuthorProfile}
+                    />
+                  </p>
                 </div>
               );
             })
           )}
         </div>
       </section>
+
+      {/* Related Fixes & Next-Step Diagnostic Flow */}
+      {onOpenGuide && (
+        <RelatedFixesSection
+          heading="Related Fixes & Next Steps"
+          subtitle={
+            activeVehicle
+              ? `Keep diagnosing your ${activeVehicle.year} ${activeVehicle.make} ${activeVehicle.model} (${activeVehicle.engine}) with matching community repairs.`
+              : `Continue diagnosing with matching repairs for this vehicle and engine family.`
+          }
+          matches={relatedMatches}
+          diagnosticSteps={diagnosticSteps}
+          relatedCodes={relatedObdCodes}
+          onOpenGuide={onOpenGuide}
+          onOpenObdCode={onOpenObdCode}
+          exploreAllLabel={
+            onSelectVehicleFixes && activeVehicle
+              ? `All ${activeVehicle.year} ${activeVehicle.model} fixes`
+              : undefined
+          }
+          onExploreAll={
+            onSelectVehicleFixes ? () => onSelectVehicleFixes(guide.vehicleId) : undefined
+          }
+        />
+      )}
 
       {/* Report Content Modal */}
       {reportTarget && (

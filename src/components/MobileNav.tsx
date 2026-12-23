@@ -5,6 +5,7 @@ import {
   Cpu,
   HelpCircle,
   Menu,
+  MessageSquare,
   Moon,
   Search,
   Shield,
@@ -19,6 +20,8 @@ import type { ActiveTab } from './Header';
 interface MobileNavProps {
   activeTab: ActiveTab;
   onNavigate: (tab: ActiveTab) => void;
+  isSignedIn?: boolean;
+  unreadMessageCount?: number;
   isAdmin: boolean;
   isModerator: boolean;
   showLeaderboard?: boolean;
@@ -29,6 +32,8 @@ interface MobileNavProps {
 export function MobileNav({
   activeTab,
   onNavigate,
+  isSignedIn = false,
+  unreadMessageCount = 0,
   isAdmin,
   isModerator,
   showLeaderboard = true,
@@ -67,6 +72,16 @@ export function MobileNav({
     description: string;
     icon: React.ComponentType<{ className?: string }>;
   }> = [
+    ...(isSignedIn
+      ? [
+          {
+            id: 'messages' as ActiveTab,
+            label: unreadMessageCount > 0 ? `Messages (${unreadMessageCount})` : 'Messages',
+            description: 'Direct chats & message requests',
+            icon: MessageSquare,
+          },
+        ]
+      : []),
     {
       id: 'obd-codes',
       label: 'OBD2 Codes',
@@ -227,11 +242,19 @@ export function MobileNav({
             type="button"
             aria-expanded={moreOpen}
             onClick={() => setMoreOpen((v) => !v)}
-            className={`min-h-[48px] min-w-0 px-1 flex flex-col items-center justify-center gap-0.5 transition-colors ${
+            className={`relative min-h-[48px] min-w-0 px-1 flex flex-col items-center justify-center gap-0.5 transition-colors ${
               isMoreActive || moreOpen ? 'text-[#F97316]' : 'text-slate-400 hover:text-slate-200'
             }`}
           >
-            <Menu className="w-5 h-5 shrink-0" />
+            <span className="relative">
+              <Menu className="w-5 h-5 shrink-0" />
+              {unreadMessageCount > 0 && (
+                <span
+                  aria-label={`${unreadMessageCount} unread messages`}
+                  className="absolute -top-0.5 -right-1 w-2 h-2 rounded-full bg-blue-500"
+                />
+              )}
+            </span>
             <span className="max-w-full truncate text-[11px] font-medium tracking-tight">
               More
             </span>

@@ -1,10 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
+  AtSign,
   Bell,
   CheckCheck,
   CheckCircle2,
   HelpCircle,
+  Mail,
   Megaphone,
   MessageSquare,
   ThumbsUp,
@@ -60,6 +62,10 @@ function NotificationTypeIcon({ type }: { type: NotificationType }) {
       return <UserPlus className="w-4 h-4 text-emerald-400 shrink-0" />;
     case 'signup_abandoned':
       return <UserX className="w-4 h-4 text-rose-400 shrink-0" />;
+    case 'dm_message':
+      return <Mail className="w-4 h-4 text-blue-400 shrink-0" />;
+    case 'mention':
+      return <AtSign className="w-4 h-4 text-[#F97316] shrink-0" />;
     case 'comment_reply':
     case 'guide_comment':
     default:

@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
   ChevronDown,
   Cpu,
+  MessageSquare,
   Moon,
   Shield,
   ShieldCheck,
@@ -19,6 +20,7 @@ export type ActiveTab =
   | 'obd-codes'
   | 'guides'
   | 'needs-help'
+  | 'messages'
   | 'leaderboard'
   | 'garage'
   | 'profile'
@@ -34,6 +36,7 @@ interface HeaderProps {
   isModerator: boolean;
   notifications: AppNotification[];
   unreadNotificationCount: number;
+  unreadMessageCount?: number;
   followedVehicleCount: number;
   onNotificationClick: (notification: AppNotification) => void;
   onMarkAllNotificationsRead: () => void;
@@ -53,6 +56,7 @@ export function Header({
   isModerator,
   notifications,
   unreadNotificationCount,
+  unreadMessageCount = 0,
   followedVehicleCount,
   onNotificationClick,
   onMarkAllNotificationsRead,
@@ -96,6 +100,16 @@ export function Header({
     description: string;
     icon: React.ComponentType<{ className?: string }>;
   }> = [
+    ...(isSignedIn
+      ? [
+          {
+            id: 'messages' as ActiveTab,
+            label: unreadMessageCount > 0 ? `Messages (${unreadMessageCount})` : 'Messages',
+            description: 'Direct chats & message requests',
+            icon: MessageSquare,
+          },
+        ]
+      : []),
     {
       id: 'obd-codes',
       label: 'OBD2 Codes',
@@ -255,15 +269,39 @@ export function Header({
           )}
           <PWAInstallButton variant="header" />
           {isSignedIn && (
-            <NotificationsBell
-              notifications={notifications}
-              unreadCount={unreadNotificationCount}
-              followedVehicleCount={followedVehicleCount}
-              onNotificationClick={onNotificationClick}
-              onMarkAllRead={onMarkAllNotificationsRead}
-              onDeleteNotification={onDeleteNotification}
-              onManageFollowed={onManageFollowed}
-            />
+            <>
+              <button
+                type="button"
+                onClick={() => onNavigate('messages')}
+                aria-label={
+                  unreadMessageCount > 0
+                    ? `Messages (${unreadMessageCount} unread)`
+                    : 'Messages'
+                }
+                title="Direct Messages"
+                className={`relative hidden sm:inline-flex items-center justify-center min-h-[40px] min-w-[40px] md:min-h-[44px] md:min-w-[44px] rounded-xl border transition-colors cursor-pointer ${
+                  activeTab === 'messages'
+                    ? 'bg-[#1D2432] border-blue-500/50 text-white'
+                    : 'bg-[#131720] hover:bg-[#1D2432] border-white/10 text-slate-300 hover:text-white'
+                }`}
+              >
+                <MessageSquare className="w-4 h-4 md:w-[18px] md:h-[18px]" />
+                {unreadMessageCount > 0 && (
+                  <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-blue-500 text-white text-[10px] font-bold flex items-center justify-center tabular-nums shadow-sm">
+                    {unreadMessageCount > 9 ? '9+' : unreadMessageCount}
+                  </span>
+                )}
+              </button>
+              <NotificationsBell
+                notifications={notifications}
+                unreadCount={unreadNotificationCount}
+                followedVehicleCount={followedVehicleCount}
+                onNotificationClick={onNotificationClick}
+                onMarkAllRead={onMarkAllNotificationsRead}
+                onDeleteNotification={onDeleteNotification}
+                onManageFollowed={onManageFollowed}
+              />
+            </>
           )}
           <button
             type="button"

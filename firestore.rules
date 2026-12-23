@@ -51,6 +51,7 @@ service cloud.firestore {
 
     function isNotSuspended() {
       return !exists(/databases/$(database)/documents/users/$(request.auth.uid)) ||
+        !('isSuspended' in get(/databases/$(database)/documents/users/$(request.auth.uid)).data) ||
         get(/databases/$(database)/documents/users/$(request.auth.uid)).data.isSuspended == false;
     }
 
@@ -118,47 +119,60 @@ service cloud.firestore {
       return (voteData.helpful ? 10 : 0) + (voteData.stars >= 4 ? 5 : 0);
     }
 
+    function votePrevStars(votePath) {
+      return (exists(votePath) && 'stars' in get(votePath).data && get(votePath).data.stars is int)
+        ? get(votePath).data.stars
+        : 0;
+    }
+
+    function votePrevHelpful(votePath) {
+      return (exists(votePath) && 'helpful' in get(votePath).data && get(votePath).data.helpful is bool)
+        ? get(votePath).data.helpful
+        : false;
+    }
+
     function isValidGuideVoteRepUpdateWithDoc(authorId, votePath, guidePath) {
-      let prevPoints = exists(votePath) ? voteRepPoints(get(votePath).data) : 0;
-      let nextPoints = voteRepPoints(getAfter(votePath).data);
-      let delta = nextPoints - prevPoints;
-      let expected = existing().reputationScore + delta;
+      let prevPoints = (votePrevHelpful(votePath) ? 10 : 0) + (votePrevStars(votePath) >= 4 ? 5 : 0);
+      let nextVote = getAfter(votePath).data;
+      let delta = voteRepPoints(nextVote) - prevPoints;
+      let rawExpected = (('reputationScore' in existing() && existing().reputationScore is int) ? existing().reputationScore : 0) + delta;
       return get(guidePath).data.authorId == authorId &&
-        getAfter(votePath).data.updatedAt == request.time &&
+        nextVote.voterId == request.auth.uid &&
+        nextVote.guideId == incoming().lastRepRef &&
+        nextVote.updatedAt == request.time &&
         delta != 0 &&
-        incoming().reputationScore == (expected < 0 ? 0 : expected);
+        incoming().reputationScore == (rawExpected < 0 ? 0 : (rawExpected > 1000000 ? 1000000 : rawExpected));
     }
 
     function isValidGuideVoteRepUpdate(authorId, refId) {
-      let votePath = /databases/$(database)/documents/guide_votes/$(refId + '_' + request.auth.uid);
-      let guidePath = /databases/$(database)/documents/guides/$(refId);
-      return exists(guidePath) &&
-        existsAfter(votePath) &&
-        isValidGuideVoteRepUpdateWithDoc(authorId, votePath, guidePath);
+      return isValidGuideVoteRepUpdateWithDoc(
+        authorId,
+        /databases/$(database)/documents/guide_votes/$(refId + '_' + request.auth.uid),
+        /databases/$(database)/documents/guides/$(refId)
+      );
     }
 
     function isValidAcceptedAnswerRepUpdate(solverId, refId) {
       let answerPath = /databases/$(database)/documents/help_answers/$(refId);
-      return exists(answerPath) &&
-        existsAfter(answerPath) &&
-        get(answerPath).data.authorId == solverId &&
-        get(answerPath).data.isAccepted == false &&
-        getAfter(answerPath).data.isAccepted == true &&
-        getAfter(answerPath).data.updatedAt == request.time &&
+      let prevAnswer = get(answerPath).data;
+      let nextAnswer = getAfter(answerPath).data;
+      return prevAnswer.authorId == solverId &&
+        prevAnswer.isAccepted == false &&
+        nextAnswer.isAccepted == true &&
+        nextAnswer.updatedAt == request.time &&
         incoming().reputationScore == existing().reputationScore + 25;
     }
 
-    function isValidGuideRatingUpdateWithDoc(votePath) {
-      let prevStars = exists(votePath) ? get(votePath).data.stars : 0;
-      let prevHelpful = exists(votePath) ? get(votePath).data.helpful : false;
-      let nextStars = getAfter(votePath).data.stars;
-      let nextHelpful = getAfter(votePath).data.helpful;
-      let expectedSum = existing().ratingSum - prevStars + nextStars;
-      let countDelta = (prevStars == 0 && nextStars > 0) ? 1 : ((prevStars > 0 && nextStars == 0) ? -1 : 0);
-      let helpfulDelta = (!prevHelpful && nextHelpful) ? 1 : ((prevHelpful && !nextHelpful) ? -1 : 0);
-      let expectedCount = existing().ratingCount + countDelta;
-      let expectedHelpful = existing().helpfulCount + helpfulDelta;
-      return getAfter(votePath).data.updatedAt == request.time &&
+    function isValidGuideRatingUpdateWithDoc(guideId, votePath) {
+      let prevStars = votePrevStars(votePath);
+      let prevHelpful = votePrevHelpful(votePath);
+      let nextVote = getAfter(votePath).data;
+      let expectedSum = (('ratingSum' in existing() && existing().ratingSum is int) ? existing().ratingSum : 0) - prevStars + nextVote.stars;
+      let expectedCount = (('ratingCount' in existing() && existing().ratingCount is int) ? existing().ratingCount : 0) + ((prevStars == 0 && nextVote.stars > 0) ? 1 : ((prevStars > 0 && nextVote.stars == 0) ? -1 : 0));
+      let expectedHelpful = (('helpfulCount' in existing() && existing().helpfulCount is int) ? existing().helpfulCount : 0) + ((!prevHelpful && nextVote.helpful) ? 1 : ((prevHelpful && !nextVote.helpful) ? -1 : 0));
+      return nextVote.guideId == guideId &&
+        nextVote.voterId == request.auth.uid &&
+        nextVote.updatedAt == request.time &&
         incoming().ratingSum == (expectedSum < 0 ? 0 : expectedSum) &&
         incoming().ratingCount == (expectedCount < 0 ? 0 : expectedCount) &&
         incoming().helpfulCount == (expectedHelpful < 0 ? 0 : expectedHelpful) &&
@@ -173,8 +187,10 @@ service cloud.firestore {
     }
 
     function isValidGuideRatingUpdate(guideId) {
-      let votePath = /databases/$(database)/documents/guide_votes/$(guideId + '_' + request.auth.uid);
-      return existsAfter(votePath) && isValidGuideRatingUpdateWithDoc(votePath);
+      return isValidGuideRatingUpdateWithDoc(
+        guideId,
+        /databases/$(database)/documents/guide_votes/$(guideId + '_' + request.auth.uid)
+      );
     }
 
     function isValidCategory(cat) {
@@ -204,6 +220,21 @@ service cloud.firestore {
     // -------------------------------------------------------------------------
     // Entity Validation Blueprints
     // -------------------------------------------------------------------------
+    function isSafeContactUrl(url) {
+      return url is string &&
+        url.size() <= 200 &&
+        (url == '' || url.matches('^https://[^\\s]+$') || url.matches('^http://[^\\s]+$'));
+    }
+
+    function isValidContactLinks(links) {
+      return links is map &&
+        links.keys().hasOnly(['youtube', 'instagram', 'website', 'forumHandle']) &&
+        (!('youtube' in links) || isSafeContactUrl(links.youtube)) &&
+        (!('instagram' in links) || isSafeContactUrl(links.instagram)) &&
+        (!('website' in links) || isSafeContactUrl(links.website)) &&
+        (!('forumHandle' in links) || (links.forumHandle is string && links.forumHandle.size() <= 60));
+    }
+
     function isValidUserPublic(data) {
       return data.keys().hasAll([
           'uid', 'username', 'photoUrl', 'bio', 'reputationScore',
@@ -212,7 +243,8 @@ service cloud.firestore {
         data.keys().hasOnly([
           'uid', 'username', 'photoUrl', 'bio', 'accountType', 'certification', 'reputationScore',
           'guidesCount', 'isVerifiedMechanic', 'isSuspended', 'isMuted', 'suspendedUntil',
-          'suspensionReason', 'lastRepRef', 'joinedAt', 'updatedAt'
+          'suspensionReason', 'lastRepRef', 'dmPrivacy', 'contactLinks', 'localHelpEnabled',
+          'localRegion', 'joinedAt', 'updatedAt'
         ]) &&
         isValidId(data.uid) &&
         data.username is string && data.username.size() >= 2 && data.username.size() <= 40 &&
@@ -228,6 +260,10 @@ service cloud.firestore {
         (!('suspendedUntil' in data) || (data.suspendedUntil is string && data.suspendedUntil.size() <= 40)) &&
         (!('suspensionReason' in data) || (data.suspensionReason is string && data.suspensionReason.size() <= 200)) &&
         (!('lastRepRef' in data) || isValidId(data.lastRepRef)) &&
+        (!('dmPrivacy' in data) || data.dmPrivacy in ['everyone', 'verified_only', 'off']) &&
+        (!('contactLinks' in data) || isValidContactLinks(data.contactLinks)) &&
+        (!('localHelpEnabled' in data) || data.localHelpEnabled is bool) &&
+        (!('localRegion' in data) || (data.localRegion is string && data.localRegion.size() <= 80)) &&
         data.joinedAt is timestamp &&
         data.updatedAt is timestamp;
     }
@@ -751,7 +787,7 @@ service cloud.firestore {
           'reviewedBy', 'reviewedByName', 'createdAt', 'updatedAt'
         ]) &&
         isValidVoteId(data.id) &&
-        data.targetType in ['guide', 'comment'] &&
+        data.targetType in ['guide', 'comment', 'dm_message'] &&
         isValidId(data.targetId) &&
         isValidId(data.guideId) &&
         data.targetTitle is string && data.targetTitle.size() >= 1 && data.targetTitle.size() <= 160 &&
@@ -869,6 +905,8 @@ service cloud.firestore {
         'new_guide',
         'guide_vote',
         'wallet_saved',
+        'dm_message',
+        'mention',
         'admin_notice',
         'admin_warning'
       ];
@@ -892,12 +930,95 @@ service cloud.firestore {
         isValidNotificationType(data.type) &&
         data.title is string && data.title.size() >= 3 && data.title.size() <= 140 &&
         data.body is string && data.body.size() >= 3 && data.body.size() <= 240 &&
-        data.targetType in ['guide', 'help_question', 'vehicle', 'site'] &&
+        data.targetType in ['guide', 'help_question', 'vehicle', 'site', 'dm_thread'] &&
         isValidId(data.targetId) &&
         data.vehicleLabel is string && data.vehicleLabel.size() <= 120 &&
         data.isRead is bool &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
+    }
+
+    function isBlockedPair(uidA, uidB) {
+      return exists(/databases/$(database)/documents/user_blocks/$(uidA + '_' + uidB)) ||
+        exists(/databases/$(database)/documents/user_blocks/$(uidB + '_' + uidA));
+    }
+
+    function canInitiateDm(recipientId) {
+      let recPath = /databases/$(database)/documents/users/$(recipientId);
+      let recData = get(recPath).data;
+      return exists(recPath) && (
+        isStaff() ||
+        !('dmPrivacy' in recData) ||
+        recData.dmPrivacy == 'everyone' ||
+        (recData.dmPrivacy == 'verified_only' &&
+          exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+          get(/databases/$(database)/documents/users/$(request.auth.uid)).data.isVerifiedMechanic == true)
+      );
+    }
+
+    function isValidDmThread(data) {
+      return data.keys().hasAll([
+          'id', 'participantIds', 'initiatorId', 'recipientId',
+          'participantNames', 'participantPhotos', 'status',
+          'contextType', 'contextId', 'contextLabel',
+          'lastMessageText', 'lastMessageSenderId', 'lastMessageAt',
+          'unreadBy', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'participantIds', 'initiatorId', 'recipientId',
+          'participantNames', 'participantPhotos', 'status',
+          'contextType', 'contextId', 'contextLabel',
+          'lastMessageText', 'lastMessageSenderId', 'lastMessageAt',
+          'unreadBy', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidVoteId(data.id) &&
+        data.participantIds is list &&
+        data.participantIds.size() == 2 &&
+        data.participantIds[0] is string && isValidId(data.participantIds[0]) &&
+        data.participantIds[1] is string && isValidId(data.participantIds[1]) &&
+        data.participantIds[0] != data.participantIds[1] &&
+        data.id == (data.participantIds[0] + '_' + data.participantIds[1]) &&
+        isValidId(data.initiatorId) &&
+        isValidId(data.recipientId) &&
+        data.initiatorId != data.recipientId &&
+        data.initiatorId in data.participantIds &&
+        data.recipientId in data.participantIds &&
+        data.participantNames is map && data.participantNames.keys().size() == 2 &&
+        data.participantPhotos is map && data.participantPhotos.keys().size() == 2 &&
+        data.status in ['pending', 'accepted', 'declined'] &&
+        data.contextType in ['profile', 'guide', 'help_question'] &&
+        data.contextId is string && data.contextId.size() <= 128 &&
+        data.contextLabel is string && data.contextLabel.size() <= 140 &&
+        data.lastMessageText is string && data.lastMessageText.size() >= 1 && data.lastMessageText.size() <= 240 &&
+        isValidId(data.lastMessageSenderId) &&
+        data.lastMessageSenderId in data.participantIds &&
+        data.lastMessageAt is timestamp &&
+        data.unreadBy is list && data.unreadBy.size() <= 2 &&
+        (data.unreadBy.size() == 0 || data.unreadBy[0] is string) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidDmMessage(data) {
+      return data.keys().hasAll(['id', 'threadId', 'senderId', 'senderName', 'body', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'threadId', 'senderId', 'senderName', 'body', 'createdAt']) &&
+        isValidId(data.id) &&
+        isValidVoteId(data.threadId) &&
+        isValidId(data.senderId) &&
+        data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 50 &&
+        data.body is string && data.body.size() >= 1 && data.body.size() <= 1000 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidUserBlock(data) {
+      return data.keys().hasAll(['id', 'blockerId', 'blockedId', 'blockedName', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'blockerId', 'blockedId', 'blockedName', 'createdAt']) &&
+        isValidVoteId(data.id) &&
+        isValidId(data.blockerId) &&
+        isValidId(data.blockedId) &&
+        data.blockerId != data.blockedId &&
+        data.blockedName is string && data.blockedName.size() >= 1 && data.blockedName.size() <= 50 &&
+        data.createdAt is timestamp;
     }
 
     function isValidAuditLog(data) {
@@ -1016,50 +1137,58 @@ service cloud.firestore {
 
       allow update: if isSignedIn() &&
         isValidId(userId) &&
-        isValidUserPublic(incoming()) &&
-        incoming().uid == existing().uid &&
-        incoming().joinedAt == existing().joinedAt &&
         incoming().updatedAt == request.time && (
-          isAdmin() ||
-          // Moderator can verify mechanics or suspend/restore non-staff members (cannot alter roles, rep, or staff)
-          (
-            modHasPerm('manageUsers') &&
-            !isPrivilegedUser(userId) &&
-            incoming().diff(existing()).affectedKeys().hasOnly(['isSuspended', 'isVerifiedMechanic', 'updatedAt'])
-          ) ||
-          // Moderator may decrement guidesCount by 1 when deleting a non-compliant repair guide
-          (
-            modHasPerm('deleteGuides') &&
-            incoming().diff(existing()).affectedKeys().hasOnly(['guidesCount', 'updatedAt']) &&
-            incoming().guidesCount >= existing().guidesCount - 1 &&
-            incoming().guidesCount <= existing().guidesCount
-          ) ||
-          (
-            isVerifiedUser() &&
-            isOwner(userId) &&
-            isNotSuspended() &&
-            incoming().diff(existing()).affectedKeys().hasOnly([
-              'username', 'photoUrl', 'bio', 'accountType', 'certification', 'updatedAt'
-            ])
-          ) ||
-          (
-            isVerifiedUser() &&
-            isOwner(userId) &&
-            isNotSuspended() &&
-            incoming().diff(existing()).affectedKeys().hasOnly(['guidesCount', 'updatedAt']) &&
-            incoming().guidesCount >= existing().guidesCount - 1 &&
-            incoming().guidesCount <= existing().guidesCount + 1
-          ) ||
+          // Narrow cross-user reputation-only update (validated atomically without failing on untouched legacy fields)
           (
             isVerifiedUser() &&
             request.auth.uid != userId &&
-            isNotSuspended() &&
             incoming().diff(existing()).affectedKeys().hasOnly(['reputationScore', 'lastRepRef', 'updatedAt']) &&
+            incoming().reputationScore is int &&
+            incoming().reputationScore >= 0 &&
+            incoming().reputationScore <= 1000000 &&
             'lastRepRef' in incoming() &&
             isValidId(incoming().lastRepRef) &&
+            isNotSuspended() &&
             (
               isValidGuideVoteRepUpdate(userId, incoming().lastRepRef) ||
               isValidAcceptedAnswerRepUpdate(userId, incoming().lastRepRef)
+            )
+          ) ||
+          (
+            isValidUserPublic(incoming()) &&
+            incoming().uid == existing().uid &&
+            incoming().joinedAt == existing().joinedAt && (
+              isAdmin() ||
+              // Moderator can verify mechanics or suspend/restore non-staff members (cannot alter roles, rep, or staff)
+              (
+                modHasPerm('manageUsers') &&
+                !isPrivilegedUser(userId) &&
+                incoming().diff(existing()).affectedKeys().hasOnly(['isSuspended', 'isVerifiedMechanic', 'updatedAt'])
+              ) ||
+              // Moderator may decrement guidesCount by 1 when deleting a non-compliant repair guide
+              (
+                modHasPerm('deleteGuides') &&
+                incoming().diff(existing()).affectedKeys().hasOnly(['guidesCount', 'updatedAt']) &&
+                incoming().guidesCount >= existing().guidesCount - 1 &&
+                incoming().guidesCount <= existing().guidesCount
+              ) ||
+              (
+                isVerifiedUser() &&
+                isOwner(userId) &&
+                isNotSuspended() &&
+                incoming().diff(existing()).affectedKeys().hasOnly([
+                  'username', 'photoUrl', 'bio', 'accountType', 'certification',
+                  'dmPrivacy', 'contactLinks', 'localHelpEnabled', 'localRegion', 'updatedAt'
+                ])
+              ) ||
+              (
+                isVerifiedUser() &&
+                isOwner(userId) &&
+                isNotSuspended() &&
+                incoming().diff(existing()).affectedKeys().hasOnly(['guidesCount', 'updatedAt']) &&
+                incoming().guidesCount >= existing().guidesCount - 1 &&
+                incoming().guidesCount <= existing().guidesCount + 1
+              )
             )
           )
         );
@@ -1290,40 +1419,48 @@ service cloud.firestore {
 
       allow update: if isVerifiedUser() &&
         isValidId(guideId) &&
-        isValidGuide(incoming()) &&
-        incoming().id == existing().id &&
-        (incoming().vehicleId == existing().vehicleId || isAdmin()) &&
-        (incoming().problemId == existing().problemId || isAdmin()) &&
-        (incoming().authorId == existing().authorId || isAdmin()) &&
-        incoming().createdAt == existing().createdAt &&
         incoming().updatedAt == request.time && (
-          isAdmin() ||
-          (
-            modHasPerm('editVerifyGuides') &&
-            incoming().diff(existing()).affectedKeys().hasOnly([
-              'isVerifiedGuide', 'title', 'summary', 'difficulty', 'estimatedTime', 'category', 'updatedAt'
-            ])
-          ) ||
-          (
-            existing().authorId == request.auth.uid &&
-            isNotSuspended() &&
-            incoming().diff(existing()).affectedKeys().hasOnly([
-              'title', 'summary', 'difficulty', 'estimatedTime', 'tools', 'parts', 'steps', 'photos', 'updatedAt'
-            ])
-          ) ||
+          // Narrow rating-only update (validated atomically without failing on untouched legacy fields)
           (
             existing().authorId != request.auth.uid &&
-            isNotSuspended() &&
             incoming().diff(existing()).affectedKeys().hasOnly([
               'ratingSum', 'ratingCount', 'averageRating', 'helpfulCount', 'updatedAt'
             ]) &&
+            incoming().ratingSum is int && incoming().ratingSum >= 0 &&
+            incoming().ratingCount is int && incoming().ratingCount >= 0 &&
+            incoming().averageRating is number && incoming().averageRating >= 0 && incoming().averageRating <= 5 &&
+            incoming().helpfulCount is int && incoming().helpfulCount >= 0 &&
+            isNotSuspended() &&
             isValidGuideRatingUpdate(guideId)
           ) ||
           (
-            isNotSuspended() &&
-            incoming().diff(existing()).affectedKeys().hasOnly(['commentCount', 'updatedAt']) &&
-            incoming().commentCount >= existing().commentCount - 1 &&
-            incoming().commentCount <= existing().commentCount + 1
+            isValidGuide(incoming()) &&
+            incoming().id == existing().id &&
+            (incoming().vehicleId == existing().vehicleId || isAdmin()) &&
+            (incoming().problemId == existing().problemId || isAdmin()) &&
+            (incoming().authorId == existing().authorId || isAdmin()) &&
+            incoming().createdAt == existing().createdAt && (
+              isAdmin() ||
+              (
+                modHasPerm('editVerifyGuides') &&
+                incoming().diff(existing()).affectedKeys().hasOnly([
+                  'isVerifiedGuide', 'title', 'summary', 'difficulty', 'estimatedTime', 'category', 'updatedAt'
+                ])
+              ) ||
+              (
+                existing().authorId == request.auth.uid &&
+                isNotSuspended() &&
+                incoming().diff(existing()).affectedKeys().hasOnly([
+                  'title', 'summary', 'difficulty', 'estimatedTime', 'tools', 'parts', 'steps', 'photos', 'updatedAt'
+                ])
+              ) ||
+              (
+                isNotSuspended() &&
+                incoming().diff(existing()).affectedKeys().hasOnly(['commentCount', 'updatedAt']) &&
+                incoming().commentCount >= existing().commentCount - 1 &&
+                incoming().commentCount <= existing().commentCount + 1
+              )
+            )
           )
         );
 
@@ -1347,7 +1484,6 @@ service cloud.firestore {
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time &&
         isNotSuspended() &&
-        exists(/databases/$(database)/documents/guides/$(incoming().guideId)) &&
         get(/databases/$(database)/documents/guides/$(incoming().guideId)).data.authorId != request.auth.uid;
 
       allow update: if isVerifiedUser() &&
@@ -1445,7 +1581,11 @@ service cloud.firestore {
           (incoming().targetType == 'guide' &&
             exists(/databases/$(database)/documents/guides/$(incoming().targetId))) ||
           (incoming().targetType == 'comment' &&
-            exists(/databases/$(database)/documents/guide_comments/$(incoming().targetId)))
+            exists(/databases/$(database)/documents/guide_comments/$(incoming().targetId))) ||
+          (incoming().targetType == 'dm_message' &&
+            exists(/databases/$(database)/documents/dm_threads/$(incoming().guideId)) &&
+            request.auth.uid in get(/databases/$(database)/documents/dm_threads/$(incoming().guideId)).data.participantIds &&
+            exists(/databases/$(database)/documents/dm_threads/$(incoming().guideId)/messages/$(incoming().targetId)))
         );
 
       allow update: if (isAdmin() || modHasPerm('resolveReports')) &&
@@ -1669,31 +1809,35 @@ service cloud.firestore {
               (
             incoming().targetType == 'guide' &&
             exists(/databases/$(database)/documents/guides/$(incoming().targetId)) && (
-              incoming().type == 'comment_reply' ||
               (
-                incoming().type == 'guide_comment' &&
-                get(/databases/$(database)/documents/guides/$(incoming().targetId)).data.authorId == incoming().recipientId
-              ) ||
-              (
-                incoming().type == 'new_guide' &&
-                get(/databases/$(database)/documents/guides/$(incoming().targetId)).data.authorId == request.auth.uid &&
-                exists(/databases/$(database)/documents/vehicle_follows/$(get(/databases/$(database)/documents/guides/$(incoming().targetId)).data.vehicleId + '_' + incoming().recipientId))
-              ) ||
-              (
-                incoming().type == 'guide_vote' &&
-                get(/databases/$(database)/documents/guides/$(incoming().targetId)).data.authorId == incoming().recipientId &&
-                exists(/databases/$(database)/documents/guide_votes/$(incoming().targetId + '_' + request.auth.uid))
-              ) ||
-              (
-                incoming().type == 'wallet_saved' &&
-                exists(/databases/$(database)/documents/wallet_savings/$(incoming().targetId + '_' + request.auth.uid)) &&
-                exists(/databases/$(database)/documents/vehicle_follows/$(get(/databases/$(database)/documents/guides/$(incoming().targetId)).data.vehicleId + '_' + incoming().recipientId))
+                incoming().type == 'comment_reply' ||
+                incoming().type == 'mention' ||
+                (
+                  incoming().type == 'guide_comment' &&
+                  get(/databases/$(database)/documents/guides/$(incoming().targetId)).data.authorId == incoming().recipientId
+                ) ||
+                (
+                  incoming().type == 'new_guide' &&
+                  get(/databases/$(database)/documents/guides/$(incoming().targetId)).data.authorId == request.auth.uid &&
+                  exists(/databases/$(database)/documents/vehicle_follows/$(get(/databases/$(database)/documents/guides/$(incoming().targetId)).data.vehicleId + '_' + incoming().recipientId))
+                ) ||
+                (
+                  incoming().type == 'guide_vote' &&
+                  get(/databases/$(database)/documents/guides/$(incoming().targetId)).data.authorId == incoming().recipientId &&
+                  exists(/databases/$(database)/documents/guide_votes/$(incoming().targetId + '_' + request.auth.uid))
+                ) ||
+                (
+                  incoming().type == 'wallet_saved' &&
+                  exists(/databases/$(database)/documents/wallet_savings/$(incoming().targetId + '_' + request.auth.uid)) &&
+                  exists(/databases/$(database)/documents/vehicle_follows/$(get(/databases/$(database)/documents/guides/$(incoming().targetId)).data.vehicleId + '_' + incoming().recipientId))
+                )
               )
             )
           ) ||
           (
             incoming().targetType == 'help_question' &&
             exists(/databases/$(database)/documents/help_questions/$(incoming().targetId)) && (
+              incoming().type == 'mention' ||
               (
                 incoming().type == 'help_answer' &&
                 get(/databases/$(database)/documents/help_questions/$(incoming().targetId)).data.authorId == incoming().recipientId
@@ -1708,6 +1852,13 @@ service cloud.firestore {
                 )
               )
             )
+          ) ||
+          (
+            incoming().targetType == 'dm_thread' &&
+            incoming().type == 'dm_message' &&
+            exists(/databases/$(database)/documents/dm_threads/$(incoming().targetId)) &&
+            request.auth.uid in get(/databases/$(database)/documents/dm_threads/$(incoming().targetId)).data.participantIds &&
+            incoming().recipientId in get(/databases/$(database)/documents/dm_threads/$(incoming().targetId)).data.participantIds
           )
             )
           )
@@ -2073,6 +2224,126 @@ service cloud.firestore {
         incoming().updatedAt == request.time;
 
       allow delete: if isAdmin() && isValidId(eventId);
+    }
+
+    // 32. User Block Records (deterministic ID: blockerId_blockedId)
+    match /user_blocks/{blockId} {
+      allow get: if isSignedIn() && isValidVoteId(blockId) &&
+        (resource == null || existing().blockerId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() &&
+        (existing().blockerId == request.auth.uid || isAdmin());
+
+      allow create: if isVerifiedUser() &&
+        isValidVoteId(blockId) &&
+        isValidUserBlock(incoming()) &&
+        incoming().id == blockId &&
+        incoming().blockerId == request.auth.uid &&
+        blockId == (incoming().blockerId + '_' + incoming().blockedId) &&
+        incoming().createdAt == request.time;
+
+      allow update: if false;
+
+      allow delete: if isSignedIn() && isValidVoteId(blockId) &&
+        (existing().blockerId == request.auth.uid || isAdmin());
+    }
+
+    // 33. Private Direct Message Threads & Requests (strict participant/admin isolation)
+    match /dm_threads/{threadId} {
+      allow get: if isSignedIn() && isValidVoteId(threadId) &&
+        (resource == null || request.auth.uid in existing().participantIds || isAdmin());
+      allow list: if isSignedIn() &&
+        (request.auth.uid in existing().participantIds || isAdmin());
+
+      allow create: if isVerifiedUser() &&
+        isNotSuspended() &&
+        isNotMuted() &&
+        isValidVoteId(threadId) &&
+        isValidDmThread(incoming()) &&
+        incoming().id == threadId &&
+        incoming().initiatorId == request.auth.uid &&
+        incoming().lastMessageSenderId == request.auth.uid &&
+        incoming().status == 'pending' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        incoming().lastMessageAt == request.time &&
+        !isBlockedPair(incoming().initiatorId, incoming().recipientId) &&
+        canInitiateDm(incoming().recipientId);
+
+      allow update: if isSignedIn() &&
+        isValidVoteId(threadId) &&
+        isValidDmThread(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().participantIds == existing().participantIds &&
+        incoming().initiatorId == existing().initiatorId &&
+        incoming().recipientId == existing().recipientId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (request.auth.uid in existing().participantIds || isAdmin()) && (
+          // Mark read / unread only
+          (
+            incoming().diff(existing()).affectedKeys().hasOnly(['unreadBy', 'updatedAt'])
+          ) ||
+          // Recipient accepts or declines a pending request
+          (
+            isVerifiedUser() &&
+            isNotSuspended() &&
+            existing().recipientId == request.auth.uid &&
+            existing().status == 'pending' &&
+            incoming().status in ['accepted', 'declined'] &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'unreadBy', 'updatedAt'])
+          ) ||
+          // Accepted participant sends a reply (blocked pairs prevented)
+          (
+            isVerifiedUser() &&
+            isNotSuspended() &&
+            isNotMuted() &&
+            existing().status == 'accepted' &&
+            !isBlockedPair(existing().initiatorId, existing().recipientId) &&
+            incoming().lastMessageSenderId == request.auth.uid &&
+            incoming().lastMessageAt == request.time &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'lastMessageText', 'lastMessageSenderId', 'lastMessageAt', 'unreadBy', 'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if isSignedIn() && isValidVoteId(threadId) &&
+        (request.auth.uid in existing().participantIds || isAdmin());
+
+      // Master Gate: Messages strictly gated by parent thread membership
+      match /messages/{messageId} {
+        allow get: if isSignedIn() && isValidId(messageId) && (
+          isAdmin() ||
+          request.auth.uid in get(/databases/$(database)/documents/dm_threads/$(threadId)).data.participantIds
+        );
+        allow list: if isSignedIn() && (
+          isAdmin() ||
+          request.auth.uid in get(/databases/$(database)/documents/dm_threads/$(threadId)).data.participantIds
+        );
+
+        allow create: if isVerifiedUser() &&
+          isNotSuspended() &&
+          isNotMuted() &&
+          isValidId(messageId) &&
+          isValidDmMessage(incoming()) &&
+          incoming().id == messageId &&
+          incoming().threadId == threadId &&
+          incoming().senderId == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          request.auth.uid in getAfter(/databases/$(database)/documents/dm_threads/$(threadId)).data.participantIds &&
+          getAfter(/databases/$(database)/documents/dm_threads/$(threadId)).data.status != 'declined' &&
+          getAfter(/databases/$(database)/documents/dm_threads/$(threadId)).data.lastMessageSenderId == request.auth.uid &&
+          getAfter(/databases/$(database)/documents/dm_threads/$(threadId)).data.updatedAt == request.time &&
+          !isBlockedPair(
+            getAfter(/databases/$(database)/documents/dm_threads/$(threadId)).data.initiatorId,
+            getAfter(/databases/$(database)/documents/dm_threads/$(threadId)).data.recipientId
+          );
+
+        allow update: if false;
+
+        allow delete: if isSignedIn() && isValidId(messageId) &&
+          (existing().senderId == request.auth.uid || isAdmin());
+      }
     }
   }
 }

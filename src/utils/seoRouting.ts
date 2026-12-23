@@ -90,6 +90,9 @@ export function parseAppPath(pathname: string): ParsedAppRoute {
   if (path === '/garage') {
     return { tab: 'garage', legalPage: null, vehicleId: null, guideId: null, obdCode: null, canonicalPath: '/garage' };
   }
+  if (path === '/messages') {
+    return { tab: 'messages', legalPage: null, vehicleId: null, guideId: null, obdCode: null, canonicalPath: '/messages' };
+  }
   if (path === '/profile') {
     return { tab: 'profile', legalPage: null, vehicleId: null, guideId: null, obdCode: null, canonicalPath: '/profile' };
   }
@@ -115,6 +118,8 @@ export function buildTabPath(tab: ActiveTab): string {
       return '/leaderboard';
     case 'garage':
       return '/garage';
+    case 'messages':
+      return '/messages';
     case 'profile':
       return '/profile';
     case 'moderate':
@@ -277,6 +282,11 @@ export function syncDocumentSeo(state: RouteSeoState): void {
     title = 'My Garage — WrenchItGuide';
     description = 'Manage your saved vehicles, mileage logs, and DIY service history.';
     canonicalPath = '/garage';
+    robots = 'noindex, follow';
+  } else if (tab === 'messages') {
+    title = 'Messages — WrenchItGuide';
+    description = 'Private member messages and message requests on WrenchItGuide.';
+    canonicalPath = '/messages';
     robots = 'noindex, follow';
   } else if (tab === 'profile') {
     title = 'Mechanic Profile — WrenchItGuide';

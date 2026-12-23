@@ -3,16 +3,20 @@ import {
   AlertCircle,
   ArrowLeft,
   Award,
+  Ban,
   Camera,
   CheckCircle2,
   Compass,
   Cpu,
   DollarSign,
   Edit3,
+  ExternalLink,
   Flame,
   HelpCircle,
   Lock,
   LogOut,
+  MapPin,
+  MessageSquare,
   ShieldCheck,
   Star,
   ThumbsUp,
@@ -40,14 +44,30 @@ import {
   type AccountType,
   type AppealType,
   type CustomBadgeAward,
+  type DmPrivacyMode,
   type HelpQuestion,
   type MemberAppeal,
   type Problem,
   type RepairGuide,
+  type UserContactLinks,
   type UserPublicProfile,
   VALIDATION_LIMITS,
   type WalletSavingsSummary,
 } from '../types/repair';
+
+function safeExternalUrl(raw?: string): string | null {
+  const trimmed = (raw || '').trim();
+  if (!trimmed) return null;
+  try {
+    const withProto = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+    const parsed = new URL(withProto);
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return null;
+    if (!parsed.hostname.includes('.')) return null;
+    return parsed.toString();
+  } catch {
+    return null;
+  }
+}
 
 const SPECIAL_BADGE_STYLES: Record<string, string> = {
   orange: 'bg-orange-500/15 border-orange-500/35 text-orange-300',
@@ -84,6 +104,9 @@ interface ProfileViewProps {
   onOpenModerator?: () => void;
   onOpenQuickTour?: () => void;
   onOpenLeaderboard?: () => void;
+  blockedUids?: Set<string>;
+  onMessageUser?: (recipient: UserPublicProfile) => void;
+  onToggleBlockUser?: (uid: string, username: string) => Promise<void>;
 }
 
 export function ProfileView({
@@ -101,6 +124,9 @@ export function ProfileView({
   onOpenModerator,
   onOpenQuickTour,
   onOpenLeaderboard,
+  blockedUids,
+  onMessageUser,
+  onToggleBlockUser,
 }: ProfileViewProps) {
   const {
     firebaseUser,
@@ -128,6 +154,16 @@ export function ProfileView({
   const [bio, setBio] = useState('');
   const [accountType, setAccountType] = useState<AccountType>('DIYer');
   const [certification, setCertification] = useState('');
+  const [dmPrivacy, setDmPrivacy] = useState<DmPrivacyMode>('everyone');
+  const [contactLinks, setContactLinks] = useState<UserContactLinks>({
+    youtube: '',
+    instagram: '',
+    website: '',
+    forumHandle: '',
+  });
+  const [localHelpEnabled, setLocalHelpEnabled] = useState(false);
+  const [localRegion, setLocalRegion] = useState('');
+  const [blockBusy, setBlockBusy] = useState(false);
   const [saveBusy, setSaveBusy] = useState(false);
   const [avatarUploading, setAvatarUploading] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
@@ -264,6 +300,15 @@ export function ProfileView({
     setBio(activeProfile.bio);
     setAccountType(activeProfile.accountType);
     setCertification(activeProfile.certification);
+    setDmPrivacy(activeProfile.dmPrivacy || 'everyone');
+    setContactLinks({
+      youtube: activeProfile.contactLinks?.youtube || '',
+      instagram: activeProfile.contactLinks?.instagram || '',
+      website: activeProfile.contactLinks?.website || '',
+      forumHandle: activeProfile.contactLinks?.forumHandle || '',
+    });
+    setLocalHelpEnabled(Boolean(activeProfile.localHelpEnabled));
+    setLocalRegion(activeProfile.localRegion || '');
     setMessage(null);
     setEditing(true);
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -304,7 +349,17 @@ export function ProfileView({
     setMessage(null);
     try {
       const savedUrl = pendingUploadedAvatarRef.current;
-      await updateProfileDetails({ username, photoUrl, bio, accountType, certification });
+      await updateProfileDetails({
+        username,
+        photoUrl,
+        bio,
+        accountType,
+        certification,
+        dmPrivacy,
+        contactLinks,
+        localHelpEnabled,
+        localRegion: localHelpEnabled ? localRegion.trim() : '',
+      });
       if (savedUrl && savedUrl !== photoUrl) {
         void deleteStoredMedia(savedUrl);
       }
@@ -451,8 +506,111 @@ export function ProfileView({
               {activeProfile.bio && (
                 <p className="text-sm text-slate-300 max-w-xl pt-1">{activeProfile.bio}</p>
               )}
+
+              {/* Opt-in Public Local Garage Help & Contact Links */}
+              {(activeProfile.localHelpEnabled ||
+                safeExternalUrl(activeProfile.contactLinks?.youtube) ||
+                safeExternalUrl(activeProfile.contactLinks?.instagram) ||
+                safeExternalUrl(activeProfile.contactLinks?.website) ||
+                activeProfile.contactLinks?.forumHandle) && (
+                <div className="pt-2 space-y-1.5">
+                  {activeProfile.localHelpEnabled && (
+                    <div className="inline-flex items-center gap-1.5 text-xs font-medium text-emerald-300">
+                      <MapPin className="w-3.5 h-3.5 shrink-0" />
+                      <span>
+                        Open to local tool loans / advice
+                        {activeProfile.localRegion ? ` · ${activeProfile.localRegion}` : ''}
+                      </span>
+                    </div>
+                  )}
+                  <div className="flex flex-wrap items-center gap-x-3.5 gap-y-1 text-xs">
+                    {safeExternalUrl(activeProfile.contactLinks?.youtube) && (
+                      <a
+                        href={safeExternalUrl(activeProfile.contactLinks?.youtube)!}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 text-blue-400 hover:text-blue-300 underline decoration-blue-400/30"
+                      >
+                        YouTube
+                        <ExternalLink className="w-3 h-3" />
+                      </a>
+                    )}
+                    {safeExternalUrl(activeProfile.contactLinks?.instagram) && (
+                      <a
+                        href={safeExternalUrl(activeProfile.contactLinks?.instagram)!}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 text-blue-400 hover:text-blue-300 underline decoration-blue-400/30"
+                      >
+                        Instagram
+                        <ExternalLink className="w-3 h-3" />
+                      </a>
+                    )}
+                    {safeExternalUrl(activeProfile.contactLinks?.website) && (
+                      <a
+                        href={safeExternalUrl(activeProfile.contactLinks?.website)!}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 text-blue-400 hover:text-blue-300 underline decoration-blue-400/30"
+                      >
+                        Shop / Website
+                        <ExternalLink className="w-3 h-3" />
+                      </a>
+                    )}
+                    {activeProfile.contactLinks?.forumHandle && (
+                      <span className="text-slate-300">
+                        Forum: <span className="font-medium text-white">{activeProfile.contactLinks.forumHandle}</span>
+                      </span>
+                    )}
+                  </div>
+                </div>
+              )}
             </div>
           </div>
+
+          {!isViewingOwn && (
+            <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+              {onMessageUser && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!firebaseUser) {
+                      onRequireAuth();
+                      return;
+                    }
+                    onMessageUser(activeProfile);
+                  }}
+                  disabled={Boolean(blockedUids?.has(activeProfile.uid))}
+                  className="inline-flex items-center gap-1.5 min-h-[42px] px-4 rounded-xl bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white text-xs font-semibold transition-colors cursor-pointer"
+                >
+                  <MessageSquare className="w-3.5 h-3.5" />
+                  {activeProfile.dmPrivacy === 'off' && !isAdmin && !isModerator
+                    ? 'DMs Disabled'
+                    : blockedUids?.has(activeProfile.uid)
+                      ? 'Blocked'
+                      : 'Message'}
+                </button>
+              )}
+              {firebaseUser && onToggleBlockUser && (
+                <button
+                  type="button"
+                  disabled={blockBusy}
+                  onClick={async () => {
+                    setBlockBusy(true);
+                    try {
+                      await onToggleBlockUser(activeProfile.uid, activeProfile.username);
+                    } finally {
+                      setBlockBusy(false);
+                    }
+                  }}
+                  className="inline-flex items-center gap-1.5 min-h-[42px] px-3.5 rounded-xl bg-[#0B0D10] hover:bg-white/5 border border-white/10 text-slate-300 hover:text-rose-300 text-xs font-medium transition-colors cursor-pointer disabled:opacity-50"
+                >
+                  <Ban className="w-3.5 h-3.5" />
+                  {blockedUids?.has(activeProfile.uid) ? 'Unblock' : 'Block'}
+                </button>
+              )}
+            </div>
+          )}
 
           {isViewingOwn && (
             <div className="flex flex-wrap items-center gap-2.5 shrink-0">
@@ -610,6 +768,104 @@ export function ProfileView({
                 className="w-full p-3.5 rounded-xl bg-[#131720] border border-white/10 text-sm text-white"
               />
             </label>
+
+            {/* Messaging Privacy & Local Garage Help */}
+            <div className="pt-3 border-t border-white/10 space-y-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <label className="block space-y-1">
+                  <span className="text-xs font-medium text-slate-300">Who can message me</span>
+                  <select
+                    value={dmPrivacy}
+                    onChange={(e) => setDmPrivacy(e.target.value as DmPrivacyMode)}
+                    className="w-full min-h-[44px] px-3.5 rounded-xl bg-[#131720] border border-white/10 text-sm text-white"
+                  >
+                    <option value="everyone">Everyone (goes to Message Requests first)</option>
+                    <option value="verified_only">Verified mechanics only</option>
+                    <option value="off">Off (no new private messages)</option>
+                  </select>
+                </label>
+
+                <div className="space-y-2">
+                  <label className="flex items-start gap-2.5 cursor-pointer pt-1">
+                    <input
+                      type="checkbox"
+                      checked={localHelpEnabled}
+                      onChange={(e) => setLocalHelpEnabled(e.target.checked)}
+                      className="mt-0.5 rounded border-white/20 bg-[#131720] accent-[#F97316]"
+                    />
+                    <span className="text-xs text-slate-200 leading-snug">
+                      <span className="font-semibold block">Open to local garage help &amp; tool loans</span>
+                      <span className="text-[11px] text-slate-400">
+                        Shows a badge so nearby owners can reach out for parts swaps or advice.
+                      </span>
+                    </span>
+                  </label>
+                  {localHelpEnabled && (
+                    <input
+                      type="text"
+                      maxLength={VALIDATION_LIMITS.localRegionMax}
+                      value={localRegion}
+                      onChange={(e) => setLocalRegion(e.target.value)}
+                      placeholder="City / region only (e.g. Austin, TX — never a street address)"
+                      className="w-full min-h-[42px] px-3.5 rounded-xl bg-[#131720] border border-white/10 text-xs text-white placeholder:text-slate-500"
+                    />
+                  )}
+                </div>
+              </div>
+
+              <div className="space-y-2">
+                <div>
+                  <span className="text-xs font-medium text-slate-300">
+                    Optional Public Contact Links (opt-in only)
+                  </span>
+                  <p className="text-[11px] text-slate-400">
+                    Your account email always stays private. Share only links you want visible on your profile.
+                  </p>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <input
+                    type="text"
+                    maxLength={VALIDATION_LIMITS.contactUrlMax}
+                    value={contactLinks.youtube || ''}
+                    onChange={(e) =>
+                      setContactLinks((prev) => ({ ...prev, youtube: e.target.value }))
+                    }
+                    placeholder="YouTube URL (https://youtube.com/@...)"
+                    className="w-full min-h-[42px] px-3 rounded-xl bg-[#131720] border border-white/10 text-xs text-white placeholder:text-slate-500"
+                  />
+                  <input
+                    type="text"
+                    maxLength={VALIDATION_LIMITS.contactUrlMax}
+                    value={contactLinks.instagram || ''}
+                    onChange={(e) =>
+                      setContactLinks((prev) => ({ ...prev, instagram: e.target.value }))
+                    }
+                    placeholder="Instagram URL (https://instagram.com/...)"
+                    className="w-full min-h-[42px] px-3 rounded-xl bg-[#131720] border border-white/10 text-xs text-white placeholder:text-slate-500"
+                  />
+                  <input
+                    type="text"
+                    maxLength={VALIDATION_LIMITS.contactUrlMax}
+                    value={contactLinks.website || ''}
+                    onChange={(e) =>
+                      setContactLinks((prev) => ({ ...prev, website: e.target.value }))
+                    }
+                    placeholder="Shop / Website URL (https://...)"
+                    className="w-full min-h-[42px] px-3 rounded-xl bg-[#131720] border border-white/10 text-xs text-white placeholder:text-slate-500"
+                  />
+                  <input
+                    type="text"
+                    maxLength={VALIDATION_LIMITS.forumHandleMax}
+                    value={contactLinks.forumHandle || ''}
+                    onChange={(e) =>
+                      setContactLinks((prev) => ({ ...prev, forumHandle: e.target.value }))
+                    }
+                    placeholder="Forum handle (e.g. Audizine: @yourhandle)"
+                    className="w-full min-h-[42px] px-3 rounded-xl bg-[#131720] border border-white/10 text-xs text-white placeholder:text-slate-500"
+                  />
+                </div>
+              </div>
+            </div>
 
             <div className="flex justify-end gap-2.5">
               <button

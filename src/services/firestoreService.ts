@@ -189,6 +189,14 @@ export function mapGuide(id: string, data: Record<string, unknown>): RepairGuide
 }
 
 export function mapUserPublic(id: string, data: Record<string, unknown>): UserPublicProfile {
+  const rawLinks =
+    data.contactLinks && typeof data.contactLinks === 'object'
+      ? (data.contactLinks as Record<string, unknown>)
+      : {};
+  const dmPrivacyRaw = data.dmPrivacy;
+  const dmPrivacy =
+    dmPrivacyRaw === 'verified_only' || dmPrivacyRaw === 'off' ? dmPrivacyRaw : 'everyone';
+
   return {
     uid: String(data.uid || id),
     username: String(data.username || 'Mechanic'),
@@ -203,6 +211,15 @@ export function mapUserPublic(id: string, data: Record<string, unknown>): UserPu
     isMuted: Boolean(data.isMuted),
     suspendedUntil: typeof data.suspendedUntil === 'string' ? data.suspendedUntil : '',
     suspensionReason: typeof data.suspensionReason === 'string' ? data.suspensionReason : '',
+    dmPrivacy,
+    contactLinks: {
+      youtube: typeof rawLinks.youtube === 'string' ? rawLinks.youtube : '',
+      instagram: typeof rawLinks.instagram === 'string' ? rawLinks.instagram : '',
+      website: typeof rawLinks.website === 'string' ? rawLinks.website : '',
+      forumHandle: typeof rawLinks.forumHandle === 'string' ? rawLinks.forumHandle : '',
+    },
+    localHelpEnabled: Boolean(data.localHelpEnabled),
+    localRegion: typeof data.localRegion === 'string' ? data.localRegion : '',
     joinedAt: toIsoString(data.joinedAt),
     updatedAt: toIsoString(data.updatedAt),
   };
@@ -317,7 +334,12 @@ function mapAppNotification(id: string, data: Record<string, unknown>): AppNotif
 export function mapReport(id: string, data: Record<string, unknown>): ContentReport {
   return {
     id,
-    targetType: data.targetType === 'comment' ? 'comment' : 'guide',
+    targetType:
+      data.targetType === 'comment'
+        ? 'comment'
+        : data.targetType === 'dm_message'
+          ? 'dm_message'
+          : 'guide',
     targetId: String(data.targetId || ''),
     guideId: String(data.guideId || ''),
     targetTitle: String(data.targetTitle || ''),
@@ -557,6 +579,16 @@ export async function getUserPublicProfile(uid: string): Promise<UserPublicProfi
   }
 }
 
+function sanitizeContactUrl(raw: string | undefined): string {
+  const trimmed = (raw || '').trim().slice(0, VALIDATION_LIMITS.contactUrlMax);
+  if (!trimmed) return '';
+  if (/^https?:\/\/[^\s]+$/i.test(trimmed)) return trimmed;
+  if (/^[a-z0-9][a-z0-9.-]*\.[a-z]{2,}(\/[^\s]*)?$/i.test(trimmed)) {
+    return `https://${trimmed}`.slice(0, VALIDATION_LIMITS.contactUrlMax);
+  }
+  throw new Error('Contact links must start with https:// or be a valid domain URL.');
+}
+
 export async function updateOwnUserProfile(
   uid: string,
   updates: {
@@ -565,6 +597,15 @@ export async function updateOwnUserProfile(
     bio: string;
     accountType: AccountType;
     certification: string;
+    dmPrivacy?: 'everyone' | 'verified_only' | 'off';
+    contactLinks?: {
+      youtube?: string;
+      instagram?: string;
+      website?: string;
+      forumHandle?: string;
+    };
+    localHelpEnabled?: boolean;
+    localRegion?: string;
   },
 ): Promise<UserPublicProfile> {
   const path = `users/${uid}`;
@@ -579,14 +620,34 @@ export async function updateOwnUserProfile(
       ? String((existingSnap.data() as Record<string, unknown>).photoUrl || '')
       : '';
 
-    await updateDoc(doc(db, 'users', uid), {
+    const payload: Record<string, unknown> = {
       username: cleanUsername,
       photoUrl: cleanPhotoUrl,
       bio: clampStr(updates.bio, VALIDATION_LIMITS.bioMax),
       accountType: updates.accountType === 'Mechanic' ? 'Mechanic' : 'DIYer',
       certification: clampStr(updates.certification, VALIDATION_LIMITS.certificationMax),
       updatedAt: serverTimestamp(),
-    });
+    };
+
+    if (updates.dmPrivacy) {
+      payload.dmPrivacy = updates.dmPrivacy;
+    }
+    if (updates.contactLinks) {
+      payload.contactLinks = {
+        youtube: sanitizeContactUrl(updates.contactLinks.youtube),
+        instagram: sanitizeContactUrl(updates.contactLinks.instagram),
+        website: sanitizeContactUrl(updates.contactLinks.website),
+        forumHandle: clampStr(updates.contactLinks.forumHandle || '', VALIDATION_LIMITS.forumHandleMax),
+      };
+    }
+    if (typeof updates.localHelpEnabled === 'boolean') {
+      payload.localHelpEnabled = updates.localHelpEnabled;
+    }
+    if (typeof updates.localRegion === 'string') {
+      payload.localRegion = clampStr(updates.localRegion, VALIDATION_LIMITS.localRegionMax);
+    }
+
+    await updateDoc(doc(db, 'users', uid), payload);
     const snap = await getDoc(doc(db, 'users', uid));
     const updatedProfile = mapUserPublic(uid, (snap.data() || {}) as Record<string, unknown>);
 
@@ -2533,43 +2594,68 @@ export async function submitGuideVote(
   helpful: boolean,
   voterName?: string,
 ): Promise<{ guide: RepairGuide; vote: GuideVote }> {
-  if (guide.authorId === voterId) {
-    throw new Error('You cannot rate or upvote your own repair guide.');
-  }
   const voteId = `${guide.id}_${voterId}`;
   const votePath = `guide_votes/${voteId}`;
+  const guidePath = `guides/${guide.id}`;
+  let activePath = guidePath;
+  let committedAttempted = false;
 
   try {
-    const [guideSnap, voteSnap, authorSnap] = await Promise.all([
-      getDoc(doc(db, 'guides', guide.id)),
-      getDoc(doc(db, 'guide_votes', voteId)),
-      getDoc(doc(db, 'users', guide.authorId)),
-    ]);
-
+    const guideSnap = await getDoc(doc(db, 'guides', guide.id));
     if (!guideSnap.exists()) {
       throw new Error('This starter sample guide has not been synced to the live database yet. Sign in as admin to sync or post a new guide.');
     }
 
     const gData = guideSnap.data() as Record<string, unknown>;
+    const authorId = String(gData.authorId || guide.authorId || '');
+    if (authorId && authorId === voterId) {
+      throw new Error('You cannot rate or upvote your own repair guide.');
+    }
+
+    const validAuthorId = Boolean(authorId) && VALIDATION_LIMITS.idPattern.test(authorId);
+
+    activePath = votePath;
+    const [voteSnap, authorSnap] = await Promise.all([
+      getDoc(doc(db, 'guide_votes', voteId)),
+      validAuthorId ? getDoc(doc(db, 'users', authorId)) : Promise.resolve(null),
+    ]);
+
     const prevVote = voteSnap.exists() ? (voteSnap.data() as Record<string, unknown>) : null;
-    const prevStars = prevVote ? Number(prevVote.stars || 0) : 0;
-    const prevHelpful = prevVote ? Boolean(prevVote.helpful) : false;
+    const prevStars =
+      prevVote && typeof prevVote.stars === 'number' && Number.isInteger(prevVote.stars)
+        ? Math.max(0, prevVote.stars)
+        : 0;
+    const prevHelpful =
+      prevVote && typeof prevVote.helpful === 'boolean' ? prevVote.helpful : false;
 
     const cleanStars = Math.min(5, Math.max(0, Math.round(stars)));
-    let nextRatingSum = Number(gData.ratingSum || 0) - prevStars + cleanStars;
-    let nextRatingCount = Number(gData.ratingCount || 0);
+    const baseRatingSum =
+      typeof gData.ratingSum === 'number' && Number.isInteger(gData.ratingSum)
+        ? Math.max(0, gData.ratingSum)
+        : 0;
+    const baseRatingCount =
+      typeof gData.ratingCount === 'number' && Number.isInteger(gData.ratingCount)
+        ? Math.max(0, gData.ratingCount)
+        : 0;
+    const baseHelpfulCount =
+      typeof gData.helpfulCount === 'number' && Number.isInteger(gData.helpfulCount)
+        ? Math.max(0, gData.helpfulCount)
+        : 0;
+
+    const nextRatingSum = Math.max(0, baseRatingSum - prevStars + cleanStars);
+    let nextRatingCount = baseRatingCount;
     if (prevStars === 0 && cleanStars > 0) nextRatingCount += 1;
     if (prevStars > 0 && cleanStars === 0) nextRatingCount = Math.max(0, nextRatingCount - 1);
-    nextRatingSum = Math.max(0, nextRatingSum);
 
     const nextAverage =
       nextRatingCount > 0 ? Math.round((nextRatingSum / nextRatingCount) * 10) / 10 : 0;
 
-    let nextHelpfulCount = Number(gData.helpfulCount || 0);
+    let nextHelpfulCount = baseHelpfulCount;
     if (!prevHelpful && helpful) nextHelpfulCount += 1;
     if (prevHelpful && !helpful) nextHelpfulCount = Math.max(0, nextHelpfulCount - 1);
 
     const batch = writeBatch(db);
+    const batchPaths: string[] = [votePath, guidePath];
     if (prevVote) {
       batch.update(doc(db, 'guide_votes', voteId), {
         stars: cleanStars,
@@ -2596,25 +2682,32 @@ export async function submitGuideVote(
       updatedAt: serverTimestamp(),
     });
 
-    if (authorSnap.exists()) {
-      const currentRep = Number((authorSnap.data() as Record<string, unknown>).reputationScore || 0);
+    if (authorSnap && authorSnap.exists() && authorId !== voterId) {
+      const aData = authorSnap.data() as Record<string, unknown>;
+      const currentRep =
+        typeof aData.reputationScore === 'number' && Number.isInteger(aData.reputationScore)
+          ? Math.max(0, aData.reputationScore)
+          : 0;
       const prevRepContribution = (prevHelpful ? 10 : 0) + (prevStars >= 4 ? 5 : 0);
       const newRepContribution = (helpful ? 10 : 0) + (cleanStars >= 4 ? 5 : 0);
       const repDelta = Math.max(-15, Math.min(15, newRepContribution - prevRepContribution));
       if (repDelta !== 0) {
-        batch.update(doc(db, 'users', guide.authorId), {
-          reputationScore: Math.max(0, currentRep + repDelta),
+        batchPaths.push(`users/${authorId}`);
+        batch.update(doc(db, 'users', authorId), {
+          reputationScore: Math.min(1000000, Math.max(0, currentRep + repDelta)),
           lastRepRef: guide.id,
           updatedAt: serverTimestamp(),
         });
       }
     }
 
+    activePath = batchPaths.join(' + ');
+    committedAttempted = true;
     await batch.commit();
 
     const addedHelpful = !prevHelpful && helpful;
     const changedStars = cleanStars > 0 && cleanStars !== prevStars;
-    if (guide.authorId && guide.authorId !== voterId && (addedHelpful || changedStars)) {
+    if (authorId && authorId !== voterId && (addedHelpful || changedStars)) {
       const cleanActorName = clampStr(voterName || 'A community member', 50) || 'A community member';
       let title: string;
       if (addedHelpful && changedStars) {
@@ -2626,7 +2719,7 @@ export async function submitGuideVote(
       }
       void safeSendNotifications([
         {
-          recipientId: guide.authorId,
+          recipientId: authorId,
           actorId: voterId,
           actorName: cleanActorName,
           type: 'guide_vote',
@@ -2643,6 +2736,7 @@ export async function submitGuideVote(
     return {
       guide: {
         ...guide,
+        authorId: authorId || guide.authorId,
         ratingSum: nextRatingSum,
         ratingCount: nextRatingCount,
         averageRating: nextAverage,
@@ -2660,10 +2754,27 @@ export async function submitGuideVote(
       },
     };
   } catch (error) {
-    if (error instanceof Error && error.message.includes('starter sample guide')) {
+    if (
+      error instanceof Error &&
+      (error.message.includes('starter sample guide') ||
+        error.message.includes('cannot rate or upvote your own') ||
+        error.message.includes('currently suspended'))
+    ) {
       throw error;
     }
-    handleFirestoreError(error, OperationType.WRITE, votePath);
+    if (committedAttempted) {
+      try {
+        const voterSnap = await getDoc(doc(db, 'users', voterId));
+        if (voterSnap.exists() && voterSnap.data()?.isSuspended === true) {
+          throw new Error('Your account is currently suspended and cannot rate or upvote guides.');
+        }
+      } catch (diagErr) {
+        if (diagErr instanceof Error && diagErr.message.includes('currently suspended')) {
+          throw diagErr;
+        }
+      }
+    }
+    handleFirestoreError(error, OperationType.WRITE, activePath);
   }
 }
 
@@ -3160,15 +3271,22 @@ export async function submitContentReport(input: {
   const path = `reports/${reportId}`;
 
   try {
-    const targetCollection = input.targetType === 'guide' ? 'guides' : 'guide_comments';
+    const targetRef =
+      input.targetType === 'guide'
+        ? doc(db, 'guides', input.targetId)
+        : input.targetType === 'dm_message'
+          ? doc(db, 'dm_threads', input.guideId, 'messages', input.targetId)
+          : doc(db, 'guide_comments', input.targetId);
     const [targetSnap, existingSnap] = await Promise.all([
-      getDoc(doc(db, targetCollection, input.targetId)),
+      getDoc(targetRef),
       getDoc(doc(db, 'reports', reportId)),
     ]);
 
     if (!targetSnap.exists()) {
       throw new Error(
-        'This starter preview item must be synced to the live database before it can be reported.',
+        input.targetType === 'dm_message'
+          ? 'This message could not be found in the conversation.'
+          : 'This starter preview item must be synced to the live database before it can be reported.',
       );
     }
     if (existingSnap.exists()) {

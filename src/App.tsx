@@ -27,6 +27,9 @@ const LegalPageView = lazy(() =>
   import('./components/LegalPageView').then((m) => ({ default: m.LegalPageView })),
 );
 import type { LegalPageType } from './components/LegalPageView';
+const MessagesView = lazy(() =>
+  import('./components/MessagesView').then((m) => ({ default: m.MessagesView })),
+);
 const ModeratorDashboardView = lazy(() =>
   import('./components/ModeratorDashboardView').then((m) => ({
     default: m.ModeratorDashboardView,
@@ -50,6 +53,10 @@ const PostGuideModal = lazy(() =>
 const ProfileView = lazy(() =>
   import('./components/ProfileView').then((m) => ({ default: m.ProfileView })),
 );
+const StartMessageModal = lazy(() =>
+  import('./components/StartMessageModal').then((m) => ({ default: m.StartMessageModal })),
+);
+import type { StartMessageTarget } from './components/StartMessageModal';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import {
   addCarToMyGarage,
@@ -72,6 +79,7 @@ import {
   fetchWalletSavingsSummary,
   findExistingVehicleInFirestore,
   followVehicle,
+  getUserPublicProfile,
   isAnnouncementActiveNow,
   linkGarageCarToCatalogVehicle,
   markAllNotificationsRead,
@@ -84,6 +92,14 @@ import {
   updateOwnRepairGuide,
   updateServiceLog,
 } from './services/firestoreService';
+import {
+  blockUser,
+  fetchMyBlocks,
+  getOtherParticipantId,
+  type MentionCandidate,
+  subscribeToMyDmThreads,
+  unblockUser,
+} from './services/messagingService';
 import {
   deleteSignupEvent,
   markAllSignupEventsRead,
@@ -121,6 +137,7 @@ import {
 } from './utils/siteThemeUtils';
 import type {
   AppNotification,
+  DmThread,
   EstimatedTime,
   GarageCar,
   GuideDifficulty,
@@ -135,6 +152,8 @@ import type {
   SignupEvent,
   SiteSettings,
   SymptomTag,
+  UserBlock,
+  UserPublicProfile,
   Vehicle,
   VehicleFollow,
   ViewAsRoleState,
@@ -247,6 +266,10 @@ function WrenchItGuideShell() {
   const [activeObdCode, setActiveObdCode] = useState<string | null>(initialRoute.obdCode);
   const [focusedHelpQuestionId, setFocusedHelpQuestionId] = useState<string | null>(null);
   const [viewingProfileUid, setViewingProfileUid] = useState<string | null>(null);
+  const [dmThreads, setDmThreads] = useState<DmThread[]>([]);
+  const [userBlocks, setUserBlocks] = useState<UserBlock[]>([]);
+  const [selectedDmThreadId, setSelectedDmThreadId] = useState<string | null>(null);
+  const [startMessageTarget, setStartMessageTarget] = useState<StartMessageTarget | null>(null);
 
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [legalPage, setLegalPage] = useState<LegalPageType | null>(initialRoute.legalPage);
@@ -304,6 +327,38 @@ function WrenchItGuideShell() {
     () => mergedNotifications.filter((n) => !n.isRead).length,
     [mergedNotifications],
   );
+  const blockedUids = useMemo(
+    () => new Set(userBlocks.map((b) => b.blockedId)),
+    [userBlocks],
+  );
+  const unreadMessageCount = useMemo(() => {
+    if (!firebaseUser) return 0;
+    let count = 0;
+    for (const thread of dmThreads) {
+      const otherUid = getOtherParticipantId(thread, firebaseUser.uid);
+      if (blockedUids.has(otherUid)) continue;
+      if (thread.status === 'pending' && thread.initiatorId !== firebaseUser.uid) {
+        count += 1;
+      } else if (thread.status === 'accepted' && thread.unreadBy?.includes(firebaseUser.uid)) {
+        count += 1;
+      }
+    }
+    return count;
+  }, [dmThreads, firebaseUser, blockedUids]);
+  const mentionCandidates = useMemo<MentionCandidate[]>(() => {
+    const map = new Map<string, MentionCandidate>();
+    for (const g of guides) {
+      if (g.authorId && g.authorName?.trim() && !map.has(g.authorId)) {
+        map.set(g.authorId, { uid: g.authorId, username: g.authorName.trim() });
+      }
+    }
+    for (const q of helpQuestions) {
+      if (q.authorId && q.authorName?.trim() && !map.has(q.authorId)) {
+        map.set(q.authorId, { uid: q.authorId, username: q.authorName.trim() });
+      }
+    }
+    return Array.from(map.values());
+  }, [guides, helpQuestions]);
 
   const loadCatalog = useCallback(async () => {
     setLoadingCatalog(true);
@@ -437,6 +492,26 @@ function WrenchItGuideShell() {
     }
     const unsub = subscribeToNotifications(firebaseUser.uid, setNotifications);
     return () => unsub();
+  }, [authReady, firebaseUser]);
+
+  useEffect(() => {
+    if (!authReady || !firebaseUser) {
+      setDmThreads([]);
+      setUserBlocks([]);
+      setSelectedDmThreadId(null);
+      return;
+    }
+    const unsub = subscribeToMyDmThreads(firebaseUser.uid, setDmThreads);
+    let active = true;
+    fetchMyBlocks(firebaseUser.uid)
+      .then((list) => {
+        if (active) setUserBlocks(list);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+      unsub();
+    };
   }, [authReady, firebaseUser]);
 
   useEffect(() => {
@@ -844,12 +919,73 @@ function WrenchItGuideShell() {
       return;
     }
 
+    if (item.targetType === 'dm_thread') {
+      setActiveGuide(null);
+      setSelectedDmThreadId(item.targetId);
+      setActiveTab('messages');
+      pushPath('/messages');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
+
     if (item.targetType === 'site') {
       return;
     }
 
     openVehiclePage(item.targetId);
     window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  async function handleMessageAuthor(authorUid: string, guide: RepairGuide) {
+    if (!firebaseUser || !profile) {
+      setAuthModalOpen(true);
+      return;
+    }
+    if (!firebaseUser.emailVerified) {
+      setActiveTab('profile');
+      notify('Please verify your email address before sending direct messages.');
+      return;
+    }
+    if (blockedUids.has(authorUid)) {
+      notify('Unblock this member in Messages before sending a direct message.');
+      return;
+    }
+    let recipient: UserPublicProfile | null = null;
+    try {
+      recipient = await getUserPublicProfile(authorUid);
+    } catch {
+      recipient = null;
+    }
+    if (!recipient) {
+      notify('Could not load this author profile right now.');
+      return;
+    }
+    setStartMessageTarget({
+      recipient,
+      contextType: 'guide',
+      contextId: guide.id,
+      contextLabel: guide.title,
+    });
+  }
+
+  async function handleToggleBlockUser(uid: string, username: string) {
+    if (!firebaseUser || !profile) {
+      setAuthModalOpen(true);
+      return;
+    }
+    try {
+      if (blockedUids.has(uid)) {
+        await unblockUser(firebaseUser.uid, uid);
+        setUserBlocks((prev) => prev.filter((b) => b.blockedId !== uid));
+        notify(`Unblocked ${username}.`);
+      } else {
+        const created = await blockUser(firebaseUser.uid, uid, username);
+        setUserBlocks((prev) => [created, ...prev.filter((b) => b.blockedId !== uid)]);
+        notify(`Blocked ${username}.`);
+      }
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Unable to update block list.');
+    }
   }
 
   async function handleAddProblem(
@@ -1317,6 +1453,7 @@ function WrenchItGuideShell() {
         showLeaderboard={siteSettings?.showLeaderboardSection !== false}
         notifications={mergedNotifications}
         unreadNotificationCount={unreadNotificationCount}
+        unreadMessageCount={unreadMessageCount}
         followedVehicleCount={vehicleFollows.length}
         onNotificationClick={handleNotificationClick}
         onMarkAllNotificationsRead={() => {
@@ -1728,6 +1865,8 @@ function WrenchItGuideShell() {
             onNavigateNeedsHelp={() => handleNavigate('needs-help')}
             onRequireAuth={() => setAuthModalOpen(true)}
             isSignedIn={Boolean(firebaseUser)}
+            guides={guides}
+            onOpenGuide={openGuidePage}
           />
         ) : activeTab === 'guides' ? (
           activeGuide ? (
@@ -1765,6 +1904,22 @@ function WrenchItGuideShell() {
               onRequireAuth={() => setAuthModalOpen(true)}
               problemSeverity={problems.find((p) => p.id === activeGuide.problemId)?.severity}
               onOpenSafetyModal={() => openLegalPage('terms')}
+              allGuides={guides}
+              vehicles={vehicles}
+              problems={problems}
+              onOpenGuide={openGuidePage}
+              onSelectVehicleFixes={openVehiclePage}
+              onOpenObdCode={(code) => {
+                const clean = code.trim().toUpperCase();
+                setActiveObdCode(clean);
+                setActiveGuide(null);
+                setActiveTab('obd-codes');
+                pushPath(buildObdCodePath(clean));
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }}
+              onNavigateNeedsHelp={() => handleNavigate('needs-help')}
+              onMessageAuthor={handleMessageAuthor}
+              mentionCandidates={mentionCandidates}
             />
           ) : (
             <GuideListView
@@ -1806,6 +1961,45 @@ function WrenchItGuideShell() {
               setViewingProfileUid(uid);
               setActiveTab('profile');
               window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
+            onRequireAuth={() => setAuthModalOpen(true)}
+            onNotify={notify}
+            mentionCandidates={mentionCandidates}
+          />
+        ) : activeTab === 'messages' ? (
+          <MessagesView
+            currentUser={profile}
+            isEmailVerified={Boolean(firebaseUser?.emailVerified)}
+            threads={dmThreads}
+            blocks={userBlocks}
+            selectedThreadId={selectedDmThreadId}
+            onSelectThread={setSelectedDmThreadId}
+            onBlocksChanged={setUserBlocks}
+            onOpenProfile={(uid) => {
+              setViewingProfileUid(uid);
+              setActiveTab('profile');
+              pushPath('/profile');
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
+            onOpenGuideById={async (guideId) => {
+              const local = guides.find((g) => g.id === guideId);
+              if (local) {
+                openGuidePage(local);
+                return;
+              }
+              try {
+                const fetched = await fetchGuideById(guideId);
+                if (fetched) {
+                  setGuides((prev) =>
+                    prev.some((g) => g.id === fetched.id) ? prev : [fetched, ...prev],
+                  );
+                  openGuidePage(fetched);
+                } else {
+                  notify('That repair guide could not be found.');
+                }
+              } catch {
+                notify('Could not open that repair guide.');
+              }
             }}
             onRequireAuth={() => setAuthModalOpen(true)}
             onNotify={notify}
@@ -1923,6 +2117,22 @@ function WrenchItGuideShell() {
             onOpenModerator={isModerator ? () => handleNavigate('moderate') : undefined}
             onOpenQuickTour={() => setManualTourOpen(true)}
             onOpenLeaderboard={() => handleNavigate('leaderboard')}
+            blockedUids={blockedUids}
+            onMessageUser={(recipient) => {
+              if (!firebaseUser || !profile) {
+                setAuthModalOpen(true);
+                return;
+              }
+              if (!firebaseUser.emailVerified) {
+                notify('Please verify your email address before sending direct messages.');
+                return;
+              }
+              setStartMessageTarget({
+                recipient,
+                contextType: 'profile',
+              });
+            }}
+            onToggleBlockUser={handleToggleBlockUser}
           />
         ) : activeTab === 'moderate' ? (
           <ModeratorDashboardView
@@ -2088,6 +2298,8 @@ function WrenchItGuideShell() {
       <MobileNav
         activeTab={activeTab}
         onNavigate={handleNavigate}
+        isSignedIn={effectiveIsSignedIn}
+        unreadMessageCount={unreadMessageCount}
         isAdmin={effectiveIsAdmin}
         isModerator={effectiveIsModerator}
         showLeaderboard={siteSettings?.showLeaderboardSection !== false}
@@ -2148,6 +2360,29 @@ function WrenchItGuideShell() {
             onCreateProblem={handleAddProblem}
             onSubmitNew={handleCreateGuide}
             onSubmitEdit={handleEditGuideSubmit}
+          />
+        </Suspense>
+      )}
+
+      {startMessageTarget && profile && (
+        <Suspense fallback={null}>
+          <StartMessageModal
+            target={startMessageTarget}
+            sender={profile}
+            isStaff={isAdmin || isModerator}
+            onClose={() => setStartMessageTarget(null)}
+            onSent={(thread) => {
+              setStartMessageTarget(null);
+              setSelectedDmThreadId(thread.id);
+              setActiveGuide(null);
+              setActiveTab('messages');
+              pushPath('/messages');
+              notify(
+                thread.status === 'pending'
+                  ? `Message request sent to ${startMessageTarget.recipient.username}.`
+                  : `Message sent to ${startMessageTarget.recipient.username}.`,
+              );
+            }}
           />
         </Suspense>
       )}
