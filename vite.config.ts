@@ -48,6 +48,11 @@ export default defineConfig(() => {
         workbox: {
           maximumFileSizeToCacheInBytes: 3 * 1024 * 1024,
           globPatterns: ['**/*.{js,css,html,ico,png,svg,webp,woff,woff2}'],
+          globIgnores: [
+            '**/AdminDashboardView-*.js',
+            '**/ModeratorDashboardView-*.js',
+            '**/staffFirestoreService-*.js',
+          ],
           navigateFallback: '/index.html',
           navigateFallbackDenylist: [/^\/api\//, /^\/uploads\//, /^\/robots\.txt$/, /^\/sitemap\.xml$/],
           runtimeCaching: [
@@ -96,7 +101,7 @@ export default defineConfig(() => {
           ],
         },
         devOptions: {
-          enabled: true,
+          enabled: false,
           type: 'module',
         },
       }),
@@ -128,6 +133,12 @@ export default defineConfig(() => {
       rollupOptions: {
         output: {
           manualChunks(id) {
+            if (
+              id.includes('node_modules/firebase/storage') ||
+              id.includes('node_modules/@firebase/storage')
+            ) {
+              return;
+            }
             if (id.includes('node_modules/firebase') || id.includes('node_modules/@firebase')) {
               return 'firebase-vendor';
             }

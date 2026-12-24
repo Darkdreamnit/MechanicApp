@@ -1,7 +1,6 @@
 import { deleteDoc, doc, getDoc } from 'firebase/firestore';
-import { deleteObject, getDownloadURL, ref, uploadBytes } from 'firebase/storage';
 import firebaseConfig from '../../firebase-applet-config.json';
-import { auth, db, storage } from '../lib/firebase';
+import { auth, db, getFirebaseStorage } from '../lib/firebase';
 
 const MAX_PHOTO_INPUT_BYTES = 10 * 1024 * 1024;
 const MAX_COMPRESSED_PHOTO_BYTES = 2 * 1024 * 1024;
@@ -301,8 +300,12 @@ async function uploadImageBlobToCloud(
   }
 
   const fileName = `${generateMediaId()}.jpg`;
-  const storageRef = ref(storage, `uploads/${folder}/${user.uid}/${fileName}`);
   try {
+    const [{ getDownloadURL, ref, uploadBytes }, storage] = await Promise.all([
+      import('firebase/storage'),
+      getFirebaseStorage(),
+    ]);
+    const storageRef = ref(storage, `uploads/${folder}/${user.uid}/${fileName}`);
     await uploadBytes(storageRef, blob, {
       contentType: 'image/jpeg',
       cacheControl: 'public,max-age=31536000',
@@ -373,6 +376,10 @@ export async function deleteStoredMediaWithStatus(
 
   if (isCloudStorageUrl(url)) {
     try {
+      const [{ deleteObject, ref }, storage] = await Promise.all([
+        import('firebase/storage'),
+        getFirebaseStorage(),
+      ]);
       await deleteObject(ref(storage, url));
       return { status: 'deleted' };
     } catch (err) {

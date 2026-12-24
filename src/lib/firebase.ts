@@ -1,7 +1,15 @@
 import { initializeApp } from 'firebase/app';
 import { getAuth } from 'firebase/auth';
-import { doc, getDocFromServer, getFirestore } from 'firebase/firestore';
-import { getStorage } from 'firebase/storage';
+import {
+  doc,
+  type Firestore,
+  getDocFromServer,
+  getFirestore,
+  initializeFirestore,
+  persistentLocalCache,
+  persistentMultipleTabManager,
+} from 'firebase/firestore';
+import type { FirebaseStorage } from 'firebase/storage';
 import firebaseConfig from '../../firebase-applet-config.json';
 
 export const BOOTSTRAP_ADMIN_EMAIL = 'pommellskevin@gmail.com';
@@ -17,9 +25,36 @@ export function isBootstrapAdminEmail(email: string | null | undefined): boolean
 }
 
 const app = initializeApp(firebaseConfig);
-export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
+
+function createFirestoreDb(): Firestore {
+  if (typeof window !== 'undefined' && typeof indexedDB !== 'undefined') {
+    try {
+      return initializeFirestore(
+        app,
+        {
+          localCache: persistentLocalCache({
+            tabManager: persistentMultipleTabManager(),
+          }),
+        },
+        firebaseConfig.firestoreDatabaseId,
+      );
+    } catch {
+      // Fallback to in-memory cache if IndexedDB is blocked or already initialized
+    }
+  }
+  return getFirestore(app, firebaseConfig.firestoreDatabaseId);
+}
+
+export const db = createFirestoreDb();
 export const auth = getAuth(app);
-export const storage = getStorage(app);
+
+let cachedStoragePromise: Promise<FirebaseStorage> | null = null;
+export function getFirebaseStorage(): Promise<FirebaseStorage> {
+  if (!cachedStoragePromise) {
+    cachedStoragePromise = import('firebase/storage').then(({ getStorage }) => getStorage(app));
+  }
+  return cachedStoragePromise;
+}
 
 export enum OperationType {
   CREATE = 'create',
@@ -83,4 +118,14 @@ async function testConnection() {
   }
 }
 
-testConnection();
+if (typeof window !== 'undefined') {
+  const runCheck = () => {
+    void testConnection();
+  };
+  if ('requestIdleCallback' in window) {
+    (window as Window & { requestIdleCallback: (cb: () => void, opts?: { timeout: number }) => void })
+      .requestIdleCallback(runCheck, { timeout: 4000 });
+  } else {
+    globalThis.setTimeout(runCheck, 2500);
+  }
+}

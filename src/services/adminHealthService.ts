@@ -7,16 +7,9 @@ import {
   serverTimestamp,
   writeBatch,
 } from 'firebase/firestore';
-import {
-  deleteObject,
-  getDownloadURL,
-  getMetadata,
-  listAll,
-  ref,
-  type StorageReference,
-} from 'firebase/storage';
+import type { StorageReference } from 'firebase/storage';
 import firebaseConfig from '../../firebase-applet-config.json';
-import { db, handleFirestoreError, OperationType, storage } from '../lib/firebase';
+import { db, getFirebaseStorage, handleFirestoreError, OperationType } from '../lib/firebase';
 import {
   mapComment,
   mapGuide,
@@ -353,14 +346,15 @@ function extractStoragePathFromUrl(url: string): string | null {
 
 async function listFolderRecursively(
   folderRef: StorageReference,
-  maxDepth = 3,
+  maxDepth: number,
+  listAllFn: typeof import('firebase/storage').listAll,
 ): Promise<StorageReference[]> {
   const collected: StorageReference[] = [];
   if (maxDepth < 0) return collected;
-  const res = await listAll(folderRef);
+  const res = await listAllFn(folderRef);
   collected.push(...res.items);
   for (const prefixRef of res.prefixes) {
-    const nested = await listFolderRecursively(prefixRef, maxDepth - 1);
+    const nested = await listFolderRecursively(prefixRef, maxDepth - 1, listAllFn);
     collected.push(...nested);
   }
   return collected;
@@ -419,9 +413,14 @@ export async function adminScanOrphanFiles(options: {
   const seenPaths = new Set<string>();
   let scanMode: OrphanScanResult['scanMode'] = 'full_bucket_prefixes';
 
+  const [{ getDownloadURL, getMetadata, listAll, ref }, storage] = await Promise.all([
+    import('firebase/storage'),
+    getFirebaseStorage(),
+  ]);
+
   for (const folder of folders) {
     try {
-      const items = await listFolderRecursively(ref(storage, `uploads/${folder}`), 2);
+      const items = await listFolderRecursively(ref(storage, `uploads/${folder}`), 2, listAll);
       for (const item of items) {
         if (!seenPaths.has(item.fullPath)) {
           seenPaths.add(item.fullPath);
@@ -526,6 +525,10 @@ export async function adminDeleteOrphanStorageFile(fullPath: string): Promise<vo
   if (!fullPath.startsWith('uploads/')) {
     throw new Error('Only files inside uploads/ may be deleted here.');
   }
+  const [{ deleteObject, ref }, storage] = await Promise.all([
+    import('firebase/storage'),
+    getFirebaseStorage(),
+  ]);
   await deleteObject(ref(storage, fullPath));
 }
 

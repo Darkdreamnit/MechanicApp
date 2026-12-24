@@ -19,7 +19,7 @@ import {
   Wrench,
   X,
 } from 'lucide-react';
-import { HERO_IMAGE_PATH } from '../data/seedCatalog';
+import { HERO_IMAGE_PATH } from '../data/catalogConstants';
 import { DuplicateVehicleError } from '../services/firestoreService';
 import {
   type GarageCar,
@@ -476,6 +476,8 @@ export function VehicleLookupView({
             src={siteSettings?.heroImageUrl?.trim() || HERO_IMAGE_PATH}
             alt="Automotive technician inspecting a sedan under shop bay lighting"
             referrerPolicy="no-referrer"
+            fetchPriority="high"
+            decoding="async"
             onError={() => setHeroImgFailed(true)}
             className="absolute inset-0 w-full h-full object-cover opacity-35"
           />

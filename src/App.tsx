@@ -72,6 +72,7 @@ import {
   fetchCatalogData,
   fetchGuideById,
   fetchHelpQuestions,
+  fetchHomeSummaryStats,
   fetchMyGarageCars,
   fetchMyServiceLogs,
   fetchMyVehicleFollows,
@@ -80,6 +81,7 @@ import {
   findExistingVehicleInFirestore,
   followVehicle,
   getUserPublicProfile,
+  type HomeSummaryStats,
   isAnnouncementActiveNow,
   linkGarageCarToCatalogVehicle,
   markAllNotificationsRead,
@@ -170,6 +172,60 @@ const EMPTY_WALLET_SUMMARY: WalletSavingsSummary = {
 const LAST_VEHICLE_STORAGE_KEY = 'torquebay_last_vehicle_v1';
 const FEATURED_OPEN_STORAGE_KEY = 'torquebay_featured_guides_open_v1';
 const DISMISSED_ALERTS_STORAGE_KEY = 'torquebay_dismissed_alerts_v1';
+const SITE_SETTINGS_CACHE_KEY = 'wrenchit_site_settings_v1';
+const HOME_STATS_CACHE_KEY = 'wrenchit_home_stats_v1';
+
+function readCachedHomeStats(): HomeSummaryStats | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.localStorage.getItem(HOME_STATS_CACHE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as HomeSummaryStats;
+    if (
+      parsed &&
+      typeof parsed.siteTotalDollars === 'number' &&
+      typeof parsed.siteFixCount === 'number' &&
+      typeof parsed.openQuestionsCount === 'number'
+    ) {
+      return parsed;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function writeCachedHomeStats(stats: HomeSummaryStats) {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(HOME_STATS_CACHE_KEY, JSON.stringify(stats));
+  } catch {
+    // Ignore storage quota / privacy errors
+  }
+}
+
+function readCachedSiteSettings(): SiteSettings | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.localStorage.getItem(SITE_SETTINGS_CACHE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as SiteSettings;
+    return parsed && typeof parsed === 'object' ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeCachedSiteSettings(settings: SiteSettings | null) {
+  if (typeof window === 'undefined') return;
+  try {
+    if (settings) {
+      window.localStorage.setItem(SITE_SETTINGS_CACHE_KEY, JSON.stringify(settings));
+    }
+  } catch {
+    // Ignore storage quota / privacy errors
+  }
+}
 
 function readLastSavedVehicleId(): string | null {
   if (typeof window === 'undefined') return null;
@@ -237,9 +293,10 @@ function WrenchItGuideShell() {
 
   const [activeTab, setActiveTab] = useState<ActiveTab>(initialRoute.tab);
   const [viewAsRole, setViewAsRole] = useState<ViewAsRoleState>({ mode: 'off' });
-  const [vehicles, setVehicles] = useState<Vehicle[]>([]);
-  const [problems, setProblems] = useState<Problem[]>([]);
-  const [guides, setGuides] = useState<RepairGuide[]>([]);
+  const [initialSnapshot] = useState(() => loadCatalogOfflineSnapshot());
+  const [vehicles, setVehicles] = useState<Vehicle[]>(() => initialSnapshot?.vehicles || []);
+  const [problems, setProblems] = useState<Problem[]>(() => initialSnapshot?.problems || []);
+  const [guides, setGuides] = useState<RepairGuide[]>(() => initialSnapshot?.guides || []);
   const [garageCars, setGarageCars] = useState<GarageCar[]>([]);
   const [serviceLogs, setServiceLogs] = useState<ServiceLog[]>([]);
   const [vehicleFollows, setVehicleFollows] = useState<VehicleFollow[]>([]);
@@ -248,15 +305,36 @@ function WrenchItGuideShell() {
   const [adminFocus, setAdminFocus] = useState<{ section: 'signup-alerts'; nonce: number } | null>(
     null,
   );
-  const [walletSavingsSummary, setWalletSavingsSummary] =
-    useState<WalletSavingsSummary>(EMPTY_WALLET_SUMMARY);
-  const [helpQuestions, setHelpQuestions] = useState<HelpQuestion[]>([]);
-  const [siteSettings, setSiteSettings] = useState<SiteSettings | null>(null);
-  const [loadingCatalog, setLoadingCatalog] = useState(true);
-
-  const [selectedVehicleId, setSelectedVehicleId] = useState<string | null>(
-    initialRoute.vehicleId,
+  const [initialHomeStats] = useState<HomeSummaryStats | null>(() => readCachedHomeStats());
+  const [walletSavingsSummary, setWalletSavingsSummary] = useState<WalletSavingsSummary>(() =>
+    initialHomeStats
+      ? {
+          ...EMPTY_WALLET_SUMMARY,
+          siteTotalDollars: initialHomeStats.siteTotalDollars,
+          siteFixCount: initialHomeStats.siteFixCount,
+        }
+      : EMPTY_WALLET_SUMMARY,
   );
+  const [homeOpenQuestionsCount, setHomeOpenQuestionsCount] = useState<number>(
+    () => initialHomeStats?.openQuestionsCount ?? 0,
+  );
+  const [communityExtrasLoaded, setCommunityExtrasLoaded] = useState(false);
+  const [helpQuestions, setHelpQuestions] = useState<HelpQuestion[]>([]);
+  const [siteSettings, setSiteSettings] = useState<SiteSettings | null>(() =>
+    readCachedSiteSettings(),
+  );
+  const [loadingCatalog, setLoadingCatalog] = useState(
+    () => !(initialSnapshot && initialSnapshot.vehicles.length > 0),
+  );
+
+  const [selectedVehicleId, setSelectedVehicleId] = useState<string | null>(() => {
+    if (initialRoute.vehicleId) return initialRoute.vehicleId;
+    const list = initialSnapshot?.vehicles || [];
+    if (list.length === 0) return null;
+    const remembered = readLastSavedVehicleId();
+    if (remembered && list.some((v) => v.id === remembered)) return remembered;
+    return pickRandomVehicleId(list, initialSnapshot?.problems || []);
+  });
   const [selectedVehicleFromUrl, setSelectedVehicleFromUrl] = useState<boolean>(
     Boolean(initialRoute.vehicleId),
   );
@@ -361,7 +439,6 @@ function WrenchItGuideShell() {
   }, [guides, helpQuestions]);
 
   const loadCatalog = useCallback(async () => {
-    setLoadingCatalog(true);
     try {
       const data = await fetchCatalogData();
       setVehicles(data.vehicles);
@@ -419,8 +496,24 @@ function WrenchItGuideShell() {
     try {
       const s = await fetchSiteSettings();
       setSiteSettings(s);
+      writeCachedSiteSettings(s);
     } catch {
       // Optional settings doc may not exist yet
+    }
+  }, []);
+
+  const loadHomeStats = useCallback(async () => {
+    try {
+      const stats = await fetchHomeSummaryStats();
+      setHomeOpenQuestionsCount(stats.openQuestionsCount);
+      setWalletSavingsSummary((prev) => ({
+        ...prev,
+        siteTotalDollars: stats.siteTotalDollars,
+        siteFixCount: stats.siteFixCount,
+      }));
+      writeCachedHomeStats(stats);
+    } catch {
+      // Non-fatal fallback
     }
   }, []);
 
@@ -430,8 +523,16 @@ function WrenchItGuideShell() {
         fetchWalletSavingsSummary(),
         fetchHelpQuestions(),
       ]);
+      const openCount = questions.filter((q) => q.status === 'open').length;
       setWalletSavingsSummary(savings);
       setHelpQuestions(questions);
+      setHomeOpenQuestionsCount(openCount);
+      setCommunityExtrasLoaded(true);
+      writeCachedHomeStats({
+        siteTotalDollars: savings.siteTotalDollars,
+        siteFixCount: savings.siteFixCount,
+        openQuestionsCount: openCount,
+      });
     } catch {
       // Fallback safely if optional reads fail temporarily
     }
@@ -452,10 +553,43 @@ function WrenchItGuideShell() {
   }, [authReady, firebaseUser]);
 
   useEffect(() => {
-    loadCatalog();
-    loadSettings();
-    loadCommunityExtras();
-  }, [loadCatalog, loadSettings, loadCommunityExtras]);
+    void loadCatalog();
+    void loadSettings();
+    let cancelled = false;
+    const scheduleStats = () => {
+      if (!cancelled) void loadHomeStats();
+    };
+    if (typeof window !== 'undefined' && 'requestIdleCallback' in window) {
+      const id = (
+        window as Window & {
+          requestIdleCallback: (cb: () => void, opts?: { timeout: number }) => number;
+          cancelIdleCallback?: (handle: number) => void;
+        }
+      ).requestIdleCallback(scheduleStats, { timeout: 1500 });
+      return () => {
+        cancelled = true;
+        (window as Window & { cancelIdleCallback?: (handle: number) => void }).cancelIdleCallback?.(id);
+      };
+    }
+    const timer = globalThis.setTimeout(scheduleStats, 400);
+    return () => {
+      cancelled = true;
+      globalThis.clearTimeout(timer);
+    };
+  }, [loadCatalog, loadSettings, loadHomeStats]);
+
+  // Lazily load full wallet_savings & help_questions lists only when visiting views that need them
+  useEffect(() => {
+    if (communityExtrasLoaded) return;
+    if (
+      activeTab === 'guides' ||
+      activeTab === 'needs-help' ||
+      activeTab === 'leaderboard' ||
+      activeTab === 'profile'
+    ) {
+      void loadCommunityExtras();
+    }
+  }, [activeTab, communityExtrasLoaded, loadCommunityExtras]);
 
   useEffect(() => {
     let lastRefreshAt = Date.now();
@@ -1672,7 +1806,11 @@ function WrenchItGuideShell() {
               selectedVehicleFromUrl={selectedVehicleFromUrl}
               hasSavedLastVehicle={hasSavedLastVehicle}
               walletSavingsSummary={walletSavingsSummary}
-              openQuestionsCount={helpQuestions.filter((q) => q.status === 'open').length}
+              openQuestionsCount={
+                communityExtrasLoaded
+                  ? helpQuestions.filter((q) => q.status === 'open').length
+                  : homeOpenQuestionsCount
+              }
               onSelectVehicle={(id) => {
                 openVehiclePage(id);
               }}

@@ -1,8 +1,11 @@
 import type { User } from 'firebase/auth';
 import {
   collection,
+  count,
   deleteDoc,
   doc,
+  getAggregateFromServer,
+  getCountFromServer,
   getDoc,
   getDocs,
   limit,
@@ -11,6 +14,7 @@ import {
   query,
   serverTimestamp,
   setDoc,
+  sum,
   Timestamp,
   type Unsubscribe,
   updateDoc,
@@ -24,16 +28,20 @@ import {
   EVERYDAY_STARTER_SENTINEL_VEHICLE_ID,
   LEGACY_SEED_AUTHOR_ID,
   MAIN_VEHICLE_ID,
+  PRIMARY_STARTER_HELP_QUESTION_ID,
   REMOVED_STARTER_GUIDE_IDS,
   REMOVED_STARTER_HELP_QUESTION_IDS,
   REMOVED_STARTER_PROBLEM_IDS,
   REMOVED_STARTER_VEHICLE_IDS,
-  STARTER_GUIDES,
-  STARTER_HELP_QUESTIONS,
-  STARTER_PROBLEMS,
-  STARTER_VEHICLES,
-  STARTER_WALLET_SAVINGS,
-} from '../data/seedCatalog';
+} from '../data/catalogConstants';
+
+let seedCatalogPromise: Promise<typeof import('../data/seedCatalog')> | null = null;
+function loadSeedCatalog() {
+  if (!seedCatalogPromise) {
+    seedCatalogPromise = import('../data/seedCatalog');
+  }
+  return seedCatalogPromise;
+}
 import { db, handleFirestoreError, isBootstrapAdminEmail, OperationType } from '../lib/firebase';
 import { deleteStoredMedia, deleteStoredMediaWithStatus, isMediaRef } from './uploadService';
 import {
@@ -697,6 +705,7 @@ const REMOVED_GUIDE_ID_SET = new Set<string>(REMOVED_STARTER_GUIDE_IDS);
 const REMOVED_HELP_QUESTION_ID_SET = new Set<string>(REMOVED_STARTER_HELP_QUESTION_IDS);
 
 async function cleanupRemovedStarterDataAndResetStats(): Promise<boolean> {
+  const { STARTER_GUIDES } = await loadSeedCatalog();
   const [
     removedVehSnaps,
     removedProbSnaps,
@@ -991,7 +1000,7 @@ export async function seedStarterCatalogIfNeeded(adminUid: string, force = false
       getDoc(doc(db, 'vehicles', MAIN_VEHICLE_ID)),
       getDoc(doc(db, 'vehicles', EVERYDAY_STARTER_SENTINEL_VEHICLE_ID)),
       getDoc(doc(db, 'problems', 'prob_audi_a4_p0556')),
-      getDoc(doc(db, 'help_questions', STARTER_HELP_QUESTIONS[0].id)),
+      getDoc(doc(db, 'help_questions', PRIMARY_STARTER_HELP_QUESTION_ID)),
     ]);
 
     if (
@@ -1029,6 +1038,13 @@ export async function seedStarterCatalogIfNeeded(adminUid: string, force = false
       }
       return changed;
     }
+
+    const {
+      STARTER_VEHICLES,
+      STARTER_PROBLEMS,
+      STARTER_GUIDES,
+      STARTER_HELP_QUESTIONS,
+    } = await loadSeedCatalog();
 
     const [adminUserSnap, legacyMechSnap, vehicleSnaps, problemSnaps, guideSnaps, helpQuestionSnaps] =
       await Promise.all([
@@ -1695,41 +1711,32 @@ export async function fetchCatalogData(): Promise<{
   let dbProblems: Problem[] = [];
   let dbGuides: RepairGuide[] = [];
 
-  try {
-    const vSnap = await getDocs(query(collection(db, 'vehicles'), orderBy('year', 'desc'), limit(150)));
-    dbVehicles = vSnap.docs
-      .filter((d) => !REMOVED_VEHICLE_ID_SET.has(d.id))
-      .map((d) => mapVehicle(d.id, d.data() as Record<string, unknown>));
-  } catch (error) {
-    handleFirestoreError(error, OperationType.LIST, 'vehicles');
-  }
+  const [vRes, pRes, gRes, metaRes] = await Promise.all([
+    getDocs(query(collection(db, 'vehicles'), orderBy('year', 'desc'), limit(150))).catch((error) => {
+      handleFirestoreError(error, OperationType.LIST, 'vehicles');
+    }),
+    getDocs(query(collection(db, 'problems'), orderBy('fixCount', 'desc'), limit(300))).catch((error) => {
+      handleFirestoreError(error, OperationType.LIST, 'problems');
+    }),
+    getDocs(query(collection(db, 'guides'), orderBy('averageRating', 'desc'), limit(200))).catch((error) => {
+      handleFirestoreError(error, OperationType.LIST, 'guides');
+    }),
+    getDoc(doc(db, 'meta', 'seed')).catch(() => null),
+  ]);
 
-  try {
-    const pSnap = await getDocs(query(collection(db, 'problems'), orderBy('fixCount', 'desc'), limit(300)));
-    dbProblems = pSnap.docs
-      .filter((d) => !REMOVED_PROBLEM_ID_SET.has(d.id))
-      .map((d) => mapProblem(d.id, d.data() as Record<string, unknown>));
-  } catch (error) {
-    handleFirestoreError(error, OperationType.LIST, 'problems');
-  }
+  dbVehicles = vRes.docs
+    .filter((d) => !REMOVED_VEHICLE_ID_SET.has(d.id))
+    .map((d) => mapVehicle(d.id, d.data() as Record<string, unknown>));
 
-  try {
-    const gSnap = await getDocs(query(collection(db, 'guides'), orderBy('averageRating', 'desc'), limit(200)));
-    dbGuides = gSnap.docs
-      .filter((d) => !REMOVED_GUIDE_ID_SET.has(d.id))
-      .map((d) => mapGuide(d.id, d.data() as Record<string, unknown>));
-  } catch (error) {
-    handleFirestoreError(error, OperationType.LIST, 'guides');
-  }
+  dbProblems = pRes.docs
+    .filter((d) => !REMOVED_PROBLEM_ID_SET.has(d.id))
+    .map((d) => mapProblem(d.id, d.data() as Record<string, unknown>));
 
-  // Merge starter preview items when database hasn't been fully seeded yet so out-of-the-box works seamlessly
-  let metaSeeded = false;
-  try {
-    const metaSnap = await getDoc(doc(db, 'meta', 'seed'));
-    metaSeeded = metaSnap.exists();
-  } catch {
-    metaSeeded = false;
-  }
+  dbGuides = gRes.docs
+    .filter((d) => !REMOVED_GUIDE_ID_SET.has(d.id))
+    .map((d) => mapGuide(d.id, d.data() as Record<string, unknown>));
+
+  const metaSeeded = Boolean(metaRes && metaRes.exists());
 
   const prioritizeMainVehicle = (list: Vehicle[]): Vehicle[] => {
     const main = list.find((v) => v.id === MAIN_VEHICLE_ID);
@@ -1742,6 +1749,7 @@ export async function fetchCatalogData(): Promise<{
   );
 
   if (!metaSeeded || !hasEverydaySeeded) {
+    const { STARTER_VEHICLES, STARTER_PROBLEMS, STARTER_GUIDES } = await loadSeedCatalog();
     const vMap = new Map<string, Vehicle>();
     for (const sv of STARTER_VEHICLES) vMap.set(sv.id, sv);
     for (const dv of dbVehicles) vMap.set(dv.id, dv);
@@ -1762,23 +1770,37 @@ export async function fetchCatalogData(): Promise<{
     };
   }
 
-  // Also ensure the main 2011 Audi A4 items remain visible even if Firestore was seeded earlier
-  const pMap = new Map<string, Problem>();
-  for (const sp of STARTER_PROBLEMS.filter((p) => p.vehicleId === MAIN_VEHICLE_ID)) {
-    pMap.set(sp.id, sp);
-  }
-  for (const dp of dbProblems) pMap.set(dp.id, dp);
+  // Only dynamically load starter fallback when main vehicle/problems/guides are actually missing
+  const hasMainVehicle = dbVehicles.some((v) => v.id === MAIN_VEHICLE_ID);
+  const hasMainProblem = dbProblems.some((p) => p.vehicleId === MAIN_VEHICLE_ID);
+  const hasMainGuide = dbGuides.some((g) => g.vehicleId === MAIN_VEHICLE_ID);
 
-  const gMap = new Map<string, RepairGuide>();
-  for (const sg of STARTER_GUIDES.filter((g) => g.vehicleId === MAIN_VEHICLE_ID)) {
-    gMap.set(sg.id, sg);
-  }
-  for (const dg of dbGuides) gMap.set(dg.id, dg);
+  if (!hasMainVehicle || !hasMainProblem || !hasMainGuide) {
+    const { STARTER_VEHICLES, STARTER_PROBLEMS, STARTER_GUIDES } = await loadSeedCatalog();
+    const pMap = new Map<string, Problem>();
+    for (const sp of STARTER_PROBLEMS.filter((p) => p.vehicleId === MAIN_VEHICLE_ID)) {
+      pMap.set(sp.id, sp);
+    }
+    for (const dp of dbProblems) pMap.set(dp.id, dp);
 
-  if (!dbVehicles.some((v) => v.id === MAIN_VEHICLE_ID)) {
-    const mainVehs = STARTER_VEHICLES.filter((v) => v.id === MAIN_VEHICLE_ID);
+    const gMap = new Map<string, RepairGuide>();
+    for (const sg of STARTER_GUIDES.filter((g) => g.vehicleId === MAIN_VEHICLE_ID)) {
+      gMap.set(sg.id, sg);
+    }
+    for (const dg of dbGuides) gMap.set(dg.id, dg);
+
+    if (!hasMainVehicle) {
+      const mainVehs = STARTER_VEHICLES.filter((v) => v.id === MAIN_VEHICLE_ID);
+      return {
+        vehicles: prioritizeMainVehicle([...mainVehs, ...dbVehicles]),
+        problems: Array.from(pMap.values()),
+        guides: Array.from(gMap.values()),
+        isUsingStarterPreview: false,
+      };
+    }
+
     return {
-      vehicles: prioritizeMainVehicle([...mainVehs, ...dbVehicles]),
+      vehicles: prioritizeMainVehicle(dbVehicles),
       problems: Array.from(pMap.values()),
       guides: Array.from(gMap.values()),
       isUsingStarterPreview: false,
@@ -1787,8 +1809,8 @@ export async function fetchCatalogData(): Promise<{
 
   return {
     vehicles: prioritizeMainVehicle(dbVehicles),
-    problems: Array.from(pMap.values()),
-    guides: Array.from(gMap.values()),
+    problems: dbProblems,
+    guides: dbGuides,
     isUsingStarterPreview: false,
   };
 }
@@ -1810,6 +1832,7 @@ export async function findExistingVehicleInFirestore(candidate: {
   engine?: string;
 }): Promise<Vehicle | null> {
   const cleanYear = Math.min(2030, Math.max(1950, Math.round(candidate.year)));
+  const { STARTER_VEHICLES } = await loadSeedCatalog();
   const candidates: Vehicle[] = [...STARTER_VEHICLES];
   try {
     const snap = await getDocs(
@@ -1985,6 +2008,7 @@ export async function ensureVehicleHasCatalogProblem(
 ): Promise<{ problem: Problem; wasCreated: boolean }> {
   await ensureVehicleInFirestore(vehicle, user.uid);
 
+  const { STARTER_PROBLEMS } = await loadSeedCatalog();
   const existingFromStarter = STARTER_PROBLEMS.filter((p) => p.vehicleId === vehicle.id);
   let existingFromDb: Problem[] = [];
   try {
@@ -2331,6 +2355,7 @@ export async function updateOwnRepairGuide(
       }
     } else if (options?.fallbackGuide) {
       const fb = options.fallbackGuide;
+      const { STARTER_VEHICLES, STARTER_PROBLEMS } = await loadSeedCatalog();
       const starterVeh =
         STARTER_VEHICLES.find((v) => v.id === fb.vehicleId) || {
           id: fb.vehicleId,
@@ -3345,10 +3370,63 @@ export async function submitContentReport(input: {
 // ---------------------------------------------------------------------------
 // Saved My Wallet DIY Savings Tracker
 // ---------------------------------------------------------------------------
+export interface HomeSummaryStats {
+  siteTotalDollars: number;
+  siteFixCount: number;
+  openQuestionsCount: number;
+}
+
+/**
+ * Lightweight homepage summary fetch:
+ * 1) Reads single precomputed `meta/stats` counter doc (1 read total) when present.
+ * 2) Otherwise runs Firestore server-side sum/count aggregations instead of downloading
+ *    up to 700 full documents from `wallet_savings` and `help_questions`.
+ */
+export async function fetchHomeSummaryStats(): Promise<HomeSummaryStats> {
+  try {
+    const metaSnap = await getDoc(doc(db, 'meta', 'stats'));
+    if (metaSnap.exists()) {
+      const data = metaSnap.data() as Record<string, unknown>;
+      const total = Number(data.siteTotalDollars);
+      const fixes = Number(data.siteFixCount);
+      const openQ = Number(data.openQuestionsCount);
+      if (Number.isFinite(total) && Number.isFinite(fixes) && Number.isFinite(openQ)) {
+        return {
+          siteTotalDollars: Math.max(0, Math.round(total)),
+          siteFixCount: Math.max(0, Math.round(fixes)),
+          openQuestionsCount: Math.max(0, Math.round(openQ)),
+        };
+      }
+    }
+  } catch {
+    // Fall through to server-side aggregations
+  }
+
+  const [walletAgg, openQCount] = await Promise.all([
+    getAggregateFromServer(collection(db, 'wallet_savings'), {
+      totalDollars: sum('amountSaved'),
+      fixCount: count(),
+    }).catch(() => null),
+    getCountFromServer(
+      query(collection(db, 'help_questions'), where('status', '==', 'open')),
+    ).catch(() => null),
+  ]);
+
+  const aggData = walletAgg?.data();
+  return {
+    siteTotalDollars: Math.max(0, Math.round(Number(aggData?.totalDollars || 0))),
+    siteFixCount: Math.max(0, Math.round(Number(aggData?.fixCount || 0))),
+    openQuestionsCount: Math.max(0, Math.round(Number(openQCount?.data().count || 0))),
+  };
+}
+
 export async function fetchWalletSavingsSummary(): Promise<WalletSavingsSummary> {
   const path = 'wallet_savings';
   try {
-    const snap = await getDocs(query(collection(db, 'wallet_savings'), limit(500)));
+    const [{ STARTER_WALLET_SAVINGS }, snap] = await Promise.all([
+      loadSeedCatalog(),
+      getDocs(query(collection(db, 'wallet_savings'), limit(500))),
+    ]);
     const merged = new Map<string, WalletSaving>();
     for (const s of STARTER_WALLET_SAVINGS) {
       merged.set(s.id, s);
@@ -3512,7 +3590,10 @@ export async function submitWalletSaving(
 export async function fetchHelpQuestions(): Promise<HelpQuestion[]> {
   const path = 'help_questions';
   try {
-    const snap = await getDocs(query(collection(db, 'help_questions'), limit(200)));
+    const [{ STARTER_HELP_QUESTIONS }, snap] = await Promise.all([
+      loadSeedCatalog(),
+      getDocs(query(collection(db, 'help_questions'), limit(200))),
+    ]);
     const map = new Map<string, HelpQuestion>();
     for (const sq of STARTER_HELP_QUESTIONS) {
       map.set(sq.id, sq);
@@ -3980,6 +4061,7 @@ export async function fetchGuideById(guideId: string): Promise<RepairGuide | nul
     if (snap.exists()) {
       return mapGuide(snap.id, snap.data() as Record<string, unknown>);
     }
+    const { STARTER_GUIDES } = await loadSeedCatalog();
     return STARTER_GUIDES.find((g) => g.id === guideId) || null;
   } catch (error) {
     handleFirestoreError(error, OperationType.GET, path);

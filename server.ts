@@ -192,16 +192,17 @@ let seoCatalogCache: {
   guides: SeoGuideSummary[];
 } | null = null;
 
-async function getSeoCatalog(): Promise<{ vehicles: SeoVehicleSummary[]; guides: SeoGuideSummary[] }> {
+let seoCatalogInFlight: Promise<{ vehicles: SeoVehicleSummary[]; guides: SeoGuideSummary[] }> | null = null;
+
+async function refreshSeoCatalog(): Promise<{ vehicles: SeoVehicleSummary[]; guides: SeoGuideSummary[] }> {
+  if (seoCatalogInFlight) return seoCatalogInFlight;
   const now = Date.now();
-  if (seoCatalogCache && now - seoCatalogCache.fetchedAt < SEO_CACHE_TTL_MS) {
-    return seoCatalogCache;
-  }
-  try {
-    const [vehDocs, guideDocs] = await Promise.all([
-      fetchPublicCollectionDocs('vehicles'),
-      fetchPublicCollectionDocs('guides'),
-    ]);
+  seoCatalogInFlight = (async () => {
+    try {
+      const [vehDocs, guideDocs] = await Promise.all([
+        fetchPublicCollectionDocs('vehicles'),
+        fetchPublicCollectionDocs('guides'),
+      ]);
     const vehicles: SeoVehicleSummary[] = vehDocs
       .map((doc) => {
         const id = readFsString(doc.fields, 'id') || extractDocId(doc.name);
@@ -237,11 +238,26 @@ async function getSeoCatalog(): Promise<{ vehicles: SeoVehicleSummary[]; guides:
       })
       .filter((g): g is SeoGuideSummary => Boolean(g));
 
-    seoCatalogCache = { fetchedAt: now, vehicles, guides };
+      seoCatalogCache = { fetchedAt: now, vehicles, guides };
+      return seoCatalogCache;
+    } catch {
+      return seoCatalogCache || { vehicles: [], guides: [] };
+    } finally {
+      seoCatalogInFlight = null;
+    }
+  })();
+  return seoCatalogInFlight;
+}
+
+async function getSeoCatalog(): Promise<{ vehicles: SeoVehicleSummary[]; guides: SeoGuideSummary[] }> {
+  const now = Date.now();
+  if (seoCatalogCache) {
+    if (now - seoCatalogCache.fetchedAt >= SEO_CACHE_TTL_MS) {
+      void refreshSeoCatalog();
+    }
     return seoCatalogCache;
-  } catch {
-    return seoCatalogCache || { vehicles: [], guides: [] };
   }
+  return refreshSeoCatalog();
 }
 
 function buildRouteMetaTags(
@@ -726,16 +742,32 @@ async function startServer() {
     } catch {
       cachedIndexHtml = '';
     }
-    app.use(express.static(distDir, { index: false }));
+    app.use(
+      express.static(distDir, {
+        index: false,
+        setHeaders: (res, filePath) => {
+          if (filePath.includes(`${path.sep}assets${path.sep}`) && /\.[a-f0-9_-]{8}\.(js|css)$/i.test(filePath)) {
+            res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+          } else if (/\.(webp|png|svg|ico|woff2?)$/i.test(filePath)) {
+            res.setHeader('Cache-Control', 'public, max-age=86400');
+          }
+        },
+      }),
+    );
     app.get('*', async (req, res) => {
       if (!cachedIndexHtml) {
         res.sendFile(indexHtmlPath);
         return;
       }
-      const catalog = await getSeoCatalog();
+      const needsDynamicSeo =
+        req.path.startsWith('/guides/') || req.path.startsWith('/vehicles/');
+      const catalog = needsDynamicSeo
+        ? await getSeoCatalog()
+        : seoCatalogCache || { vehicles: [], guides: [] };
       const meta = buildRouteMetaTags(req.path, catalog);
       const html = injectRouteMetaIntoHtml(cachedIndexHtml, meta);
       res.setHeader('Content-Type', 'text/html; charset=utf-8');
+      res.setHeader('Cache-Control', 'public, max-age=60, stale-while-revalidate=300');
       res.status(200).send(html);
     });
   } else {
