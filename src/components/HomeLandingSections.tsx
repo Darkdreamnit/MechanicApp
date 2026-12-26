@@ -21,6 +21,7 @@ import { subscribeToNewsletter } from '../services/platformService';
 import type { Article, HelpQuestion } from '../types/repair';
 import type { ActiveTab } from './Header';
 import type { AdSlot, HomepageSectionConfig } from '../types/adminControls';
+import { buildDiagnosticPath, buildTabPath } from '../utils/seoRouting';
 import { CommunityPollsAndRequestsSection, SponsorSlotCard } from './CommunityHubWidgets';
 
 interface HomeLandingSectionsProps {
@@ -68,45 +69,55 @@ export function HomeLandingSections({
   const featuredArticles = articles.slice(0, 3);
   const recentQuestions = helpQuestions.slice(0, 4);
 
+  const isPlainClick = (e: React.MouseEvent) =>
+    !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey && e.button === 0;
+
   const quickActions: Array<{
     title: string;
     description: string;
+    href: string;
     icon: React.ComponentType<{ className?: string }>;
     action: () => void;
   }> = [
     {
       title: 'Diagnose a Problem',
       description: 'Search by symptoms, warning lights, or components',
+      href: buildTabPath('diagnostics'),
       icon: Activity,
       action: () => onNavigate('diagnostics'),
     },
     {
       title: 'Find a Repair Guide',
       description: 'Follow step-by-step photo instructions with torque specs',
+      href: buildTabPath('guides'),
       icon: BookOpen,
       action: () => onNavigate('guides'),
     },
     {
       title: 'Vehicle Maintenance',
       description: 'Log oil changes, brakes, filters, fluids & reminders',
+      href: buildTabPath('maintenance'),
       icon: CalendarClock,
       action: () => onNavigate('maintenance'),
     },
     {
       title: 'Browse Trouble Codes',
       description: 'Decode P, B, C, and U OBD-II fault codes',
+      href: buildTabPath('obd-codes'),
       icon: Cpu,
       action: () => onNavigate('obd-codes'),
     },
     {
       title: 'Explore Automotive Tips',
       description: 'Plain-English guides for beginner DIY mechanics',
+      href: buildTabPath('tips'),
       icon: GraduationCap,
       action: () => onNavigate('tips'),
     },
     {
       title: 'Find Parts & Tools',
       description: 'Scanners, hand tools, safety gear & supplies',
+      href: buildTabPath('parts-tools'),
       icon: Wrench,
       action: () => onNavigate('parts-tools'),
     },
@@ -153,10 +164,14 @@ export function HomeLandingSections({
           {quickActions.map((card) => {
             const Icon = card.icon;
             return (
-              <button
+              <a
                 key={card.title}
-                type="button"
-                onClick={card.action}
+                href={card.href}
+                onClick={(e) => {
+                  if (!isPlainClick(e)) return;
+                  e.preventDefault();
+                  card.action();
+                }}
                 className="group text-left bg-[#131720] hover:bg-[#1A202C] border border-white/10 rounded-2xl p-5 flex items-start justify-between gap-4 transition-colors cursor-pointer"
               >
                 <div className="space-y-2 min-w-0">
@@ -171,7 +186,7 @@ export function HomeLandingSections({
                   </p>
                 </div>
                 <ArrowRight className="w-4 h-4 text-slate-500 group-hover:text-[#F97316] group-hover:translate-x-0.5 transition-all shrink-0 mt-1" />
-              </button>
+              </a>
             );
           })}
         </div>
@@ -188,22 +203,30 @@ export function HomeLandingSections({
               Explore possible causes, warning signs, and safe diagnostic checks.
             </p>
           </div>
-          <button
-            type="button"
-            onClick={() => onNavigate('diagnostics')}
+          <a
+            href="/diagnostics"
+            onClick={(e) => {
+              if (!isPlainClick(e)) return;
+              e.preventDefault();
+              onNavigate('diagnostics');
+            }}
             className="inline-flex items-center gap-1.5 text-sm font-medium text-blue-400 hover:text-blue-300 cursor-pointer whitespace-nowrap"
           >
             <span>Open Diagnostic Center</span>
             <ArrowRight className="w-4 h-4" />
-          </button>
+          </a>
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           {DIAGNOSTIC_TOPICS.map((topic) => (
-            <button
+            <a
               key={topic.id}
-              type="button"
-              onClick={() => onOpenDiagnosticTopic(topic.id)}
+              href={buildDiagnosticPath(topic.id)}
+              onClick={(e) => {
+                if (!isPlainClick(e)) return;
+                e.preventDefault();
+                onOpenDiagnosticTopic(topic.id);
+              }}
               className="group text-left bg-[#131720] hover:bg-[#191F2C] border border-white/10 rounded-2xl p-4 sm:p-5 space-y-2 transition-colors cursor-pointer"
             >
               <div className="text-xs text-slate-400 flex items-center gap-1.5">
@@ -227,7 +250,7 @@ export function HomeLandingSections({
               <p className="text-xs text-slate-400 line-clamp-2 leading-relaxed">
                 {topic.description}
               </p>
-            </button>
+            </a>
           ))}
         </div>
       </section>

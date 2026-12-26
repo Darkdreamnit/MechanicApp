@@ -23,6 +23,7 @@ const ROOT_DIR = process.cwd();
 const UPLOADS_DIR = path.resolve(ROOT_DIR, 'uploads');
 const CONFIG_PATH = path.resolve(ROOT_DIR, 'firebase-applet-config.json');
 const OBD_CODES_PATH = path.resolve(ROOT_DIR, 'src/data/obdCodes.json');
+const DIAGNOSTIC_TOPICS_PATH = path.resolve(ROOT_DIR, 'src/data/diagnosticTopics.json');
 
 if (!fs.existsSync(UPLOADS_DIR)) {
   fs.mkdirSync(UPLOADS_DIR, { recursive: true });
@@ -78,6 +79,38 @@ interface SeoGuideSummary {
   lastmod: string;
 }
 
+interface SeoDiagnosticTopic {
+  id: string;
+  title: string;
+  shortLabel?: string;
+  category?: string;
+  severity?: string;
+  difficulty?: string;
+  estimatedTime?: string;
+  component?: string;
+  keywords?: string[];
+  description: string;
+  symptomsToLookFor?: string[];
+  possibleCauses?: string[];
+  diagnosticSteps?: string[];
+  toolsRequired?: string[];
+  safetyWarning?: string;
+  whenToSeePro?: string;
+  sampleCodes?: string[];
+  published?: boolean;
+  lastmod?: string;
+}
+
+interface SeoArticleSummary {
+  id: string;
+  slug: string;
+  title: string;
+  summary: string;
+  imageUrl: string;
+  authorName: string;
+  lastmod: string;
+}
+
 function loadObdCodeDictionary(): Record<string, string> {
   try {
     if (fs.existsSync(OBD_CODES_PATH)) {
@@ -89,7 +122,56 @@ function loadObdCodeDictionary(): Record<string, string> {
   return {};
 }
 
+function loadBundledDiagnosticTopics(): SeoDiagnosticTopic[] {
+  try {
+    if (fs.existsSync(DIAGNOSTIC_TOPICS_PATH)) {
+      return JSON.parse(fs.readFileSync(DIAGNOSTIC_TOPICS_PATH, 'utf-8')) as SeoDiagnosticTopic[];
+    }
+  } catch {
+    // Ignore read errors
+  }
+  return [];
+}
+
 const OBD_CODE_DICTIONARY = loadObdCodeDictionary();
+const BUNDLED_DIAGNOSTIC_TOPICS = loadBundledDiagnosticTopics();
+
+function mergeServerDiagnosticTopics(overrides: SeoDiagnosticTopic[]): SeoDiagnosticTopic[] {
+  const map = new Map<string, SeoDiagnosticTopic>();
+  for (const base of BUNDLED_DIAGNOSTIC_TOPICS) {
+    if (base.id) map.set(base.id.toLowerCase(), base);
+  }
+  for (const ov of overrides) {
+    if (ov.published === false || !ov.id) continue;
+    map.set(ov.id.toLowerCase(), ov);
+  }
+  return Array.from(map.values());
+}
+
+function readFsStringArray(fields: Record<string, Record<string, unknown>> | undefined, key: string): string[] {
+  const arr = fields?.[key]?.arrayValue as { values?: Array<Record<string, unknown>> } | undefined;
+  if (!Array.isArray(arr?.values)) return [];
+  return arr.values
+    .map((v) => (typeof v?.stringValue === 'string' ? v.stringValue : ''))
+    .filter(Boolean);
+}
+
+function estimatedTimeToIsoServer(est?: string): string | undefined {
+  switch (est) {
+    case '15-30 mins':
+      return 'PT30M';
+    case '30-60 mins':
+      return 'PT1H';
+    case '1-2 hours':
+      return 'PT2H';
+    case '2-4 hours':
+      return 'PT4H';
+    case 'Half day+':
+      return 'PT6H';
+    default:
+      return undefined;
+  }
+}
 
 function escapeXml(value: string): string {
   return value
@@ -161,7 +243,7 @@ function normalizeIsoDate(raw?: string): string {
 }
 
 async function fetchPublicCollectionDocs(
-  collection: 'vehicles' | 'guides' | 'guide_summaries',
+  collection: 'vehicles' | 'guides' | 'guide_summaries' | 'diagnostic_topics' | 'articles',
   fieldMask?: string[],
 ): Promise<FirestoreRestDoc[]> {
   const cfg = getFirebaseConfig();
@@ -196,67 +278,155 @@ async function fetchPublicCollectionDocs(
 
 const SEO_VEHICLE_MASK = ['id', 'year', 'make', 'model', 'engine', 'guideCount', 'problemCount'];
 const SEO_GUIDE_MASK = ['id', 'title', 'summary', 'vehicleLabel', 'difficulty', 'problemTitle', 'photos'];
+const SEO_DIAG_MASK = [
+  'id',
+  'title',
+  'shortLabel',
+  'category',
+  'severity',
+  'difficulty',
+  'estimatedTime',
+  'component',
+  'keywords',
+  'description',
+  'symptomsToLookFor',
+  'possibleCauses',
+  'diagnosticSteps',
+  'toolsRequired',
+  'safetyWarning',
+  'whenToSeePro',
+  'sampleCodes',
+  'published',
+];
+const SEO_ARTICLE_MASK = ['id', 'slug', 'title', 'summary', 'imageUrl', 'authorName', 'status'];
 
-let seoCatalogCache: {
-  fetchedAt: number;
+interface SeoCatalog {
   vehicles: SeoVehicleSummary[];
   guides: SeoGuideSummary[];
-} | null = null;
+  diagnosticTopics: SeoDiagnosticTopic[];
+  articles: SeoArticleSummary[];
+}
 
-let seoCatalogInFlight: Promise<{ vehicles: SeoVehicleSummary[]; guides: SeoGuideSummary[] }> | null = null;
+let seoCatalogCache: (SeoCatalog & { fetchedAt: number }) | null = null;
+let seoCatalogInFlight: Promise<SeoCatalog> | null = null;
 
-async function refreshSeoCatalog(): Promise<{ vehicles: SeoVehicleSummary[]; guides: SeoGuideSummary[] }> {
+async function refreshSeoCatalog(): Promise<SeoCatalog> {
   if (seoCatalogInFlight) return seoCatalogInFlight;
   const now = Date.now();
   seoCatalogInFlight = (async () => {
     try {
-      const [vehDocs, summaryDocs] = await Promise.all([
+      const [vehDocs, summaryDocs, diagDocs, articleDocs] = await Promise.all([
         fetchPublicCollectionDocs('vehicles', SEO_VEHICLE_MASK),
         fetchPublicCollectionDocs('guide_summaries', SEO_GUIDE_MASK),
+        fetchPublicCollectionDocs('diagnostic_topics', SEO_DIAG_MASK).catch(() => []),
+        fetchPublicCollectionDocs('articles', SEO_ARTICLE_MASK).catch(() => []),
       ]);
       const guideDocs =
         summaryDocs.length > 0
           ? summaryDocs
           : await fetchPublicCollectionDocs('guides', SEO_GUIDE_MASK);
-    const vehicles: SeoVehicleSummary[] = vehDocs
-      .map((doc) => {
-        const id = readFsString(doc.fields, 'id') || extractDocId(doc.name);
-        if (!VALID_ID_RE.test(id)) return null;
-        return {
-          id,
-          year: readFsInt(doc.fields, 'year'),
-          make: readFsString(doc.fields, 'make'),
-          model: readFsString(doc.fields, 'model'),
-          engine: readFsString(doc.fields, 'engine'),
-          guideCount: readFsInt(doc.fields, 'guideCount'),
-          problemCount: readFsInt(doc.fields, 'problemCount'),
-          lastmod: normalizeIsoDate(doc.updateTime),
-        };
-      })
-      .filter((v): v is SeoVehicleSummary => Boolean(v && v.make && v.model));
+      const vehicles: SeoVehicleSummary[] = vehDocs
+        .map((doc) => {
+          const id = readFsString(doc.fields, 'id') || extractDocId(doc.name);
+          if (!VALID_ID_RE.test(id)) return null;
+          return {
+            id,
+            year: readFsInt(doc.fields, 'year'),
+            make: readFsString(doc.fields, 'make'),
+            model: readFsString(doc.fields, 'model'),
+            engine: readFsString(doc.fields, 'engine'),
+            guideCount: readFsInt(doc.fields, 'guideCount'),
+            problemCount: readFsInt(doc.fields, 'problemCount'),
+            lastmod: normalizeIsoDate(doc.updateTime),
+          };
+        })
+        .filter((v): v is SeoVehicleSummary => Boolean(v && v.make && v.model));
 
-    const guides: SeoGuideSummary[] = guideDocs
-      .map((doc) => {
-        const id = readFsString(doc.fields, 'id') || extractDocId(doc.name);
-        const title = readFsString(doc.fields, 'title');
-        if (!VALID_ID_RE.test(id) || !title) return null;
-        return {
-          id,
-          title,
-          summary: readFsString(doc.fields, 'summary'),
-          vehicleLabel: readFsString(doc.fields, 'vehicleLabel'),
-          difficulty: readFsString(doc.fields, 'difficulty'),
-          problemTitle: readFsString(doc.fields, 'problemTitle'),
-          photoUrl: readFsFirstPhotoUrl(doc.fields),
-          lastmod: normalizeIsoDate(doc.updateTime),
-        };
-      })
-      .filter((g): g is SeoGuideSummary => Boolean(g));
+      const guides: SeoGuideSummary[] = guideDocs
+        .map((doc) => {
+          const id = readFsString(doc.fields, 'id') || extractDocId(doc.name);
+          const title = readFsString(doc.fields, 'title');
+          if (!VALID_ID_RE.test(id) || !title) return null;
+          return {
+            id,
+            title,
+            summary: readFsString(doc.fields, 'summary'),
+            vehicleLabel: readFsString(doc.fields, 'vehicleLabel'),
+            difficulty: readFsString(doc.fields, 'difficulty'),
+            problemTitle: readFsString(doc.fields, 'problemTitle'),
+            photoUrl: readFsFirstPhotoUrl(doc.fields),
+            lastmod: normalizeIsoDate(doc.updateTime),
+          };
+        })
+        .filter((g): g is SeoGuideSummary => Boolean(g));
 
-      seoCatalogCache = { fetchedAt: now, vehicles, guides };
+      const diagOverrides: SeoDiagnosticTopic[] = diagDocs
+        .map((doc): SeoDiagnosticTopic | null => {
+          const id = readFsString(doc.fields, 'id') || extractDocId(doc.name);
+          const title = readFsString(doc.fields, 'title');
+          if (!VALID_ID_RE.test(id) || !title) return null;
+          const publishedField = doc.fields?.published?.booleanValue;
+          return {
+            id,
+            title,
+            shortLabel: readFsString(doc.fields, 'shortLabel') || title,
+            category: readFsString(doc.fields, 'category') || 'Engine',
+            severity: readFsString(doc.fields, 'severity') || 'Medium',
+            difficulty: readFsString(doc.fields, 'difficulty') || 'Beginner',
+            estimatedTime: readFsString(doc.fields, 'estimatedTime') || '30-60 mins',
+            component: readFsString(doc.fields, 'component') || 'Engine',
+            keywords: readFsStringArray(doc.fields, 'keywords'),
+            description: readFsString(doc.fields, 'description'),
+            symptomsToLookFor: readFsStringArray(doc.fields, 'symptomsToLookFor'),
+            possibleCauses: readFsStringArray(doc.fields, 'possibleCauses'),
+            diagnosticSteps: readFsStringArray(doc.fields, 'diagnosticSteps'),
+            toolsRequired: readFsStringArray(doc.fields, 'toolsRequired'),
+            safetyWarning: readFsString(doc.fields, 'safetyWarning'),
+            whenToSeePro: readFsString(doc.fields, 'whenToSeePro'),
+            sampleCodes: readFsStringArray(doc.fields, 'sampleCodes'),
+            published: publishedField !== false,
+            lastmod: normalizeIsoDate(doc.updateTime),
+          };
+        })
+        .filter((d): d is SeoDiagnosticTopic => d !== null);
+
+      const articles: SeoArticleSummary[] = articleDocs
+        .map((doc) => {
+          const id = readFsString(doc.fields, 'id') || extractDocId(doc.name);
+          const slug = readFsString(doc.fields, 'slug') || id;
+          const title = readFsString(doc.fields, 'title');
+          const status = readFsString(doc.fields, 'status');
+          if (!VALID_ID_RE.test(slug) || !title || (status && status !== 'published')) return null;
+          const img = readFsString(doc.fields, 'imageUrl');
+          return {
+            id,
+            slug,
+            title,
+            summary: readFsString(doc.fields, 'summary'),
+            imageUrl: /^https?:\/\//i.test(img) ? img : '',
+            authorName: readFsString(doc.fields, 'authorName') || 'WrenchItGuide',
+            lastmod: normalizeIsoDate(doc.updateTime),
+          };
+        })
+        .filter((a): a is SeoArticleSummary => Boolean(a));
+
+      seoCatalogCache = {
+        fetchedAt: now,
+        vehicles,
+        guides,
+        diagnosticTopics: mergeServerDiagnosticTopics(diagOverrides),
+        articles,
+      };
       return seoCatalogCache;
     } catch {
-      return seoCatalogCache || { vehicles: [], guides: [] };
+      return (
+        seoCatalogCache || {
+          vehicles: [],
+          guides: [],
+          diagnosticTopics: BUNDLED_DIAGNOSTIC_TOPICS,
+          articles: [],
+        }
+      );
     } finally {
       seoCatalogInFlight = null;
     }
@@ -264,7 +434,7 @@ async function refreshSeoCatalog(): Promise<{ vehicles: SeoVehicleSummary[]; gui
   return seoCatalogInFlight;
 }
 
-async function getSeoCatalog(): Promise<{ vehicles: SeoVehicleSummary[]; guides: SeoGuideSummary[] }> {
+async function getSeoCatalog(): Promise<SeoCatalog> {
   const now = Date.now();
   if (seoCatalogCache) {
     if (now - seoCatalogCache.fetchedAt >= SEO_CACHE_TTL_MS) {
@@ -275,22 +445,42 @@ async function getSeoCatalog(): Promise<{ vehicles: SeoVehicleSummary[]; guides:
   return refreshSeoCatalog();
 }
 
+function buildServerBreadcrumb(items: Array<{ name: string; path: string }>): Record<string, unknown> {
+  return {
+    '@type': 'BreadcrumbList',
+    itemListElement: items.map((item, idx) => ({
+      '@type': 'ListItem',
+      position: idx + 1,
+      name: item.name,
+      item: `${SITE_ORIGIN}${item.path}`,
+    })),
+  };
+}
+
 function buildRouteMetaTags(
   pathname: string,
-  catalog: { vehicles: SeoVehicleSummary[]; guides: SeoGuideSummary[] },
+  catalog: SeoCatalog,
 ): {
   title: string;
   description: string;
   canonicalUrl: string;
   robots: string;
+  ogType: string;
   ogImage: string;
+  ogImageAlt: string;
+  keywords: string;
+  jsonLd: Record<string, unknown> | null;
 } {
   const pathClean = pathname.replace(/\/+$/, '') || '/';
   let title = DEFAULT_SEO_TITLE;
   let description = DEFAULT_SEO_DESCRIPTION;
   let canonicalPath = '/';
-  let robots = 'index, follow';
+  let robots = 'index, follow, max-image-preview:large';
+  let ogType = 'website';
   let ogImage = DEFAULT_OG_IMAGE;
+  let ogImageAlt = 'WrenchItGuide automotive diagnostics and repair guides';
+  let keywords = '';
+  let jsonLd: Record<string, unknown> | null = null;
 
   if (pathClean === '/terms') {
     title = 'Terms of Service — WrenchItGuide';
@@ -304,6 +494,21 @@ function buildRouteMetaTags(
     title = 'Repair Guides — WrenchItGuide';
     description = 'Browse community-verified step-by-step automotive photo repair guides with torque specs, tools, and parts lists.';
     canonicalPath = '/guides';
+    jsonLd = {
+      '@context': 'https://schema.org',
+      '@graph': [
+        buildServerBreadcrumb([
+          { name: 'Home', path: '/' },
+          { name: 'Repair Guides', path: '/guides' },
+        ]),
+        {
+          '@type': 'CollectionPage',
+          name: 'Repair Guides — WrenchItGuide',
+          description,
+          url: `${SITE_ORIGIN}/guides`,
+        },
+      ],
+    };
   } else if (pathClean.startsWith('/guides/')) {
     const id = decodeURIComponent(pathClean.slice('/guides/'.length));
     const guide = VALID_ID_RE.test(id) ? catalog.guides.find((g) => g.id === id) : undefined;
@@ -314,9 +519,165 @@ function buildRouteMetaTags(
           `Step-by-step ${guide.difficulty.toLowerCase() || 'DIY'} repair guide for ${guide.vehicleLabel}: ${guide.problemTitle}.`,
       );
       canonicalPath = `/guides/${guide.id}`;
+      ogType = 'article';
+      ogImageAlt = guide.title;
       if (guide.photoUrl) ogImage = guide.photoUrl;
+      jsonLd = {
+        '@context': 'https://schema.org',
+        '@graph': [
+          buildServerBreadcrumb([
+            { name: 'Home', path: '/' },
+            { name: 'Repair Guides', path: '/guides' },
+            { name: guide.title, path: canonicalPath },
+          ]),
+          {
+            '@type': 'HowTo',
+            name: guide.title,
+            description,
+            url: `${SITE_ORIGIN}${canonicalPath}`,
+            image: ogImage,
+          },
+        ],
+      };
     } else if (VALID_ID_RE.test(id)) {
       canonicalPath = `/guides/${id}`;
+    }
+  } else if (pathClean === '/diagnostics') {
+    title = 'Diagnostic Center — WrenchItGuide';
+    description = 'Troubleshoot automotive symptoms, dashboard warning lights, and OBD-II codes with safety precautions and step-by-step checks.';
+    canonicalPath = '/diagnostics';
+    keywords = 'car diagnostics, vehicle troubleshooting, warning lights, OBD-II codes, engine misfire, overheating, brake noises';
+    const topics = catalog.diagnosticTopics.length > 0 ? catalog.diagnosticTopics : BUNDLED_DIAGNOSTIC_TOPICS;
+    jsonLd = {
+      '@context': 'https://schema.org',
+      '@graph': [
+        buildServerBreadcrumb([
+          { name: 'Home', path: '/' },
+          { name: 'Diagnostic Center', path: '/diagnostics' },
+        ]),
+        {
+          '@type': 'CollectionPage',
+          name: 'Automotive Diagnostic Center — WrenchItGuide',
+          description,
+          url: `${SITE_ORIGIN}/diagnostics`,
+        },
+        {
+          '@type': 'ItemList',
+          name: 'Common Vehicle Problem Diagnostics',
+          itemListElement: topics.map((t, idx) => ({
+            '@type': 'ListItem',
+            position: idx + 1,
+            name: t.title,
+            url: `${SITE_ORIGIN}/diagnostics/${encodeURIComponent(t.id.toLowerCase())}`,
+          })),
+        },
+      ],
+    };
+  } else if (pathClean.startsWith('/diagnostics/')) {
+    const slug = decodeURIComponent(pathClean.slice('/diagnostics/'.length)).toLowerCase();
+    const topics = catalog.diagnosticTopics.length > 0 ? catalog.diagnosticTopics : BUNDLED_DIAGNOSTIC_TOPICS;
+    const topic = VALID_ID_RE.test(slug) ? topics.find((t) => t.id.toLowerCase() === slug) : undefined;
+    if (topic) {
+      canonicalPath = `/diagnostics/${encodeURIComponent(topic.id.toLowerCase())}`;
+      const steps = topic.diagnosticSteps || [];
+      title = `${topic.title}: Causes & Checks — WrenchItGuide`;
+      description = clampDescription(
+        `${topic.description} Review warning signs, possible causes, ${steps.length} diagnostic steps, and related repair guides.`,
+      );
+      ogType = 'article';
+      ogImageAlt = `${topic.title} diagnostic guide on WrenchItGuide`;
+      keywords = [
+        topic.title,
+        topic.component || '',
+        topic.category || '',
+        ...(topic.keywords || []),
+        ...(topic.sampleCodes || []),
+      ]
+        .filter(Boolean)
+        .join(', ');
+      const fullUrl = `${SITE_ORIGIN}${canonicalPath}`;
+      const totalTime = estimatedTimeToIsoServer(topic.estimatedTime);
+      const faqs: Array<{ question: string; answer: string }> = [];
+      if (topic.possibleCauses?.length) {
+        faqs.push({
+          question: `What are the most common causes of ${topic.title.toLowerCase()}?`,
+          answer: `${topic.possibleCauses.join('; ')}. Always confirm the root cause with inspection or testing before replacing parts.`,
+        });
+      }
+      if (topic.symptomsToLookFor?.length) {
+        faqs.push({
+          question: `What symptoms point to ${topic.title.toLowerCase()}?`,
+          answer: `${topic.symptomsToLookFor.join('; ')}.`,
+        });
+      }
+      if (steps.length) {
+        faqs.push({
+          question: `How do I diagnose ${topic.title.toLowerCase()} safely?`,
+          answer: `${topic.safetyWarning || ''} Recommended checks: ${steps.join(' ')}`.trim(),
+        });
+      }
+      if (topic.whenToSeePro) {
+        faqs.push({
+          question: `When should I see a professional mechanic for ${topic.title.toLowerCase()}?`,
+          answer: topic.whenToSeePro,
+        });
+      }
+      if (topic.sampleCodes?.length) {
+        faqs.push({
+          question: `Which OBD-II trouble codes are commonly linked to ${topic.title.toLowerCase()}?`,
+          answer: `Common related codes include ${topic.sampleCodes.join(', ')}. Look up any code in the WrenchItGuide OBD-II Decoder for vehicle-specific repair guides.`,
+        });
+      }
+      jsonLd = {
+        '@context': 'https://schema.org',
+        '@graph': [
+          buildServerBreadcrumb([
+            { name: 'Home', path: '/' },
+            { name: 'Diagnostic Center', path: '/diagnostics' },
+            { name: topic.title, path: canonicalPath },
+          ]),
+          {
+            '@type': 'TechArticle',
+            headline: `${topic.title}: Symptoms, Causes & Diagnostic Steps`,
+            description,
+            url: fullUrl,
+            image: ogImage,
+            keywords,
+            proficiencyLevel: topic.difficulty || 'Beginner',
+            publisher: { '@type': 'Organization', name: 'WrenchItGuide', url: `${SITE_ORIGIN}/` },
+          },
+          {
+            '@type': 'HowTo',
+            name: `How to Diagnose ${topic.title}`,
+            description,
+            url: fullUrl,
+            image: ogImage,
+            ...(totalTime ? { totalTime } : {}),
+            tool: (topic.toolsRequired || []).map((tool) => ({ '@type': 'HowToTool', name: tool })),
+            step: steps.map((step, i) => ({
+              '@type': 'HowToStep',
+              position: i + 1,
+              name: `Diagnostic Step ${i + 1}`,
+              text: step,
+              url: `${fullUrl}#step-${i + 1}`,
+            })),
+          },
+          ...(faqs.length > 0
+            ? [
+                {
+                  '@type': 'FAQPage',
+                  mainEntity: faqs.map((f) => ({
+                    '@type': 'Question',
+                    name: f.question,
+                    acceptedAnswer: { '@type': 'Answer', text: f.answer },
+                  })),
+                },
+              ]
+            : []),
+        ],
+      };
+    } else if (VALID_ID_RE.test(slug)) {
+      canonicalPath = `/diagnostics/${slug}`;
     }
   } else if (pathClean.startsWith('/vehicles/')) {
     const id = decodeURIComponent(pathClean.slice('/vehicles/'.length));
@@ -328,6 +689,22 @@ function buildRouteMetaTags(
         `Explore ${veh.problemCount} common problems and ${veh.guideCount} step-by-step repair guides for the ${vehTitle}${veh.engine ? ` (${veh.engine})` : ''}.`,
       );
       canonicalPath = `/vehicles/${veh.id}`;
+      ogImageAlt = `${vehTitle} repair guides and common problems`;
+      jsonLd = {
+        '@context': 'https://schema.org',
+        '@graph': [
+          buildServerBreadcrumb([
+            { name: 'Home', path: '/' },
+            { name: vehTitle, path: canonicalPath },
+          ]),
+          {
+            '@type': 'CollectionPage',
+            name: `${vehTitle} Common Problems & Repair Guides`,
+            description,
+            url: `${SITE_ORIGIN}${canonicalPath}`,
+          },
+        ],
+      };
     } else if (VALID_ID_RE.test(id)) {
       canonicalPath = `/vehicles/${id}`;
     }
@@ -346,12 +723,80 @@ function buildRouteMetaTags(
           : `Look up OBD-II diagnostic trouble code ${code} and linked vehicle repair guides on WrenchItGuide.`,
       );
       canonicalPath = `/obd-codes/${code}`;
+      ogType = 'article';
+      ogImageAlt = `${code} OBD-II trouble code guide`;
+      keywords = [code, 'OBD-II code', 'check engine light', def || ''].filter(Boolean).join(', ');
+      jsonLd = {
+        '@context': 'https://schema.org',
+        '@graph': [
+          buildServerBreadcrumb([
+            { name: 'Home', path: '/' },
+            { name: 'OBD-II Codes', path: '/obd-codes' },
+            { name: code, path: canonicalPath },
+          ]),
+          {
+            '@type': 'TechArticle',
+            headline: def ? `${code}: ${def}` : `OBD-II Code ${code}`,
+            description,
+            url: `${SITE_ORIGIN}${canonicalPath}`,
+          },
+        ],
+      };
     }
-  } else if (pathClean === '/needs-help') {
-    title = 'Needs Help Q&A — WrenchItGuide';
+  } else if (pathClean === '/tips') {
+    title = 'Automotive Tips, FAQ & Glossary — WrenchItGuide';
+    description = 'Plain-English automotive education covering beginner mechanic tips, maintenance, diagnostics, FAQ answers, and glossary terms.';
+    canonicalPath = '/tips';
+  } else if (pathClean.startsWith('/tips/')) {
+    const slug = decodeURIComponent(pathClean.slice('/tips/'.length));
+    const art = VALID_ID_RE.test(slug)
+      ? catalog.articles.find((a) => a.slug === slug || a.id === slug)
+      : undefined;
+    if (art) {
+      title = `${art.title} — WrenchItGuide`;
+      description = clampDescription(art.summary);
+      canonicalPath = `/tips/${encodeURIComponent(art.slug || art.id)}`;
+      ogType = 'article';
+      ogImageAlt = art.title;
+      if (art.imageUrl) ogImage = art.imageUrl;
+      jsonLd = {
+        '@context': 'https://schema.org',
+        '@graph': [
+          buildServerBreadcrumb([
+            { name: 'Home', path: '/' },
+            { name: 'Automotive Tips', path: '/tips' },
+            { name: art.title, path: canonicalPath },
+          ]),
+          {
+            '@type': 'Article',
+            headline: art.title,
+            description,
+            url: `${SITE_ORIGIN}${canonicalPath}`,
+            image: ogImage,
+            author: { '@type': 'Person', name: art.authorName || 'WrenchItGuide' },
+            publisher: { '@type': 'Organization', name: 'WrenchItGuide', url: `${SITE_ORIGIN}/` },
+          },
+        ],
+      };
+    } else if (VALID_ID_RE.test(slug)) {
+      canonicalPath = `/tips/${encodeURIComponent(slug)}`;
+    }
+  } else if (pathClean === '/parts-tools') {
+    title = 'Parts & Tools Center — WrenchItGuide';
+    description = 'Curated diagnostic scanners, automotive hand tools, safety equipment, and maintenance supplies with clear disclosures.';
+    canonicalPath = '/parts-tools';
+  } else if (pathClean === '/needs-help' || pathClean === '/community') {
+    title = 'Community Q&A — WrenchItGuide';
     description = 'Ask automotive diagnostic questions and get troubleshooting help from the WrenchItGuide community.';
     canonicalPath = '/needs-help';
-  } else if (pathClean === '/garage' || pathClean === '/profile' || pathClean === '/moderate' || pathClean === '/admin') {
+  } else if (
+    pathClean === '/garage' ||
+    pathClean === '/profile' ||
+    pathClean === '/messages' ||
+    pathClean === '/maintenance' ||
+    pathClean === '/moderate' ||
+    pathClean === '/admin'
+  ) {
     canonicalPath = pathClean;
     robots = 'noindex, follow';
   }
@@ -361,7 +806,11 @@ function buildRouteMetaTags(
     description,
     canonicalUrl: `${SITE_ORIGIN}${canonicalPath}`,
     robots,
+    ogType,
     ogImage,
+    ogImageAlt,
+    keywords,
+    jsonLd,
   };
 }
 
@@ -373,9 +822,11 @@ function injectRouteMetaIntoHtml(
   const safeDesc = escapeHtml(meta.description);
   const safeUrl = escapeHtml(meta.canonicalUrl);
   const safeRobots = escapeHtml(meta.robots);
+  const safeType = escapeHtml(meta.ogType);
   const safeImg = escapeHtml(meta.ogImage);
+  const safeImgAlt = escapeHtml(meta.ogImageAlt);
 
-  return html
+  let out = html
     .replace(/<title>[\s\S]*?<\/title>/i, () => `<title>${safeTitle}</title>`)
     .replace(
       /<meta\s+name="description"\s+content="[^"]*"\s*\/?>/i,
@@ -388,6 +839,10 @@ function injectRouteMetaIntoHtml(
     .replace(
       /<link\s+rel="canonical"\s+href="[^"]*"\s*\/?>/i,
       () => `<link rel="canonical" href="${safeUrl}" />`,
+    )
+    .replace(
+      /<meta\s+property="og:type"\s+content="[^"]*"\s*\/?>/i,
+      () => `<meta property="og:type" content="${safeType}" />`,
     )
     .replace(
       /<meta\s+property="og:url"\s+content="[^"]*"\s*\/?>/i,
@@ -406,6 +861,10 @@ function injectRouteMetaIntoHtml(
       () => `<meta property="og:image" content="${safeImg}" />`,
     )
     .replace(
+      /<meta\s+property="og:image:alt"\s+content="[^"]*"\s*\/?>/i,
+      () => `<meta property="og:image:alt" content="${safeImgAlt}" />`,
+    )
+    .replace(
       /<meta\s+name="twitter:title"\s+content="[^"]*"\s*\/?>/i,
       () => `<meta name="twitter:title" content="${safeTitle}" />`,
     )
@@ -416,7 +875,24 @@ function injectRouteMetaIntoHtml(
     .replace(
       /<meta\s+name="twitter:image"\s+content="[^"]*"\s*\/?>/i,
       () => `<meta name="twitter:image" content="${safeImg}" />`,
+    )
+    .replace(
+      /<meta\s+name="twitter:image:alt"\s+content="[^"]*"\s*\/?>/i,
+      () => `<meta name="twitter:image:alt" content="${safeImgAlt}" />`,
     );
+
+  const extraTags: string[] = [];
+  if (meta.keywords) {
+    extraTags.push(`<meta name="keywords" content="${escapeHtml(meta.keywords)}" />`);
+  }
+  if (meta.jsonLd) {
+    const safeJson = JSON.stringify(meta.jsonLd).replace(/<\/script/gi, '<\\/script');
+    extraTags.push(`<script id="wig-route-jsonld" type="application/ld+json">${safeJson}</script>`);
+  }
+  if (extraTags.length > 0) {
+    out = out.replace(/<\/head>/i, () => `    ${extraTags.join('\n    ')}\n  </head>`);
+  }
+  return out;
 }
 
 async function verifyFirebaseToken(
@@ -695,18 +1171,39 @@ async function startServer() {
     const urls: Array<{ loc: string; lastmod: string; changefreq: string; priority: string }> = [
       { loc: `${SITE_ORIGIN}/`, lastmod: today, changefreq: 'daily', priority: '1.0' },
       { loc: `${SITE_ORIGIN}/guides`, lastmod: today, changefreq: 'daily', priority: '0.9' },
-      { loc: `${SITE_ORIGIN}/obd-codes`, lastmod: today, changefreq: 'weekly', priority: '0.8' },
-      { loc: `${SITE_ORIGIN}/needs-help`, lastmod: today, changefreq: 'daily', priority: '0.7' },
       { loc: `${SITE_ORIGIN}/diagnostics`, lastmod: today, changefreq: 'weekly', priority: '0.9' },
+      { loc: `${SITE_ORIGIN}/obd-codes`, lastmod: today, changefreq: 'weekly', priority: '0.8' },
       { loc: `${SITE_ORIGIN}/tips`, lastmod: today, changefreq: 'weekly', priority: '0.8' },
       { loc: `${SITE_ORIGIN}/parts-tools`, lastmod: today, changefreq: 'weekly', priority: '0.7' },
-      { loc: `${SITE_ORIGIN}/community`, lastmod: today, changefreq: 'daily', priority: '0.7' },
+      { loc: `${SITE_ORIGIN}/needs-help`, lastmod: today, changefreq: 'daily', priority: '0.7' },
       { loc: `${SITE_ORIGIN}/terms`, lastmod: today, changefreq: 'monthly', priority: '0.3' },
       { loc: `${SITE_ORIGIN}/privacy`, lastmod: today, changefreq: 'monthly', priority: '0.3' },
     ];
 
-    for (const code of Object.keys(OBD_CODE_DICTIONARY)) {
-      const upper = code.toUpperCase();
+    const topics = catalog.diagnosticTopics.length > 0 ? catalog.diagnosticTopics : BUNDLED_DIAGNOSTIC_TOPICS;
+    for (const topic of topics) {
+      urls.push({
+        loc: `${SITE_ORIGIN}/diagnostics/${encodeURIComponent(topic.id.toLowerCase())}`,
+        lastmod: topic.lastmod || today,
+        changefreq: 'weekly',
+        priority: '0.9',
+      });
+    }
+
+    for (const art of catalog.articles) {
+      urls.push({
+        loc: `${SITE_ORIGIN}/tips/${encodeURIComponent(art.slug || art.id)}`,
+        lastmod: art.lastmod || today,
+        changefreq: 'weekly',
+        priority: '0.8',
+      });
+    }
+
+    const codeSet = new Set<string>(Object.keys(OBD_CODE_DICTIONARY).map((c) => c.toUpperCase()));
+    for (const topic of topics) {
+      for (const c of topic.sampleCodes || []) codeSet.add(c.toUpperCase());
+    }
+    for (const upper of Array.from(codeSet).sort()) {
       if (VALID_OBD_RE.test(upper)) {
         urls.push({
           loc: `${SITE_ORIGIN}/obd-codes/${upper}`,
@@ -785,10 +1282,18 @@ async function startServer() {
         return;
       }
       const needsDynamicSeo =
-        req.path.startsWith('/guides/') || req.path.startsWith('/vehicles/');
+        req.path.startsWith('/guides/') ||
+        req.path.startsWith('/vehicles/') ||
+        req.path.startsWith('/diagnostics') ||
+        req.path.startsWith('/tips/');
       const catalog = needsDynamicSeo
         ? await getSeoCatalog()
-        : seoCatalogCache || { vehicles: [], guides: [] };
+        : seoCatalogCache || {
+            vehicles: [],
+            guides: [],
+            diagnosticTopics: BUNDLED_DIAGNOSTIC_TOPICS,
+            articles: [],
+          };
       const meta = buildRouteMetaTags(req.path, catalog);
       const html = injectRouteMetaIntoHtml(cachedIndexHtml, meta);
       res.setHeader('Content-Type', 'text/html; charset=utf-8');

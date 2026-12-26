@@ -2,5 +2,11 @@ User-agent: *
 Allow: /
 Disallow: /api/
 Disallow: /uploads/
+Disallow: /admin
+Disallow: /moderate
+Disallow: /garage
+Disallow: /messages
+Disallow: /profile
+Disallow: /maintenance
 
 Sitemap: https://wrenchitguide.com/sitemap.xml

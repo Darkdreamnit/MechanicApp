@@ -16,9 +16,12 @@
       name="description"
       content="Look up common vehicle problems, OBD2 codes, and step-by-step photo repair guides. Manage your garage and track DIY savings on WrenchItGuide."
     />
-    <meta name="robots" content="index, follow" />
+    <meta name="application-name" content="WrenchItGuide" />
+    <meta name="author" content="WrenchItGuide" />
+    <meta name="robots" content="index, follow, max-image-preview:large" />
     <link rel="canonical" href="https://wrenchitguide.com/" />
     <meta property="og:site_name" content="WrenchItGuide" />
+    <meta property="og:locale" content="en_US" />
     <meta property="og:url" content="https://wrenchitguide.com/" />
     <meta property="og:title" content="WrenchItGuide — Vehicle Repair Guides &amp; Common Problems" />
     <meta
@@ -30,6 +33,7 @@
       property="og:image"
       content="https://wrenchitguide.com/src/assets/images/hero_workshop_redesign_1798324309227.jpg"
     />
+    <meta property="og:image:alt" content="WrenchItGuide automotive diagnostics and repair guides" />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content="WrenchItGuide — Vehicle Repair Guides &amp; Common Problems" />
     <meta
@@ -40,15 +44,30 @@
       name="twitter:image"
       content="https://wrenchitguide.com/src/assets/images/hero_workshop_redesign_1798324309227.jpg"
     />
+    <meta name="twitter:image:alt" content="WrenchItGuide automotive diagnostics and repair guides" />
     <script type="application/ld+json">
       {
         "@context": "https://schema.org",
         "@graph": [
           {
+            "@type": "Organization",
+            "name": "WrenchItGuide",
+            "url": "https://wrenchitguide.com/",
+            "logo": "https://wrenchitguide.com/pwa-512x512.png"
+          },
+          {
             "@type": "WebSite",
             "name": "WrenchItGuide",
             "url": "https://wrenchitguide.com/",
-            "description": "Look up common vehicle problems, OBD2 codes, and step-by-step photo repair guides. Manage your garage and track DIY savings on WrenchItGuide."
+            "description": "Look up common vehicle problems, OBD2 codes, and step-by-step photo repair guides. Manage your garage and track DIY savings on WrenchItGuide.",
+            "potentialAction": {
+              "@type": "SearchAction",
+              "target": {
+                "@type": "EntryPoint",
+                "urlTemplate": "https://wrenchitguide.com/obd-codes/{search_term_string}"
+              },
+              "query-input": "required name=search_term_string"
+            }
           },
           {
             "@type": "WebApplication",

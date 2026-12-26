@@ -1,5 +1,6 @@
 import type { ActiveTab } from '../components/Header';
 import type { LegalPageType } from '../components/LegalPageView';
+import type { DiagnosticTopic } from '../data/diagnosticsKnowledge';
 import type {
   BrandingConfig,
   ObdOverrideDoc,
@@ -20,6 +21,8 @@ export interface ParsedAppRoute {
   vehicleId: string | null;
   guideId: string | null;
   obdCode: string | null;
+  diagnosticTopicId: string | null;
+  articleSlug: string | null;
   canonicalPath: string;
 }
 
@@ -36,13 +39,40 @@ export function parseAppPath(pathname: string): ParsedAppRoute {
   const path = normalizePathname(pathname);
 
   if (path === '/terms') {
-    return { tab: 'lookup', legalPage: 'terms', vehicleId: null, guideId: null, obdCode: null, canonicalPath: '/terms' };
+    return {
+      tab: 'lookup',
+      legalPage: 'terms',
+      vehicleId: null,
+      guideId: null,
+      obdCode: null,
+      diagnosticTopicId: null,
+      articleSlug: null,
+      canonicalPath: '/terms',
+    };
   }
   if (path === '/privacy') {
-    return { tab: 'lookup', legalPage: 'privacy', vehicleId: null, guideId: null, obdCode: null, canonicalPath: '/privacy' };
+    return {
+      tab: 'lookup',
+      legalPage: 'privacy',
+      vehicleId: null,
+      guideId: null,
+      obdCode: null,
+      diagnosticTopicId: null,
+      articleSlug: null,
+      canonicalPath: '/privacy',
+    };
   }
   if (path === '/guides') {
-    return { tab: 'guides', legalPage: null, vehicleId: null, guideId: null, obdCode: null, canonicalPath: '/guides' };
+    return {
+      tab: 'guides',
+      legalPage: null,
+      vehicleId: null,
+      guideId: null,
+      obdCode: null,
+      diagnosticTopicId: null,
+      articleSlug: null,
+      canonicalPath: '/guides',
+    };
   }
   if (path.startsWith('/guides/')) {
     const raw = decodeURIComponent(path.slice('/guides/'.length));
@@ -53,6 +83,8 @@ export function parseAppPath(pathname: string): ParsedAppRoute {
         vehicleId: null,
         guideId: raw,
         obdCode: null,
+        diagnosticTopicId: null,
+        articleSlug: null,
         canonicalPath: `/guides/${raw}`,
       };
     }
@@ -66,12 +98,23 @@ export function parseAppPath(pathname: string): ParsedAppRoute {
         vehicleId: raw,
         guideId: null,
         obdCode: null,
+        diagnosticTopicId: null,
+        articleSlug: null,
         canonicalPath: `/vehicles/${raw}`,
       };
     }
   }
   if (path === '/obd-codes') {
-    return { tab: 'obd-codes', legalPage: null, vehicleId: null, guideId: null, obdCode: null, canonicalPath: '/obd-codes' };
+    return {
+      tab: 'obd-codes',
+      legalPage: null,
+      vehicleId: null,
+      guideId: null,
+      obdCode: null,
+      diagnosticTopicId: null,
+      articleSlug: null,
+      canonicalPath: '/obd-codes',
+    };
   }
   if (path.startsWith('/obd-codes/')) {
     const raw = decodeURIComponent(path.slice('/obd-codes/'.length)).toUpperCase();
@@ -82,48 +125,185 @@ export function parseAppPath(pathname: string): ParsedAppRoute {
         vehicleId: null,
         guideId: null,
         obdCode: raw,
+        diagnosticTopicId: null,
+        articleSlug: null,
         canonicalPath: `/obd-codes/${raw}`,
       };
     }
   }
-  if (path === '/needs-help') {
-    return { tab: 'needs-help', legalPage: null, vehicleId: null, guideId: null, obdCode: null, canonicalPath: '/needs-help' };
+  if (path === '/diagnostics') {
+    return {
+      tab: 'diagnostics',
+      legalPage: null,
+      vehicleId: null,
+      guideId: null,
+      obdCode: null,
+      diagnosticTopicId: null,
+      articleSlug: null,
+      canonicalPath: '/diagnostics',
+    };
+  }
+  if (path.startsWith('/diagnostics/')) {
+    const raw = decodeURIComponent(path.slice('/diagnostics/'.length)).toLowerCase();
+    if (VALID_ID_RE.test(raw)) {
+      return {
+        tab: 'diagnostics',
+        legalPage: null,
+        vehicleId: null,
+        guideId: null,
+        obdCode: null,
+        diagnosticTopicId: raw,
+        articleSlug: null,
+        canonicalPath: `/diagnostics/${raw}`,
+      };
+    }
+  }
+  if (path === '/tips') {
+    return {
+      tab: 'tips',
+      legalPage: null,
+      vehicleId: null,
+      guideId: null,
+      obdCode: null,
+      diagnosticTopicId: null,
+      articleSlug: null,
+      canonicalPath: '/tips',
+    };
+  }
+  if (path.startsWith('/tips/')) {
+    const raw = decodeURIComponent(path.slice('/tips/'.length));
+    if (VALID_ID_RE.test(raw)) {
+      return {
+        tab: 'tips',
+        legalPage: null,
+        vehicleId: null,
+        guideId: null,
+        obdCode: null,
+        diagnosticTopicId: null,
+        articleSlug: raw,
+        canonicalPath: `/tips/${raw}`,
+      };
+    }
+  }
+  if (path === '/needs-help' || path === '/community') {
+    return {
+      tab: 'needs-help',
+      legalPage: null,
+      vehicleId: null,
+      guideId: null,
+      obdCode: null,
+      diagnosticTopicId: null,
+      articleSlug: null,
+      canonicalPath: '/needs-help',
+    };
   }
   if (path === '/leaderboard') {
-    return { tab: 'leaderboard', legalPage: null, vehicleId: null, guideId: null, obdCode: null, canonicalPath: '/leaderboard' };
+    return {
+      tab: 'leaderboard',
+      legalPage: null,
+      vehicleId: null,
+      guideId: null,
+      obdCode: null,
+      diagnosticTopicId: null,
+      articleSlug: null,
+      canonicalPath: '/leaderboard',
+    };
   }
   if (path === '/garage') {
-    return { tab: 'garage', legalPage: null, vehicleId: null, guideId: null, obdCode: null, canonicalPath: '/garage' };
+    return {
+      tab: 'garage',
+      legalPage: null,
+      vehicleId: null,
+      guideId: null,
+      obdCode: null,
+      diagnosticTopicId: null,
+      articleSlug: null,
+      canonicalPath: '/garage',
+    };
   }
   if (path === '/messages') {
-    return { tab: 'messages', legalPage: null, vehicleId: null, guideId: null, obdCode: null, canonicalPath: '/messages' };
+    return {
+      tab: 'messages',
+      legalPage: null,
+      vehicleId: null,
+      guideId: null,
+      obdCode: null,
+      diagnosticTopicId: null,
+      articleSlug: null,
+      canonicalPath: '/messages',
+    };
   }
   if (path === '/profile') {
-    return { tab: 'profile', legalPage: null, vehicleId: null, guideId: null, obdCode: null, canonicalPath: '/profile' };
+    return {
+      tab: 'profile',
+      legalPage: null,
+      vehicleId: null,
+      guideId: null,
+      obdCode: null,
+      diagnosticTopicId: null,
+      articleSlug: null,
+      canonicalPath: '/profile',
+    };
   }
   if (path === '/moderate') {
-    return { tab: 'moderate', legalPage: null, vehicleId: null, guideId: null, obdCode: null, canonicalPath: '/moderate' };
+    return {
+      tab: 'moderate',
+      legalPage: null,
+      vehicleId: null,
+      guideId: null,
+      obdCode: null,
+      diagnosticTopicId: null,
+      articleSlug: null,
+      canonicalPath: '/moderate',
+    };
   }
   if (path === '/admin') {
-    return { tab: 'admin', legalPage: null, vehicleId: null, guideId: null, obdCode: null, canonicalPath: '/admin' };
-  }
-  if (path === '/diagnostics') {
-    return { tab: 'diagnostics', legalPage: null, vehicleId: null, guideId: null, obdCode: null, canonicalPath: '/diagnostics' };
+    return {
+      tab: 'admin',
+      legalPage: null,
+      vehicleId: null,
+      guideId: null,
+      obdCode: null,
+      diagnosticTopicId: null,
+      articleSlug: null,
+      canonicalPath: '/admin',
+    };
   }
   if (path === '/maintenance') {
-    return { tab: 'maintenance', legalPage: null, vehicleId: null, guideId: null, obdCode: null, canonicalPath: '/maintenance' };
-  }
-  if (path === '/tips' || path.startsWith('/tips/')) {
-    return { tab: 'tips', legalPage: null, vehicleId: null, guideId: null, obdCode: null, canonicalPath: path };
+    return {
+      tab: 'maintenance',
+      legalPage: null,
+      vehicleId: null,
+      guideId: null,
+      obdCode: null,
+      diagnosticTopicId: null,
+      articleSlug: null,
+      canonicalPath: '/maintenance',
+    };
   }
   if (path === '/parts-tools') {
-    return { tab: 'parts-tools', legalPage: null, vehicleId: null, guideId: null, obdCode: null, canonicalPath: '/parts-tools' };
-  }
-  if (path === '/community') {
-    return { tab: 'needs-help', legalPage: null, vehicleId: null, guideId: null, obdCode: null, canonicalPath: '/needs-help' };
+    return {
+      tab: 'parts-tools',
+      legalPage: null,
+      vehicleId: null,
+      guideId: null,
+      obdCode: null,
+      diagnosticTopicId: null,
+      articleSlug: null,
+      canonicalPath: '/parts-tools',
+    };
   }
 
-  return { tab: 'lookup', legalPage: null, vehicleId: null, guideId: null, obdCode: null, canonicalPath: '/' };
+  return {
+    tab: 'lookup',
+    legalPage: null,
+    vehicleId: null,
+    guideId: null,
+    obdCode: null,
+    diagnosticTopicId: null,
+    articleSlug: null,
+    canonicalPath: '/',
+  };
 }
 
 export function buildTabPath(tab: ActiveTab): string {
@@ -172,6 +352,14 @@ export function buildObdCodePath(code: string): string {
   return `/obd-codes/${encodeURIComponent(code.trim().toUpperCase())}`;
 }
 
+export function buildDiagnosticPath(topicId: string): string {
+  return `/diagnostics/${encodeURIComponent(topicId.trim().toLowerCase())}`;
+}
+
+export function buildArticlePath(slugOrId: string): string {
+  return `/tips/${encodeURIComponent(slugOrId.trim())}`;
+}
+
 export function clampMetaDescription(text: string, maxLen = 158): string {
   const cleaned = text.replace(/\s+/g, ' ').trim();
   if (cleaned.length <= maxLen) return cleaned;
@@ -180,7 +368,7 @@ export function clampMetaDescription(text: string, maxLen = 158): string {
   return `${(lastSpace > 80 ? sliced.slice(0, lastSpace) : sliced).trimEnd()}…`;
 }
 
-function estimatedTimeToIso(est?: EstimatedTime): string | undefined {
+export function estimatedTimeToIso(est?: EstimatedTime): string | undefined {
   switch (est) {
     case '15-30 mins':
       return 'PT30M';
@@ -197,6 +385,154 @@ function estimatedTimeToIso(est?: EstimatedTime): string | undefined {
   }
 }
 
+/**
+ * Generates high-intent Q&A items used BOTH in visible diagnostic topic page UI
+ * and in Schema.org FAQPage JSON-LD (keeping visible content and schema in sync).
+ */
+export function buildDiagnosticTopicFaqItems(
+  topic: DiagnosticTopic,
+): Array<{ question: string; answer: string }> {
+  const faqs: Array<{ question: string; answer: string }> = [
+    {
+      question: `What are the most common causes of ${topic.title.toLowerCase()}?`,
+      answer: `${topic.possibleCauses.join('; ')}. Always confirm the root cause with inspection or testing before replacing parts.`,
+    },
+    {
+      question: `What symptoms point to ${topic.title.toLowerCase()}?`,
+      answer: topic.symptomsToLookFor.join('; ') + '.',
+    },
+    {
+      question: `How do I diagnose ${topic.title.toLowerCase()} safely?`,
+      answer: `${topic.safetyWarning} Recommended checks: ${topic.diagnosticSteps.join(' ')}`,
+    },
+    {
+      question: `When should I see a professional mechanic for ${topic.title.toLowerCase()}?`,
+      answer: topic.whenToSeePro,
+    },
+  ];
+  if (topic.sampleCodes.length > 0) {
+    faqs.push({
+      question: `Which OBD-II trouble codes are commonly linked to ${topic.title.toLowerCase()}?`,
+      answer: `Common related codes include ${topic.sampleCodes.join(', ')}. Look up any code in the WrenchItGuide OBD-II Decoder for vehicle-specific repair guides.`,
+    });
+  }
+  return faqs;
+}
+
+function buildBreadcrumbList(items: Array<{ name: string; path: string }>): Record<string, unknown> {
+  return {
+    '@type': 'BreadcrumbList',
+    itemListElement: items.map((item, index) => ({
+      '@type': 'ListItem',
+      position: index + 1,
+      name: item.name,
+      item: `${SITE_ORIGIN}${item.path}`,
+    })),
+  };
+}
+
+export function buildDiagnosticTopicJsonLd(
+  topic: DiagnosticTopic,
+  siteName: string,
+  ogImage: string,
+): Record<string, unknown> {
+  const canonicalPath = buildDiagnosticPath(topic.id);
+  const fullUrl = `${SITE_ORIGIN}${canonicalPath}`;
+  const totalTime = estimatedTimeToIso(topic.estimatedTime);
+  const faqs = buildDiagnosticTopicFaqItems(topic);
+
+  return {
+    '@context': 'https://schema.org',
+    '@graph': [
+      buildBreadcrumbList([
+        { name: 'Home', path: '/' },
+        { name: 'Diagnostic Center', path: '/diagnostics' },
+        { name: topic.title, path: canonicalPath },
+      ]),
+      {
+        '@type': 'TechArticle',
+        headline: `${topic.title}: Symptoms, Causes & Diagnostic Steps`,
+        description: clampMetaDescription(topic.description),
+        url: fullUrl,
+        image: ogImage,
+        keywords: [topic.title, topic.component, topic.category, ...topic.keywords, ...topic.sampleCodes].join(', '),
+        proficiencyLevel: topic.difficulty,
+        about: {
+          '@type': 'Thing',
+          name: topic.component,
+        },
+        publisher: {
+          '@type': 'Organization',
+          name: siteName,
+          url: `${SITE_ORIGIN}/`,
+        },
+      },
+      {
+        '@type': 'HowTo',
+        name: `How to Diagnose ${topic.title}`,
+        description: clampMetaDescription(topic.description),
+        url: fullUrl,
+        image: ogImage,
+        ...(totalTime ? { totalTime } : {}),
+        tool: topic.toolsRequired.map((tool) => ({
+          '@type': 'HowToTool',
+          name: tool,
+        })),
+        step: topic.diagnosticSteps.map((step, index) => ({
+          '@type': 'HowToStep',
+          position: index + 1,
+          name: `Diagnostic Step ${index + 1}`,
+          text: step,
+          url: `${fullUrl}#step-${index + 1}`,
+        })),
+      },
+      {
+        '@type': 'FAQPage',
+        mainEntity: faqs.map((faq) => ({
+          '@type': 'Question',
+          name: faq.question,
+          acceptedAnswer: {
+            '@type': 'Answer',
+            text: faq.answer,
+          },
+        })),
+      },
+    ],
+  };
+}
+
+export function buildDiagnosticHubJsonLd(
+  topics: DiagnosticTopic[],
+  siteName: string,
+  description: string,
+): Record<string, unknown> {
+  return {
+    '@context': 'https://schema.org',
+    '@graph': [
+      buildBreadcrumbList([
+        { name: 'Home', path: '/' },
+        { name: 'Diagnostic Center', path: '/diagnostics' },
+      ]),
+      {
+        '@type': 'CollectionPage',
+        name: `Automotive Diagnostic Center — ${siteName}`,
+        description,
+        url: `${SITE_ORIGIN}/diagnostics`,
+      },
+      {
+        '@type': 'ItemList',
+        name: 'Common Vehicle Problem Diagnostics',
+        itemListElement: topics.map((topic, index) => ({
+          '@type': 'ListItem',
+          position: index + 1,
+          name: topic.title,
+          url: `${SITE_ORIGIN}${buildDiagnosticPath(topic.id)}`,
+        })),
+      },
+    ],
+  };
+}
+
 function setMetaTag(selector: string, attrName: 'name' | 'property', key: string, content: string) {
   let el = document.querySelector<HTMLMetaElement>(selector);
   if (!el) {
@@ -205,6 +541,10 @@ function setMetaTag(selector: string, attrName: 'name' | 'property', key: string
     document.head.appendChild(el);
   }
   el.setAttribute('content', content);
+}
+
+function removeMetaTag(selector: string) {
+  document.querySelector(selector)?.remove();
 }
 
 function setCanonicalHref(href: string) {
@@ -242,6 +582,8 @@ export interface RouteSeoState {
   selectedVehicleFromUrl: boolean;
   problems: Problem[];
   activeObdCode: string | null;
+  activeDiagnosticTopic?: DiagnosticTopic | null;
+  diagnosticTopics?: DiagnosticTopic[];
   activeArticle?: Article | null;
   seoOverrides?: SeoOverride[];
   obdOverrides?: ObdOverrideDoc[];
@@ -271,6 +613,8 @@ export function syncDocumentSeo(state: RouteSeoState): void {
     selectedVehicleFromUrl,
     problems,
     activeObdCode,
+    activeDiagnosticTopic = null,
+    diagnosticTopics = [],
     activeArticle = null,
     seoOverrides,
     obdOverrides,
@@ -286,9 +630,11 @@ export function syncDocumentSeo(state: RouteSeoState): void {
   let title = DEFAULT_TITLE;
   let description = DEFAULT_DESCRIPTION;
   let canonicalPath = '/';
-  let robots = 'index, follow';
+  let robots = 'index, follow, max-image-preview:large';
   let ogType = 'website';
   let ogImage = baseOgImage;
+  let ogImageAlt = `${siteName} automotive diagnostics and repair guides`;
+  let keywords = '';
   let jsonLd: Record<string, unknown> | null = null;
 
   if (legalPage === 'terms') {
@@ -307,6 +653,10 @@ export function syncDocumentSeo(state: RouteSeoState): void {
     );
     canonicalPath = buildGuidePath(activeGuide.id);
     ogType = 'article';
+    ogImageAlt = activeGuide.title;
+    keywords = [activeGuide.vehicleLabel, activeGuide.category, activeGuide.problemTitle, activeGuide.difficulty]
+      .filter(Boolean)
+      .join(', ');
     const firstAbsolutePhoto = activeGuide.photos.find((p) => /^https?:\/\//i.test(p.url))?.url;
     if (firstAbsolutePhoto) ogImage = firstAbsolutePhoto;
     const totalTime = estimatedTimeToIso(activeGuide.estimatedTime);
@@ -350,7 +700,14 @@ export function syncDocumentSeo(state: RouteSeoState): void {
       })),
     };
 
-    const graph: Array<Record<string, unknown>> = [howToSchema];
+    const graph: Array<Record<string, unknown>> = [
+      buildBreadcrumbList([
+        { name: 'Home', path: '/' },
+        { name: 'Repair Guides', path: '/guides' },
+        { name: activeGuide.title, path: canonicalPath },
+      ]),
+      howToSchema,
+    ];
     if (activeGuide.faqs && activeGuide.faqs.length > 0) {
       graph.push({
         '@type': 'FAQPage',
@@ -364,24 +721,48 @@ export function syncDocumentSeo(state: RouteSeoState): void {
         })),
       });
     }
-    jsonLd = graph.length === 1
-      ? { '@context': 'https://schema.org', ...howToSchema }
-      : { '@context': 'https://schema.org', '@graph': graph };
+    jsonLd = { '@context': 'https://schema.org', '@graph': graph };
   } else if (tab === 'guides') {
     title = `Repair Guides — ${siteName}`;
     description = 'Browse community-verified step-by-step automotive photo repair guides with torque specs, tools, and parts lists.';
     canonicalPath = '/guides';
+    jsonLd = {
+      '@context': 'https://schema.org',
+      '@graph': [
+        buildBreadcrumbList([
+          { name: 'Home', path: '/' },
+          { name: 'Repair Guides', path: '/guides' },
+        ]),
+        {
+          '@type': 'CollectionPage',
+          name: `Repair Guides — ${siteName}`,
+          description,
+          url: `${SITE_ORIGIN}/guides`,
+        },
+      ],
+    };
+  } else if (tab === 'diagnostics' && activeDiagnosticTopic) {
+    title = `${activeDiagnosticTopic.title}: Causes & Checks — ${siteName}`;
+    description = clampMetaDescription(
+      `${activeDiagnosticTopic.description} Review warning signs, possible causes, ${activeDiagnosticTopic.diagnosticSteps.length} diagnostic steps, and related repair guides.`,
+    );
+    canonicalPath = buildDiagnosticPath(activeDiagnosticTopic.id);
+    ogType = 'article';
+    ogImageAlt = `${activeDiagnosticTopic.title} diagnostic guide on ${siteName}`;
+    keywords = [
+      activeDiagnosticTopic.title,
+      activeDiagnosticTopic.component,
+      activeDiagnosticTopic.category,
+      ...activeDiagnosticTopic.keywords,
+      ...activeDiagnosticTopic.sampleCodes,
+    ].join(', ');
+    jsonLd = buildDiagnosticTopicJsonLd(activeDiagnosticTopic, siteName, ogImage);
   } else if (tab === 'diagnostics') {
     title = `Diagnostic Center — ${siteName}`;
     description = 'Troubleshoot automotive symptoms, dashboard warning lights, and OBD-II codes with safety precautions and step-by-step checks.';
     canonicalPath = '/diagnostics';
-    jsonLd = {
-      '@context': 'https://schema.org',
-      '@type': 'WebPage',
-      name: `Diagnostic Center — ${siteName}`,
-      description,
-      url: `${SITE_ORIGIN}/diagnostics`,
-    };
+    keywords = 'car diagnostics, vehicle troubleshooting, warning lights, OBD-II codes, engine misfire, overheating, brake noises';
+    jsonLd = buildDiagnosticHubJsonLd(diagnosticTopics, siteName, description);
   } else if (tab === 'maintenance') {
     title = `Vehicle Maintenance Center — ${siteName}`;
     description = 'Track oil changes, brakes, filters, fluids, tires, and reminders clearly labeled as general guidelines or manufacturer specs.';
@@ -390,18 +771,38 @@ export function syncDocumentSeo(state: RouteSeoState): void {
   } else if (tab === 'tips' && activeArticle) {
     title = `${activeArticle.title} — ${siteName}`;
     description = clampMetaDescription(activeArticle.summary);
-    canonicalPath = `/tips/${encodeURIComponent(activeArticle.slug || activeArticle.id)}`;
+    canonicalPath = buildArticlePath(activeArticle.slug || activeArticle.id);
     ogType = 'article';
+    ogImageAlt = activeArticle.title;
     if (activeArticle.imageUrl && /^https?:\/\//i.test(activeArticle.imageUrl)) {
       ogImage = activeArticle.imageUrl;
     }
     jsonLd = {
       '@context': 'https://schema.org',
-      '@type': 'Article',
-      headline: activeArticle.title,
-      description,
-      url: `${SITE_ORIGIN}${canonicalPath}`,
-      ...(ogImage ? { image: ogImage } : {}),
+      '@graph': [
+        buildBreadcrumbList([
+          { name: 'Home', path: '/' },
+          { name: 'Automotive Tips', path: '/tips' },
+          { name: activeArticle.title, path: canonicalPath },
+        ]),
+        {
+          '@type': 'Article',
+          headline: activeArticle.title,
+          description,
+          url: `${SITE_ORIGIN}${canonicalPath}`,
+          ...(ogImage ? { image: ogImage } : {}),
+          author: {
+            '@type': 'Person',
+            name: activeArticle.authorName || siteName,
+          },
+          publisher: {
+            '@type': 'Organization',
+            name: siteName,
+            url: `${SITE_ORIGIN}/`,
+          },
+          dateModified: activeArticle.updatedAt,
+        },
+      ],
     };
   } else if (tab === 'tips') {
     title = `Automotive Tips, FAQ & Glossary — ${siteName}`;
@@ -424,6 +825,8 @@ export function syncDocumentSeo(state: RouteSeoState): void {
     description = clampMetaDescription(summaryText);
     canonicalPath = buildObdCodePath(code);
     ogType = 'article';
+    ogImageAlt = `${code} OBD-II trouble code guide`;
+    keywords = [code, 'OBD-II code', 'check engine light', def || '', override?.system || ''].filter(Boolean).join(', ');
 
     const causesText = override?.causes?.length
       ? override.causes.join('; ')
@@ -435,6 +838,11 @@ export function syncDocumentSeo(state: RouteSeoState): void {
     jsonLd = {
       '@context': 'https://schema.org',
       '@graph': [
+        buildBreadcrumbList([
+          { name: 'Home', path: '/' },
+          { name: 'OBD-II Codes', path: '/obd-codes' },
+          { name: code, path: canonicalPath },
+        ]),
         {
           '@type': 'TechArticle',
           headline: def ? `${code}: ${def}` : `OBD-II Code ${code}`,
@@ -508,12 +916,21 @@ export function syncDocumentSeo(state: RouteSeoState): void {
       `Explore ${probCount} common problems and ${selectedVehicle.guideCount} step-by-step repair guides for the ${vehTitle}${selectedVehicle.engine ? ` (${selectedVehicle.engine})` : ''}.`,
     );
     canonicalPath = buildVehiclePath(selectedVehicle.id);
+    ogImageAlt = `${vehTitle} repair guides and common problems`;
     jsonLd = {
       '@context': 'https://schema.org',
-      '@type': 'CollectionPage',
-      name: `${vehTitle} Common Problems & Repair Guides`,
-      description,
-      url: `${SITE_ORIGIN}${canonicalPath}`,
+      '@graph': [
+        buildBreadcrumbList([
+          { name: 'Home', path: '/' },
+          { name: vehTitle, path: canonicalPath },
+        ]),
+        {
+          '@type': 'CollectionPage',
+          name: `${vehTitle} Common Problems & Repair Guides`,
+          description,
+          url: `${SITE_ORIGIN}${canonicalPath}`,
+        },
+      ],
     };
   }
 
@@ -536,16 +953,24 @@ export function syncDocumentSeo(state: RouteSeoState): void {
   document.title = title;
   setMetaTag('meta[name="description"]', 'name', 'description', description);
   setMetaTag('meta[name="robots"]', 'name', 'robots', robots);
+  if (keywords) {
+    setMetaTag('meta[name="keywords"]', 'name', 'keywords', keywords);
+  } else {
+    removeMetaTag('meta[name="keywords"]');
+  }
   setCanonicalHref(canonicalUrl);
   setMetaTag('meta[property="og:site_name"]', 'property', 'og:site_name', siteName);
+  setMetaTag('meta[property="og:locale"]', 'property', 'og:locale', 'en_US');
   setMetaTag('meta[property="og:type"]', 'property', 'og:type', ogType);
   setMetaTag('meta[property="og:url"]', 'property', 'og:url', canonicalUrl);
   setMetaTag('meta[property="og:title"]', 'property', 'og:title', title);
   setMetaTag('meta[property="og:description"]', 'property', 'og:description', description);
   setMetaTag('meta[property="og:image"]', 'property', 'og:image', ogImage);
+  setMetaTag('meta[property="og:image:alt"]', 'property', 'og:image:alt', ogImageAlt);
   setMetaTag('meta[name="twitter:card"]', 'name', 'twitter:card', 'summary_large_image');
   setMetaTag('meta[name="twitter:title"]', 'name', 'twitter:title', title);
   setMetaTag('meta[name="twitter:description"]', 'name', 'twitter:description', description);
   setMetaTag('meta[name="twitter:image"]', 'name', 'twitter:image', ogImage);
+  setMetaTag('meta[name="twitter:image:alt"]', 'name', 'twitter:image:alt', ogImageAlt);
   setRouteJsonLd(jsonLd);
 }

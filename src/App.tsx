@@ -85,12 +85,15 @@ import {
 import {
   getCachedObdOverridesSync,
   getCachedSeoOverridesSync,
+  getLiveDiagnosticTopics,
   getLiveObdOverrides,
   getLiveSeoOverrides,
+  mergeDiagnosticTopics,
   subscribeOverrideUpdates,
 } from './services/liveOverridesService';
 import {
   DEFAULT_PLATFORM_CONFIG,
+  type DiagnosticTopicDoc,
   type ObdOverrideDoc,
   type PlatformConfig,
   type SeoOverride,
@@ -173,6 +176,8 @@ import {
   resolveCatalogVehicleForGarageCar,
 } from './utils/vehicleMatching';
 import {
+  buildArticlePath,
+  buildDiagnosticPath,
   buildGuidePath,
   buildObdCodePath,
   buildTabPath,
@@ -423,12 +428,15 @@ function WrenchItGuideShell() {
   const [partsTools, setPartsTools] = useState<PartToolItem[]>([]);
   const [partsToolsLoaded, setPartsToolsLoaded] = useState(false);
   const [globalSearchOpen, setGlobalSearchOpen] = useState(false);
-  const [activeDiagnosticTopicId, setActiveDiagnosticTopicId] = useState<string | null>(null);
-  const [activeArticleSlug, setActiveArticleSlug] = useState<string | null>(() => {
-    if (typeof window === 'undefined') return null;
-    const match = window.location.pathname.match(/^\/tips\/([^/]+)\/?$/);
-    return match ? decodeURIComponent(match[1]) : null;
-  });
+  const [activeDiagnosticTopicId, setActiveDiagnosticTopicId] = useState<string | null>(
+    () => initialRoute.diagnosticTopicId,
+  );
+  const [diagnosticTopicOverrides, setDiagnosticTopicOverrides] = useState<DiagnosticTopicDoc[]>(
+    [],
+  );
+  const [activeArticleSlug, setActiveArticleSlug] = useState<string | null>(
+    () => initialRoute.articleSlug,
+  );
   const [selectedMaintenanceCarId, setSelectedMaintenanceCarId] = useState<string>('');
 
   useEffect(() => {
@@ -949,6 +957,8 @@ function WrenchItGuideShell() {
       if (parsed.legalPage) return;
       setActiveTab(parsed.tab);
       setActiveObdCode(parsed.obdCode);
+      setActiveDiagnosticTopicId(parsed.diagnosticTopicId);
+      setActiveArticleSlug(parsed.articleSlug);
       if (parsed.vehicleId) {
         setSelectedVehicleId(parsed.vehicleId);
         setSelectedVehicleFromUrl(true);
@@ -1067,6 +1077,12 @@ function WrenchItGuideShell() {
     }
     if (tab === 'obd-codes') {
       setActiveObdCode(null);
+    }
+    if (tab === 'diagnostics') {
+      setActiveDiagnosticTopicId(null);
+    }
+    if (tab === 'tips') {
+      setActiveArticleSlug(null);
     }
     setActiveTab(tab);
     pushPath(buildTabPath(tab));
@@ -1727,6 +1743,17 @@ function WrenchItGuideShell() {
     }
   });
 
+  const mergedDiagnosticTopics = useMemo(
+    () => mergeDiagnosticTopics(diagnosticTopicOverrides),
+    [diagnosticTopicOverrides],
+  );
+
+  const activeDiagnosticTopicObj = useMemo(() => {
+    if (!activeDiagnosticTopicId) return null;
+    const slug = activeDiagnosticTopicId.trim().toLowerCase();
+    return mergedDiagnosticTopics.find((t) => t.id.toLowerCase() === slug) || null;
+  }, [mergedDiagnosticTopics, activeDiagnosticTopicId]);
+
   const activeArticleObj = useMemo(() => {
     if (!activeArticleSlug) return null;
     return (
@@ -1735,11 +1762,29 @@ function WrenchItGuideShell() {
   }, [articles, activeArticleSlug]);
 
   useEffect(() => {
+    if (activeTab !== 'diagnostics') return;
+    let active = true;
+    const loadDiag = (force = false) => {
+      void getLiveDiagnosticTopics(force).then((rows) => {
+        if (active) setDiagnosticTopicOverrides(rows);
+      });
+    };
+    loadDiag(false);
+    const unsub = subscribeOverrideUpdates('diagnostic_topics', () => loadDiag(true));
+    return () => {
+      active = false;
+      unsub();
+    };
+  }, [activeTab]);
+
+  useEffect(() => {
     syncDocumentSeo({
       tab: activeTab,
       legalPage,
       activeGuide,
       activeArticle: activeArticleObj,
+      activeDiagnosticTopic: activeDiagnosticTopicObj,
+      diagnosticTopics: mergedDiagnosticTopics,
       selectedVehicle: selectedVehicleObj,
       selectedVehicleFromUrl,
       problems,
@@ -1753,6 +1798,8 @@ function WrenchItGuideShell() {
     legalPage,
     activeGuide,
     activeArticleObj,
+    activeDiagnosticTopicObj,
+    mergedDiagnosticTopics,
     selectedVehicleObj,
     selectedVehicleFromUrl,
     problems,
@@ -2283,15 +2330,16 @@ function WrenchItGuideShell() {
               helpQuestions={helpQuestions}
               onNavigate={handleNavigate}
               onOpenArticle={(article) => {
-                setActiveArticleSlug(article.slug || article.id);
+                const slug = article.slug || article.id;
+                setActiveArticleSlug(slug);
                 setActiveTab('tips');
-                pushPath(`/tips/${encodeURIComponent(article.slug || article.id)}`);
+                pushPath(buildArticlePath(slug));
                 window.scrollTo({ top: 0, behavior: 'smooth' });
               }}
               onOpenDiagnosticTopic={(topicId) => {
                 setActiveDiagnosticTopicId(topicId);
                 setActiveTab('diagnostics');
-                pushPath('/diagnostics');
+                pushPath(buildDiagnosticPath(topicId));
                 window.scrollTo({ top: 0, behavior: 'smooth' });
               }}
               onOpenQuestion={(questionId) => {
@@ -2325,7 +2373,12 @@ function WrenchItGuideShell() {
                 garageCars={garageCars}
                 currentUserId={firebaseUser?.uid || null}
                 initialTopicId={activeDiagnosticTopicId}
-                onClearInitialTopic={() => setActiveDiagnosticTopicId(null)}
+                onSelectTopic={(topicId) => {
+                  setActiveDiagnosticTopicId(topicId);
+                  pushPath(topicId ? buildDiagnosticPath(topicId) : '/diagnostics');
+                  window.scrollTo({ top: 0, behavior: 'smooth' });
+                }}
+                onNavigateHome={() => handleNavigate('lookup')}
                 onOpenGuide={openGuidePage}
                 onOpenObdCode={(code) => {
                   setActiveObdCode(code);
@@ -3043,7 +3096,7 @@ function WrenchItGuideShell() {
               setGlobalSearchOpen(false);
               setActiveDiagnosticTopicId(topicId);
               setActiveTab('diagnostics');
-              pushPath('/diagnostics');
+              pushPath(buildDiagnosticPath(topicId));
               window.scrollTo({ top: 0, behavior: 'smooth' });
             }}
             onOpenPartsTools={() => {
