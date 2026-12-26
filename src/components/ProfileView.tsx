@@ -40,6 +40,7 @@ import {
 import { getUserPublicProfile } from '../services/firestoreService';
 import { deleteStoredMedia, uploadRepairPhoto } from '../services/uploadService';
 import { MediaImage } from './MediaImage';
+import { AccountEngagementPanel } from './AccountEngagementPanel';
 import {
   type AccountType,
   type AppealType,
@@ -320,7 +321,7 @@ export function ProfileView({
     setAvatarUploading(true);
     setMessage(null);
     try {
-      const url = await uploadRepairPhoto(file, { folder: 'avatars', maxDimension: 512 });
+      const url = await uploadRepairPhoto(file, { folder: 'avatars', maxDimension: 256 });
       const prevPending = pendingUploadedAvatarRef.current;
       pendingUploadedAvatarRef.current = url;
       setPhotoUrl(url);
@@ -1250,6 +1251,14 @@ export function ProfileView({
           )}
         </div>
       </section>
+
+      {isViewingOwn && firebaseUser && (
+        <AccountEngagementPanel
+          uid={firebaseUser.uid}
+          guides={guides}
+          onOpenGuide={onOpenGuide}
+        />
+      )}
     </div>
   );
 }

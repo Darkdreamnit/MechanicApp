@@ -27,7 +27,19 @@ import {
   Wrench,
   X,
   BookOpen,
+  Bookmark,
+  BookmarkCheck,
+  Share2,
 } from 'lucide-react';
+import {
+  getBookmarkedGuideIds,
+  getGuideStepProgress,
+  markGuideCompleted,
+  recordRecentItem,
+  toggleBookmarkedGuide,
+  toggleGuideStepDone,
+} from '../lib/engagementStore';
+import { trackAnalyticsEvent } from '../services/platformService';
 import {
   createGuideComment,
   deleteGuideComment,
@@ -46,7 +58,7 @@ import {
 } from '../services/offlineGuidesService';
 import {
   isLegacyLocalUploadUrl,
-  uploadRepairPhoto,
+  uploadRepairPhotoWithThumb,
 } from '../services/uploadService';
 import { MediaImage } from './MediaImage';
 import {
@@ -128,6 +140,7 @@ interface GuideDetailViewProps {
   onNavigateNeedsHelp?: () => void;
   onMessageAuthor?: (authorUid: string, guide: RepairGuide) => void;
   mentionCandidates?: MentionCandidate[];
+  loadingFullGuide?: boolean;
 }
 
 export function GuideDetailView({
@@ -156,12 +169,41 @@ export function GuideDetailView({
   onNavigateNeedsHelp,
   onMessageAuthor,
   mentionCandidates = [],
+  loadingFullGuide = false,
 }: GuideDetailViewProps) {
-  const [checkedSteps, setCheckedSteps] = useState<Record<number, boolean>>({});
+  const [checkedSteps, setCheckedSteps] = useState<Record<number, boolean>>(() => {
+    const saved = getGuideStepProgress(guide.id);
+    const map: Record<number, boolean> = {};
+    saved.forEach((n) => {
+      map[n] = true;
+    });
+    return map;
+  });
+  const [isBookmarked, setIsBookmarked] = useState<boolean>(() =>
+    getBookmarkedGuideIds().includes(guide.id),
+  );
+  const [shareCopied, setShareCopied] = useState(false);
   const [readerMode, setReaderMode] = useState(false);
   const [userVote, setUserVote] = useState<GuideVote | null>(null);
   const [voteBusy, setVoteBusy] = useState(false);
   const [voteFeedback, setVoteFeedback] = useState<string | null>(null);
+
+  useEffect(() => {
+    const saved = getGuideStepProgress(guide.id);
+    const map: Record<number, boolean> = {};
+    saved.forEach((n) => {
+      map[n] = true;
+    });
+    setCheckedSteps(map);
+    setIsBookmarked(getBookmarkedGuideIds().includes(guide.id));
+    recordRecentItem({
+      id: guide.id,
+      type: 'guide',
+      title: guide.title,
+      subtitle: `${guide.vehicleLabel} · ${guide.difficulty}`,
+    });
+    trackAnalyticsEvent('guide_view', guide.id, guide.title);
+  }, [guide.id, guide.title, guide.vehicleLabel, guide.difficulty]);
 
   const activeProblem = useMemo(
     () => problems.find((p) => p.id === guide.problemId) || null,
@@ -446,8 +488,12 @@ export function GuideDetailView({
       const remaining = VALIDATION_LIMITS.photosMax - guide.photos.length;
       const uploaded: GuidePhoto[] = [];
       for (const file of files.slice(0, Math.max(0, remaining))) {
-        const url = await uploadRepairPhoto(file);
-        uploaded.push({ url, caption: '' });
+        const { url, thumbnailUrl } = await uploadRepairPhotoWithThumb(file);
+        uploaded.push(
+          thumbnailUrl && thumbnailUrl !== url
+            ? { url, caption: '', thumbnailUrl }
+            : { url, caption: '' },
+        );
       }
       if (uploaded.length > 0) {
         await saveSectionsPatch('photos-add', { photos: [...guide.photos, ...uploaded] });
@@ -466,8 +512,14 @@ export function GuideDetailView({
     setAdminError(null);
     setAdminBusyKey(`photo-replace-${idx}`);
     try {
-      const url = await uploadRepairPhoto(file);
-      const nextPhotos = guide.photos.map((p, i) => (i === idx ? { ...p, url } : p));
+      const { url, thumbnailUrl } = await uploadRepairPhotoWithThumb(file);
+      const nextPhotos = guide.photos.map((p, i) =>
+        i === idx
+          ? thumbnailUrl && thumbnailUrl !== url
+            ? { ...p, url, thumbnailUrl }
+            : { url, caption: p.caption }
+          : p,
+      );
       await saveSectionsPatch(`photo-replace-${idx}`, { photos: nextPhotos });
     } catch (err) {
       setAdminError(err instanceof Error ? err.message : 'Failed to replace photo.');
@@ -478,7 +530,31 @@ export function GuideDetailView({
   }
 
   function toggleStep(stepNumber: number) {
-    setCheckedSteps((prev) => ({ ...prev, [stepNumber]: !prev[stepNumber] }));
+    const nextList = toggleGuideStepDone(guide.id, stepNumber);
+    const nextMap: Record<number, boolean> = {};
+    nextList.forEach((n) => {
+      nextMap[n] = true;
+    });
+    setCheckedSteps(nextMap);
+    if (guide.steps.length > 0) {
+      markGuideCompleted(guide.id, nextList.length >= guide.steps.length);
+    }
+  }
+
+  function handleToggleBookmark() {
+    const saved = toggleBookmarkedGuide(guide.id);
+    setIsBookmarked(saved);
+  }
+
+  async function handleShareGuide() {
+    const url = window.location.href;
+    try {
+      await navigator.clipboard.writeText(url);
+      setShareCopied(true);
+      setTimeout(() => setShareCopied(false), 2200);
+    } catch {
+      // Clipboard unavailable
+    }
   }
 
   function openReportDialog(target: {
@@ -732,6 +808,47 @@ export function GuideDetailView({
           >
             <BookOpen className="w-4 h-4" />
             {readerMode ? 'Exit Reader Mode' : 'Reader Mode'}
+          </button>
+
+          <button
+            type="button"
+            onClick={handleToggleBookmark}
+            aria-pressed={isBookmarked}
+            className={`inline-flex items-center gap-1.5 min-h-[44px] px-3.5 rounded-xl border text-xs font-medium whitespace-nowrap transition-colors cursor-pointer ${
+              isBookmarked
+                ? 'bg-orange-500/15 border-orange-500/40 text-orange-300'
+                : 'bg-[#131720] hover:bg-[#1D2330] border-white/10 text-slate-200'
+            }`}
+          >
+            {isBookmarked ? (
+              <>
+                <BookmarkCheck className="w-4 h-4 text-[#F97316]" />
+                Saved
+              </>
+            ) : (
+              <>
+                <Bookmark className="w-4 h-4" />
+                Bookmark
+              </>
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={handleShareGuide}
+            className="inline-flex items-center gap-1.5 min-h-[44px] px-3.5 rounded-xl bg-[#131720] hover:bg-[#1D2330] border border-white/10 text-xs font-medium text-slate-200 whitespace-nowrap transition-colors cursor-pointer"
+          >
+            {shareCopied ? (
+              <>
+                <Check className="w-4 h-4 text-emerald-400" />
+                Link Copied
+              </>
+            ) : (
+              <>
+                <Share2 className="w-4 h-4" />
+                Share
+              </>
+            )}
           </button>
 
           <button
@@ -1702,6 +1819,72 @@ export function GuideDetailView({
         </section>
       )}
 
+      {/* Optional Safety Precautions & Cost Estimate */}
+      {(guide.safetyPrecautions ||
+        (typeof guide.estimatedCostMin === 'number' && guide.estimatedCostMin > 0) ||
+        (typeof guide.estimatedCostMax === 'number' && guide.estimatedCostMax > 0)) && (
+        <section className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          {guide.safetyPrecautions && (
+            <div className="bg-amber-500/10 border border-amber-500/30 rounded-2xl p-4 sm:p-5 space-y-1.5">
+              <h2 className="text-sm font-semibold text-amber-200 inline-flex items-center gap-2">
+                <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" />
+                Safety Precautions
+              </h2>
+              <p className="text-xs sm:text-sm text-amber-100/90 leading-relaxed whitespace-pre-line">
+                {guide.safetyPrecautions}
+              </p>
+            </div>
+          )}
+          {((guide.estimatedCostMin && guide.estimatedCostMin > 0) ||
+            (guide.estimatedCostMax && guide.estimatedCostMax > 0)) && (
+            <div className="bg-[#131720] border border-white/10 rounded-2xl p-4 sm:p-5 space-y-1">
+              <h2 className="text-sm font-semibold text-white inline-flex items-center gap-2">
+                <DollarSign className="w-4 h-4 text-emerald-400 shrink-0" />
+                Estimated Repair Cost (Estimate)
+              </h2>
+              <p className="text-lg font-bold text-emerald-300 tabular-nums">
+                {guide.estimatedCostMin && guide.estimatedCostMax
+                  ? `$${guide.estimatedCostMin.toLocaleString()} – $${guide.estimatedCostMax.toLocaleString()}`
+                  : `$${(guide.estimatedCostMin || guide.estimatedCostMax || 0).toLocaleString()}`}
+              </p>
+              <p className="text-xs text-slate-400">
+                Rough parts/DIY estimate only — actual costs vary by vehicle, brand, and region.
+              </p>
+            </div>
+          )}
+        </section>
+      )}
+
+      {/* Optional Common Mistakes & FAQs */}
+      {((guide.commonMistakes && guide.commonMistakes.length > 0) ||
+        (guide.faqs && guide.faqs.length > 0)) && (
+        <section className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          {guide.commonMistakes && guide.commonMistakes.length > 0 && (
+            <div className="bg-[#131720] border border-white/10 rounded-2xl p-5 space-y-2.5">
+              <h2 className="text-base font-semibold text-white">Common Mistakes to Avoid</h2>
+              <ul className="space-y-1.5 text-sm text-slate-300 list-disc pl-5">
+                {guide.commonMistakes.map((item, i) => (
+                  <li key={i}>{item}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+          {guide.faqs && guide.faqs.length > 0 && (
+            <div className="bg-[#131720] border border-white/10 rounded-2xl p-5 space-y-3">
+              <h2 className="text-base font-semibold text-white">Frequently Asked Questions</h2>
+              <div className="space-y-2.5">
+                {guide.faqs.map((faq, i) => (
+                  <div key={i} className="border-t border-white/10 first:border-t-0 pt-2.5 first:pt-0">
+                    <p className="text-sm font-semibold text-white">{faq.question}</p>
+                    <p className="text-xs sm:text-sm text-slate-300 mt-1 leading-relaxed">{faq.answer}</p>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </section>
+      )}
+
       {/* Step-by-Step Garage Checklist */}
       <section className="bg-[#131720] border border-white/10 rounded-2xl p-5 sm:p-6 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-4">
@@ -1911,6 +2094,15 @@ export function GuideDetailView({
                 {adminBusyKey === 'steps-all' ? 'Saving...' : 'Save All Steps'}
               </button>
             </div>
+          </div>
+        ) : loadingFullGuide && guide.steps.length === 0 ? (
+          <div className="space-y-3" aria-busy="true" aria-label="Loading repair steps">
+            {[0, 1, 2].map((i) => (
+              <div
+                key={i}
+                className="h-24 rounded-xl bg-[#0B0D10] border border-white/10 animate-pulse"
+              />
+            ))}
           </div>
         ) : (
           <ol className="space-y-3">

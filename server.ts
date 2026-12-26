@@ -13,7 +13,7 @@ const SITE_ORIGIN = 'https://wrenchitguide.com';
 const DEFAULT_SEO_TITLE = 'WrenchItGuide — Vehicle Repair Guides & Common Problems';
 const DEFAULT_SEO_DESCRIPTION =
   'Look up common vehicle problems, OBD2 codes, and step-by-step photo repair guides. Manage your garage and track DIY savings on WrenchItGuide.';
-const DEFAULT_OG_IMAGE = `${SITE_ORIGIN}/src/assets/images/hero_garage_bay_1797358223020.webp`;
+const DEFAULT_OG_IMAGE = `${SITE_ORIGIN}/src/assets/images/hero_workshop_redesign_1798324309227.jpg`;
 const VALID_ID_RE = /^[a-zA-Z0-9_-]{1,120}$/;
 const VALID_OBD_RE = /^[PBCU][0-9A-F]{3,4}$/;
 
@@ -160,7 +160,10 @@ function normalizeIsoDate(raw?: string): string {
   return new Date(parsed).toISOString().slice(0, 10);
 }
 
-async function fetchPublicCollectionDocs(collection: 'vehicles' | 'guides'): Promise<FirestoreRestDoc[]> {
+async function fetchPublicCollectionDocs(
+  collection: 'vehicles' | 'guides' | 'guide_summaries',
+  fieldMask?: string[],
+): Promise<FirestoreRestDoc[]> {
   const cfg = getFirebaseConfig();
   if (!cfg.projectId || !cfg.firestoreDatabaseId) return [];
   const collected: FirestoreRestDoc[] = [];
@@ -168,6 +171,11 @@ async function fetchPublicCollectionDocs(collection: 'vehicles' | 'guides'): Pro
   for (let page = 0; page < 4; page += 1) {
     const params = new URLSearchParams({ pageSize: '300' });
     if (pageToken) params.set('pageToken', pageToken);
+    if (fieldMask && fieldMask.length > 0) {
+      for (const fieldPath of fieldMask) {
+        params.append('mask.fieldPaths', fieldPath);
+      }
+    }
     const url =
       `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(cfg.projectId)}` +
       `/databases/${encodeURIComponent(cfg.firestoreDatabaseId)}/documents/${collection}?${params.toString()}`;
@@ -186,6 +194,9 @@ async function fetchPublicCollectionDocs(collection: 'vehicles' | 'guides'): Pro
   return collected;
 }
 
+const SEO_VEHICLE_MASK = ['id', 'year', 'make', 'model', 'engine', 'guideCount', 'problemCount'];
+const SEO_GUIDE_MASK = ['id', 'title', 'summary', 'vehicleLabel', 'difficulty', 'problemTitle', 'photos'];
+
 let seoCatalogCache: {
   fetchedAt: number;
   vehicles: SeoVehicleSummary[];
@@ -199,10 +210,14 @@ async function refreshSeoCatalog(): Promise<{ vehicles: SeoVehicleSummary[]; gui
   const now = Date.now();
   seoCatalogInFlight = (async () => {
     try {
-      const [vehDocs, guideDocs] = await Promise.all([
-        fetchPublicCollectionDocs('vehicles'),
-        fetchPublicCollectionDocs('guides'),
+      const [vehDocs, summaryDocs] = await Promise.all([
+        fetchPublicCollectionDocs('vehicles', SEO_VEHICLE_MASK),
+        fetchPublicCollectionDocs('guide_summaries', SEO_GUIDE_MASK),
       ]);
+      const guideDocs =
+        summaryDocs.length > 0
+          ? summaryDocs
+          : await fetchPublicCollectionDocs('guides', SEO_GUIDE_MASK);
     const vehicles: SeoVehicleSummary[] = vehDocs
       .map((doc) => {
         const id = readFsString(doc.fields, 'id') || extractDocId(doc.name);
@@ -667,6 +682,12 @@ async function startServer() {
     }
   });
 
+  // Lightweight health endpoint for uptime monitoring / keeping warm instances alive
+  app.get('/api/health', (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.status(200).json({ ok: true });
+  });
+
   // Dynamic sitemap listing all public pages, OBD-II codes, vehicles, and repair guides
   app.get('/sitemap.xml', async (_req, res) => {
     const today = new Date().toISOString().slice(0, 10);
@@ -676,6 +697,10 @@ async function startServer() {
       { loc: `${SITE_ORIGIN}/guides`, lastmod: today, changefreq: 'daily', priority: '0.9' },
       { loc: `${SITE_ORIGIN}/obd-codes`, lastmod: today, changefreq: 'weekly', priority: '0.8' },
       { loc: `${SITE_ORIGIN}/needs-help`, lastmod: today, changefreq: 'daily', priority: '0.7' },
+      { loc: `${SITE_ORIGIN}/diagnostics`, lastmod: today, changefreq: 'weekly', priority: '0.9' },
+      { loc: `${SITE_ORIGIN}/tips`, lastmod: today, changefreq: 'weekly', priority: '0.8' },
+      { loc: `${SITE_ORIGIN}/parts-tools`, lastmod: today, changefreq: 'weekly', priority: '0.7' },
+      { loc: `${SITE_ORIGIN}/community`, lastmod: today, changefreq: 'daily', priority: '0.7' },
       { loc: `${SITE_ORIGIN}/terms`, lastmod: today, changefreq: 'monthly', priority: '0.3' },
       { loc: `${SITE_ORIGIN}/privacy`, lastmod: today, changefreq: 'monthly', priority: '0.3' },
     ];

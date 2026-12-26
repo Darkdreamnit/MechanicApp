@@ -194,7 +194,7 @@ service cloud.firestore {
     }
 
     function isValidCategory(cat) {
-      return cat in ['Engine', 'Transmission', 'Electrical', 'Brakes', 'Suspension', 'AC/Heating'];
+      return cat in ['Engine', 'Transmission', 'Electrical', 'Brakes', 'Suspension', 'Cooling Systems', 'Maintenance', 'AC/Heating'];
     }
 
     function isValidSeverity(sev) {
@@ -318,7 +318,7 @@ service cloud.firestore {
         ]) &&
         data.keys().hasOnly([
           'id', 'ownerId', 'vehicleId', 'year', 'make', 'model',
-          'engine', 'nickname', 'mileage', 'createdAt', 'updatedAt'
+          'engine', 'trim', 'transmission', 'imageUrl', 'nickname', 'mileage', 'createdAt', 'updatedAt'
         ]) &&
         isValidId(data.id) &&
         isValidId(data.ownerId) &&
@@ -327,6 +327,9 @@ service cloud.firestore {
         data.make is string && data.make.size() >= 1 && data.make.size() <= 50 &&
         data.model is string && data.model.size() >= 1 && data.model.size() <= 60 &&
         data.engine is string && data.engine.size() <= 80 &&
+        (!('trim' in data) || (data.trim is string && data.trim.size() <= 60)) &&
+        (!('transmission' in data) || (data.transmission is string && data.transmission.size() <= 60)) &&
+        (!('imageUrl' in data) || isSafeMediaUrl(data.imageUrl)) &&
         data.nickname is string && data.nickname.size() <= 60 &&
         data.mileage is int && data.mileage >= 0 && data.mileage <= 2000000 &&
         data.createdAt is timestamp &&
@@ -392,6 +395,7 @@ service cloud.firestore {
           'id', 'vehicleId', 'problemId', 'vehicleLabel', 'problemTitle', 'category',
           'authorId', 'authorName', 'authorPhotoUrl', 'authorReputation', 'authorVerified',
           'title', 'summary', 'difficulty', 'estimatedTime', 'tools', 'parts', 'steps', 'photos', 'videos',
+          'safetyPrecautions', 'commonMistakes', 'estimatedCostMin', 'estimatedCostMax', 'faqs', 'linkedToolIds',
           'ratingSum', 'ratingCount', 'averageRating', 'helpfulCount', 'commentCount',
           'isVerifiedGuide', 'createdAt', 'updatedAt'
         ]) &&
@@ -415,6 +419,58 @@ service cloud.firestore {
         isBoundedMapList(data.steps, 30) && data.steps.size() >= 1 &&
         isBoundedMapList(data.photos, 10) &&
         (!('videos' in data) || isBoundedMapList(data.videos, 4)) &&
+        (!('safetyPrecautions' in data) || isBoundedStringList(data.safetyPrecautions, 15)) &&
+        (!('commonMistakes' in data) || isBoundedStringList(data.commonMistakes, 15)) &&
+        (!('estimatedCostMin' in data) || (data.estimatedCostMin is int && data.estimatedCostMin >= 0 && data.estimatedCostMin <= 100000)) &&
+        (!('estimatedCostMax' in data) || (data.estimatedCostMax is int && data.estimatedCostMax >= 0 && data.estimatedCostMax <= 100000)) &&
+        (!('faqs' in data) || isBoundedMapList(data.faqs, 12)) &&
+        (!('linkedToolIds' in data) || isBoundedStringList(data.linkedToolIds, 20)) &&
+        data.ratingSum is int && data.ratingSum >= 0 &&
+        data.ratingCount is int && data.ratingCount >= 0 &&
+        data.averageRating is number && data.averageRating >= 0 && data.averageRating <= 5 &&
+        data.helpfulCount is int && data.helpfulCount >= 0 &&
+        data.commentCount is int && data.commentCount >= 0 &&
+        data.isVerifiedGuide is bool &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidGuideSummary(data) {
+      return data.keys().hasAll([
+          'id', 'vehicleId', 'problemId', 'vehicleLabel', 'problemTitle', 'category',
+          'authorId', 'authorName', 'authorPhotoUrl', 'authorReputation', 'authorVerified',
+          'title', 'summary', 'difficulty', 'estimatedTime', 'parts', 'photos',
+          'stepCount', 'photoCount',
+          'ratingSum', 'ratingCount', 'averageRating', 'helpfulCount', 'commentCount',
+          'isVerifiedGuide', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'vehicleId', 'problemId', 'vehicleLabel', 'problemTitle', 'category',
+          'authorId', 'authorName', 'authorPhotoUrl', 'authorReputation', 'authorVerified',
+          'title', 'summary', 'difficulty', 'estimatedTime', 'parts', 'photos',
+          'stepCount', 'photoCount',
+          'ratingSum', 'ratingCount', 'averageRating', 'helpfulCount', 'commentCount',
+          'isVerifiedGuide', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidId(data.vehicleId) &&
+        isValidId(data.problemId) &&
+        data.vehicleLabel is string && data.vehicleLabel.size() >= 3 && data.vehicleLabel.size() <= 120 &&
+        data.problemTitle is string && data.problemTitle.size() >= 3 && data.problemTitle.size() <= 140 &&
+        isValidCategory(data.category) &&
+        isValidId(data.authorId) &&
+        data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 50 &&
+        isSafeMediaUrl(data.authorPhotoUrl) &&
+        data.authorReputation is int && data.authorReputation >= 0 && data.authorReputation <= 1000000 &&
+        data.authorVerified is bool &&
+        data.title is string && data.title.size() >= 5 && data.title.size() <= 140 &&
+        data.summary is string && data.summary.size() <= 500 &&
+        isValidDifficulty(data.difficulty) &&
+        isValidEstimatedTime(data.estimatedTime) &&
+        isBoundedStringList(data.parts, 25) &&
+        isBoundedMapList(data.photos, 3) &&
+        data.stepCount is int && data.stepCount >= 0 && data.stepCount <= 30 &&
+        data.photoCount is int && data.photoCount >= 0 && data.photoCount <= 10 &&
         data.ratingSum is int && data.ratingSum >= 0 &&
         data.ratingCount is int && data.ratingCount >= 0 &&
         data.averageRating is number && data.averageRating >= 0 && data.averageRating <= 5 &&
@@ -766,6 +822,20 @@ service cloud.firestore {
         data.seededAt is timestamp;
     }
 
+    function isValidHomeStats(data) {
+      return data.keys().hasAll([
+          'siteTotalDollars', 'siteFixCount', 'openQuestionsCount', 'updatedBy', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'siteTotalDollars', 'siteFixCount', 'openQuestionsCount', 'updatedBy', 'updatedAt'
+        ]) &&
+        data.siteTotalDollars is number && data.siteTotalDollars >= 0 &&
+        data.siteFixCount is int && data.siteFixCount >= 0 &&
+        data.openQuestionsCount is int && data.openQuestionsCount >= 0 &&
+        isValidId(data.updatedBy) &&
+        data.updatedAt is timestamp;
+    }
+
     function isValidReportReason(r) {
       return r in [
         'Spam or self-promotion',
@@ -1045,10 +1115,18 @@ service cloud.firestore {
     function isValidServiceType(t) {
       return t in [
         'oil_change',
+        'oil_filter',
+        'air_filter',
+        'cabin_filter',
         'spark_plugs',
+        'brake_pads',
         'brake_fluid',
-        'timing_service',
+        'coolant',
         'dsg_service',
+        'tires',
+        'battery',
+        'belts_hoses',
+        'timing_service',
         'other'
       ];
     }
@@ -1061,7 +1139,7 @@ service cloud.firestore {
         ]) &&
         data.keys().hasOnly([
           'id', 'ownerId', 'garageCarId', 'vehicleId', 'serviceType',
-          'title', 'mileage', 'intervalMiles', 'intervalMonths',
+          'title', 'mileage', 'intervalMiles', 'intervalMonths', 'intervalSource',
           'serviceDate', 'costDollars', 'notes', 'createdAt', 'updatedAt'
         ]) &&
         isValidId(data.id) &&
@@ -1069,6 +1147,7 @@ service cloud.firestore {
         isValidId(data.garageCarId) &&
         isValidId(data.vehicleId) &&
         isValidServiceType(data.serviceType) &&
+        (!('intervalSource' in data) || data.intervalSource in ['general_guideline', 'manufacturer']) &&
         data.title is string && data.title.size() >= 2 && data.title.size() <= 100 &&
         data.mileage is int && data.mileage >= 0 && data.mileage <= 2000000 &&
         data.intervalMiles is int && data.intervalMiles >= 0 && data.intervalMiles <= 250000 &&
@@ -1286,7 +1365,7 @@ service cloud.firestore {
         incoming().createdAt == existing().createdAt &&
         incoming().updatedAt == request.time &&
         incoming().diff(existing()).affectedKeys().hasOnly([
-          'vehicleId', 'year', 'make', 'model', 'engine', 'nickname', 'mileage', 'updatedAt'
+          'vehicleId', 'year', 'make', 'model', 'engine', 'trim', 'transmission', 'imageUrl', 'nickname', 'mileage', 'updatedAt'
         ]) &&
         (
           isAdmin() || (
@@ -1433,6 +1512,12 @@ service cloud.firestore {
             isNotSuspended() &&
             isValidGuideRatingUpdate(guideId)
           ) ||
+          // Narrow verification-only toggle for admins & permitted moderators (avoids failing on untouched legacy fields)
+          (
+            (isAdmin() || modHasPerm('editVerifyGuides')) &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['isVerifiedGuide', 'updatedAt']) &&
+            incoming().isVerifiedGuide is bool
+          ) ||
           (
             isValidGuide(incoming()) &&
             incoming().id == existing().id &&
@@ -1459,6 +1544,90 @@ service cloud.firestore {
                 incoming().diff(existing()).affectedKeys().hasOnly(['commentCount', 'updatedAt']) &&
                 incoming().commentCount >= existing().commentCount - 1 &&
                 incoming().commentCount <= existing().commentCount + 1
+              )
+            )
+          )
+        );
+
+      allow delete: if isValidId(guideId) &&
+        (isAdmin() || modHasPerm('deleteGuides') || (isVerifiedUser() && existing().authorId == request.auth.uid && isNotSuspended()));
+    }
+
+    // 7b. Lightweight Guide Card Summaries (synced with /guides/{guideId})
+    match /guide_summaries/{guideId} {
+      allow get: if isValidId(guideId);
+      allow list: if true;
+
+      allow create: if isVerifiedUser() &&
+        isValidId(guideId) &&
+        isValidGuideSummary(incoming()) &&
+        incoming().id == guideId &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time && (
+          isAdmin() || (
+            isNotSuspended() &&
+            isNotMuted() &&
+            incoming().authorId == request.auth.uid &&
+            incoming().ratingSum == 0 &&
+            incoming().ratingCount == 0 &&
+            incoming().averageRating == 0 &&
+            incoming().helpfulCount == 0 &&
+            incoming().commentCount == 0 &&
+            incoming().isVerifiedGuide == false &&
+            existsAfter(/databases/$(database)/documents/guides/$(guideId))
+          )
+        );
+
+      allow update: if isVerifiedUser() &&
+        isValidId(guideId) &&
+        incoming().updatedAt == request.time && (
+          (
+            existing().authorId != request.auth.uid &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'ratingSum', 'ratingCount', 'averageRating', 'helpfulCount', 'updatedAt'
+            ]) &&
+            incoming().ratingSum is int && incoming().ratingSum >= 0 &&
+            incoming().ratingCount is int && incoming().ratingCount >= 0 &&
+            incoming().averageRating is number && incoming().averageRating >= 0 && incoming().averageRating <= 5 &&
+            incoming().helpfulCount is int && incoming().helpfulCount >= 0 &&
+            isNotSuspended() &&
+            isValidGuideRatingUpdate(guideId)
+          ) ||
+          (
+            isNotSuspended() &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['commentCount', 'updatedAt']) &&
+            incoming().commentCount is int &&
+            incoming().commentCount >= existing().commentCount - 1 &&
+            incoming().commentCount <= existing().commentCount + 1 &&
+            incoming().commentCount >= 0
+          ) ||
+          // Narrow verification-only toggle for admins & permitted moderators (avoids failing on untouched legacy fields)
+          (
+            (isAdmin() || modHasPerm('editVerifyGuides')) &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['isVerifiedGuide', 'updatedAt']) &&
+            incoming().isVerifiedGuide is bool
+          ) ||
+          (
+            isValidGuideSummary(incoming()) &&
+            incoming().id == existing().id &&
+            (incoming().vehicleId == existing().vehicleId || isAdmin()) &&
+            (incoming().problemId == existing().problemId || isAdmin()) &&
+            (incoming().authorId == existing().authorId || isAdmin()) &&
+            incoming().createdAt == existing().createdAt && (
+              isAdmin() ||
+              (
+                modHasPerm('editVerifyGuides') &&
+                incoming().diff(existing()).affectedKeys().hasOnly([
+                  'isVerifiedGuide', 'title', 'summary', 'difficulty', 'estimatedTime', 'category', 'updatedAt'
+                ])
+              ) ||
+              (
+                existing().authorId == request.auth.uid &&
+                isNotSuspended() &&
+                incoming().diff(existing()).affectedKeys().hasOnly([
+                  'title', 'summary', 'difficulty', 'estimatedTime', 'parts', 'photos',
+                  'stepCount', 'photoCount', 'updatedAt'
+                ])
               )
             )
           )
@@ -1551,13 +1720,29 @@ service cloud.firestore {
       allow get: if isValidId(docId);
       allow list: if false;
 
-      allow create: if isValidId(docId) &&
-        isAdmin() &&
-        isValidSeedMeta(incoming()) &&
-        incoming().seededBy == request.auth.uid &&
-        incoming().seededAt == request.time;
+      allow create: if isValidId(docId) && isAdmin() && (
+        (
+          docId == 'stats' &&
+          isValidHomeStats(incoming()) &&
+          incoming().updatedBy == request.auth.uid &&
+          incoming().updatedAt == request.time
+        ) || (
+          docId != 'stats' &&
+          isValidSeedMeta(incoming()) &&
+          incoming().seededBy == request.auth.uid &&
+          incoming().seededAt == request.time
+        )
+      );
 
-      allow update, delete: if isValidId(docId) && isAdmin();
+      allow update: if isValidId(docId) && isAdmin() && (
+        docId != 'stats' || (
+          isValidHomeStats(incoming()) &&
+          incoming().updatedBy == request.auth.uid &&
+          incoming().updatedAt == request.time
+        )
+      );
+
+      allow delete: if isValidId(docId) && isAdmin();
     }
 
     // 12. User Content Reports (deterministic composite ID: targetType_targetId_reporterId)
@@ -1916,7 +2101,7 @@ service cloud.firestore {
           (
             isAdmin() &&
             incoming().diff(existing()).affectedKeys().hasOnly([
-              'vehicleId', 'serviceType', 'title', 'mileage', 'intervalMiles', 'intervalMonths',
+              'vehicleId', 'serviceType', 'title', 'mileage', 'intervalMiles', 'intervalMonths', 'intervalSource',
               'serviceDate', 'costDollars', 'notes', 'updatedAt'
             ])
           ) || (
@@ -1924,7 +2109,7 @@ service cloud.firestore {
             existing().ownerId == request.auth.uid &&
             isNotSuspended() &&
             incoming().diff(existing()).affectedKeys().hasOnly([
-              'serviceType', 'title', 'mileage', 'intervalMiles', 'intervalMonths',
+              'serviceType', 'title', 'mileage', 'intervalMiles', 'intervalMonths', 'intervalSource',
               'serviceDate', 'costDollars', 'notes', 'updatedAt'
             ])
           )
@@ -2344,6 +2529,772 @@ service cloud.firestore {
         allow delete: if isSignedIn() && isValidId(messageId) &&
           (existing().senderId == request.auth.uid || isAdmin());
       }
+    }
+
+    // 29. Automotive Tips & Learning Center Articles
+    function isValidArticle(data) {
+      return data.keys().hasAll([
+          'id', 'slug', 'title', 'category', 'summary', 'body', 'imageUrl',
+          'readingMinutes', 'authorId', 'authorName', 'published', 'featured',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'slug', 'title', 'category', 'summary', 'body', 'imageUrl',
+          'readingMinutes', 'authorId', 'authorName', 'published', 'featured',
+          'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        data.slug is string && data.slug.size() >= 2 && data.slug.size() <= 120 &&
+        data.slug.matches('^[a-z0-9-]+$') &&
+        data.title is string && data.title.size() >= 4 && data.title.size() <= 160 &&
+        data.category in [
+          'Beginner Mechanic Tips', 'Car Maintenance', 'Engine Knowledge',
+          'Electrical Systems', 'Brake Systems', 'Automotive Diagnostics',
+          'Buying and Selling Vehicles', 'Saving Money on Repairs',
+          'Automotive Tools', 'Common Mechanical Problems'
+        ] &&
+        data.summary is string && data.summary.size() <= 320 &&
+        data.body is string && data.body.size() >= 20 && data.body.size() <= 25000 &&
+        isSafeMediaUrl(data.imageUrl) &&
+        data.readingMinutes is int && data.readingMinutes >= 1 && data.readingMinutes <= 60 &&
+        isValidId(data.authorId) &&
+        data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 50 &&
+        data.published is bool &&
+        data.featured is bool &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    match /articles/{articleId} {
+      allow get: if isValidId(articleId) && (resource == null || existing().published == true || isAdmin());
+      allow list: if existing().published == true || isAdmin();
+      allow create: if isAdmin() && isValidId(articleId) && isValidArticle(incoming()) &&
+        incoming().id == articleId &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isAdmin() && isValidId(articleId) && isValidArticle(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time;
+      allow delete: if isAdmin() && isValidId(articleId);
+    }
+
+    // 30. Parts & Tools Curated Catalog
+    function isValidPartTool(data) {
+      return data.keys().hasAll([
+          'id', 'title', 'category', 'description', 'imageUrl', 'retailerName',
+          'retailerUrl', 'isAffiliate', 'compatibilityNote', 'published',
+          'createdBy', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'title', 'category', 'description', 'imageUrl', 'retailerName',
+          'retailerUrl', 'isAffiliate', 'compatibilityNote', 'published',
+          'createdBy', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        data.title is string && data.title.size() >= 2 && data.title.size() <= 140 &&
+        data.category in [
+          'Common Tools', 'Diagnostic Scanners', 'Replacement Parts',
+          'Maintenance Supplies', 'Safety Equipment', 'Specialty Tools'
+        ] &&
+        data.description is string && data.description.size() <= 600 &&
+        isSafeMediaUrl(data.imageUrl) &&
+        data.retailerName is string && data.retailerName.size() <= 80 &&
+        isSafeMediaUrl(data.retailerUrl) &&
+        data.isAffiliate is bool &&
+        data.compatibilityNote is string && data.compatibilityNote.size() <= 240 &&
+        data.published is bool &&
+        isValidId(data.createdBy) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    match /parts_tools/{itemId} {
+      allow get: if isValidId(itemId) && (resource == null || existing().published == true || isAdmin());
+      allow list: if existing().published == true || isAdmin();
+      allow create: if isAdmin() && isValidId(itemId) && isValidPartTool(incoming()) &&
+        incoming().id == itemId &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isAdmin() && isValidId(itemId) && isValidPartTool(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time;
+      allow delete: if isAdmin() && isValidId(itemId);
+    }
+
+    // 31. Newsletter Subscribers (PII isolated: public validated create, Admin-only read/delete)
+    function isValidNewsletterSubscriber(data) {
+      return data.keys().hasAll(['id', 'email', 'source', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'email', 'source', 'createdAt']) &&
+        isValidId(data.id) &&
+        data.email is string && data.email.size() >= 5 && data.email.size() <= 160 &&
+        data.email.matches('^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$') &&
+        data.source is string && data.source.size() >= 1 && data.source.size() <= 40 &&
+        data.createdAt is timestamp;
+    }
+
+    match /newsletter_subscribers/{subscriberId} {
+      allow get, list: if isAdmin();
+      allow create: if isValidId(subscriberId) &&
+        isValidNewsletterSubscriber(incoming()) &&
+        incoming().id == subscriberId &&
+        incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isAdmin() && isValidId(subscriberId);
+    }
+
+    // 32. Saved Diagnostic Results (owner or admin only)
+    function isValidSavedDiagnostic(data) {
+      return data.keys().hasAll([
+          'id', 'ownerId', 'garageCarId', 'vehicleLabel', 'query', 'title',
+          'severity', 'dtcCode', 'summary', 'possibleCauses', 'notes', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'ownerId', 'garageCarId', 'vehicleLabel', 'query', 'title',
+          'severity', 'dtcCode', 'summary', 'possibleCauses', 'notes', 'createdAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidId(data.ownerId) &&
+        data.garageCarId is string && data.garageCarId.size() <= 128 &&
+        data.vehicleLabel is string && data.vehicleLabel.size() <= 140 &&
+        data.query is string && data.query.size() <= 160 &&
+        data.title is string && data.title.size() >= 2 && data.title.size() <= 160 &&
+        isValidSeverity(data.severity) &&
+        data.dtcCode is string && data.dtcCode.size() <= 16 &&
+        data.summary is string && data.summary.size() <= 500 &&
+        isBoundedStringList(data.possibleCauses, 12) &&
+        data.notes is string && data.notes.size() <= 500 &&
+        data.createdAt is timestamp;
+    }
+
+    match /saved_diagnostics/{diagId} {
+      allow get: if isSignedIn() && isValidId(diagId) &&
+        (resource == null || existing().ownerId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() &&
+        (existing().ownerId == request.auth.uid || isAdmin());
+      allow create: if isVerifiedUser() && isNotSuspended() &&
+        isValidId(diagId) &&
+        isValidSavedDiagnostic(incoming()) &&
+        incoming().id == diagId &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().createdAt == request.time;
+      allow update: if isSignedIn() && isValidId(diagId) &&
+        (existing().ownerId == request.auth.uid || isAdmin()) &&
+        isValidSavedDiagnostic(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['garageCarId', 'notes']);
+      allow delete: if isSignedIn() && isValidId(diagId) &&
+        (existing().ownerId == request.auth.uid || isAdmin());
+    }
+
+    // 33. Personal Saved Guide & Article Collections (owner or admin only)
+    function isValidUserCollection(data) {
+      return data.keys().hasAll([
+          'id', 'ownerId', 'title', 'description', 'guideIds', 'articleIds', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'ownerId', 'title', 'description', 'guideIds', 'articleIds', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidId(data.ownerId) &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 80 &&
+        data.description is string && data.description.size() <= 240 &&
+        isBoundedStringList(data.guideIds, 50) &&
+        isBoundedStringList(data.articleIds, 50) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    match /user_collections/{collectionId} {
+      allow get: if isSignedIn() && isValidId(collectionId) &&
+        (resource == null || existing().ownerId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() &&
+        (existing().ownerId == request.auth.uid || isAdmin());
+      allow create: if isVerifiedUser() && isNotSuspended() &&
+        isValidId(collectionId) &&
+        isValidUserCollection(incoming()) &&
+        incoming().id == collectionId &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isSignedIn() && isValidId(collectionId) &&
+        (existing().ownerId == request.auth.uid || isAdmin()) &&
+        isValidUserCollection(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['title', 'description', 'guideIds', 'articleIds', 'updatedAt']);
+      allow delete: if isSignedIn() && isValidId(collectionId) &&
+        (existing().ownerId == request.auth.uid || isAdmin());
+    }
+
+    // 34. Per-User Notification Preferences (strictly owner or admin)
+    function isValidUserNotificationPrefs(data) {
+      return data.keys().hasAll([
+          'uid', 'upcomingMaintenance', 'savedGuideUpdates',
+          'communityReplies', 'newTutorials', 'accountActivity', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'uid', 'upcomingMaintenance', 'savedGuideUpdates',
+          'communityReplies', 'newTutorials', 'accountActivity', 'updatedAt'
+        ]) &&
+        isValidId(data.uid) &&
+        data.upcomingMaintenance is bool &&
+        data.savedGuideUpdates is bool &&
+        data.communityReplies is bool &&
+        data.newTutorials is bool &&
+        data.accountActivity is bool &&
+        data.updatedAt is timestamp;
+    }
+
+    match /user_preferences/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) &&
+        (request.auth.uid == userId || isAdmin());
+      allow list: if false;
+      allow create, update: if isSignedIn() && isValidId(userId) &&
+        (request.auth.uid == userId || isAdmin()) &&
+        isValidUserNotificationPrefs(incoming()) &&
+        incoming().uid == userId &&
+        incoming().updatedAt == request.time;
+      allow delete: if isAdmin() && isValidId(userId);
+    }
+
+    // 35. Privacy-Safe Platform Analytics Events (bounded create, admin read)
+    function isValidAnalyticsEvent(data) {
+      return data.keys().hasAll(['id', 'eventType', 'targetId', 'label', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'eventType', 'targetId', 'label', 'createdAt']) &&
+        isValidId(data.id) &&
+        data.eventType in ['guide_view', 'article_view', 'search', 'page_view'] &&
+        data.targetId is string && data.targetId.size() <= 140 &&
+        data.label is string && data.label.size() >= 1 && data.label.size() <= 160 &&
+        data.createdAt is timestamp;
+    }
+
+    match /analytics_events/{eventId} {
+      allow get, list: if isAdmin();
+      allow create: if isValidId(eventId) &&
+        isValidAnalyticsEvent(incoming()) &&
+        incoming().id == eventId &&
+        incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isAdmin() && isValidId(eventId);
+    }
+
+    // 36. Public Single-Doc Platform Config (1 read for whole site; admin write only)
+    function isValidPlatformConfigDoc(data) {
+      return data.keys().hasAll(['id', 'updatedAt', 'updatedBy']) &&
+        data.keys().hasOnly([
+          'id', 'homepageSectionsJson', 'navMenuJson', 'footerLinksJson',
+          'brandingJson', 'maintenanceModeJson', 'featureFlagsJson',
+          'rateLimitsJson', 'watchlistJson', 'leaderboardConfigJson',
+          'affiliateConfigJson', 'adSlotsJson', 'legalVersionsJson',
+          'sitemapConfigJson', 'updatedBy', 'updatedAt'
+        ]) &&
+        data.id == 'global' &&
+        data.updatedBy is string && data.updatedBy.size() <= 128 &&
+        data.updatedAt is timestamp &&
+        (!('homepageSectionsJson' in data) || (data.homepageSectionsJson is string && data.homepageSectionsJson.size() <= 30000)) &&
+        (!('navMenuJson' in data) || (data.navMenuJson is string && data.navMenuJson.size() <= 20000)) &&
+        (!('footerLinksJson' in data) || (data.footerLinksJson is string && data.footerLinksJson.size() <= 20000)) &&
+        (!('brandingJson' in data) || (data.brandingJson is string && data.brandingJson.size() <= 12000)) &&
+        (!('maintenanceModeJson' in data) || (data.maintenanceModeJson is string && data.maintenanceModeJson.size() <= 8000)) &&
+        (!('featureFlagsJson' in data) || (data.featureFlagsJson is string && data.featureFlagsJson.size() <= 8000)) &&
+        (!('rateLimitsJson' in data) || (data.rateLimitsJson is string && data.rateLimitsJson.size() <= 8000)) &&
+        (!('watchlistJson' in data) || (data.watchlistJson is string && data.watchlistJson.size() <= 40000)) &&
+        (!('leaderboardConfigJson' in data) || (data.leaderboardConfigJson is string && data.leaderboardConfigJson.size() <= 8000)) &&
+        (!('affiliateConfigJson' in data) || (data.affiliateConfigJson is string && data.affiliateConfigJson.size() <= 12000)) &&
+        (!('adSlotsJson' in data) || (data.adSlotsJson is string && data.adSlotsJson.size() <= 40000)) &&
+        (!('legalVersionsJson' in data) || (data.legalVersionsJson is string && data.legalVersionsJson.size() <= 20000)) &&
+        (!('sitemapConfigJson' in data) || (data.sitemapConfigJson is string && data.sitemapConfigJson.size() <= 16000));
+    }
+
+    match /platform_config/{docId} {
+      allow get: if docId == 'global';
+      allow list: if false;
+      allow create, update: if isAdmin() &&
+        docId == 'global' &&
+        isValidPlatformConfigDoc(incoming()) &&
+        incoming().updatedBy == request.auth.uid &&
+        incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    // 37. Admin-Only Secrets (webhooks, private integration URLs)
+    match /admin_secrets/{docId} {
+      allow get, list: if isAdmin();
+      allow create, update: if isAdmin() &&
+        isValidId(docId) &&
+        incoming().keys().size() <= 20 &&
+        incoming().updatedAt is timestamp &&
+        incoming().updatedAt == request.time;
+      allow delete: if isAdmin() && isValidId(docId);
+    }
+
+    // 38. Diagnostic Center Topics (public read published, admin write)
+    function isValidDiagnosticTopic(data) {
+      return data.keys().hasAll([
+          'id', 'title', 'shortLabel', 'category', 'severity', 'difficulty',
+          'estimatedTime', 'component', 'description', 'published', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'title', 'shortLabel', 'category', 'severity', 'difficulty',
+          'estimatedTime', 'warningLight', 'component', 'keywords', 'description',
+          'symptomsToLookFor', 'possibleCauses', 'diagnosticSteps', 'possibleRepairs',
+          'toolsRequired', 'safetyWarning', 'whenToSeePro', 'sampleCodes',
+          'published', 'updatedAt', 'updatedBy'
+        ]) &&
+        isValidId(data.id) &&
+        data.title is string && data.title.size() >= 2 && data.title.size() <= 120 &&
+        data.shortLabel is string && data.shortLabel.size() >= 1 && data.shortLabel.size() <= 60 &&
+        data.category is string && data.category.size() <= 60 &&
+        data.severity is string && data.severity.size() <= 40 &&
+        data.difficulty is string && data.difficulty.size() <= 40 &&
+        data.estimatedTime is string && data.estimatedTime.size() <= 60 &&
+        data.component is string && data.component.size() <= 80 &&
+        data.description is string && data.description.size() <= 1500 &&
+        data.published is bool &&
+        data.updatedAt is timestamp;
+    }
+
+    match /diagnostic_topics/{topicId} {
+      allow get: if isValidId(topicId) && (resource == null || existing().published == true || isAdmin());
+      allow list: if existing().published == true || isAdmin();
+      allow create, update: if isAdmin() &&
+        isValidId(topicId) &&
+        isValidDiagnosticTopic(incoming()) &&
+        incoming().id == topicId &&
+        incoming().updatedAt == request.time;
+      allow delete: if isAdmin() && isValidId(topicId);
+    }
+
+    // 39. OBD-II Dictionary Overrides (public read, admin write)
+    function isValidObdOverride(data) {
+      return data.keys().hasAll(['code', 'title', 'system', 'severity', 'summary', 'updatedAt']) &&
+        data.keys().hasOnly(['code', 'title', 'system', 'severity', 'summary', 'causes', 'nextSteps', 'updatedAt', 'updatedBy']) &&
+        data.code is string && data.code.size() >= 3 && data.code.size() <= 12 &&
+        data.title is string && data.title.size() >= 2 && data.title.size() <= 140 &&
+        data.system is string && data.system.size() <= 80 &&
+        data.severity is string && data.severity.size() <= 40 &&
+        data.summary is string && data.summary.size() <= 1200 &&
+        data.updatedAt is timestamp;
+    }
+
+    match /obd_overrides/{code} {
+      allow get, list: if true;
+      allow create, update: if isAdmin() &&
+        isValidId(code) &&
+        isValidObdOverride(incoming()) &&
+        incoming().code == code &&
+        incoming().updatedAt == request.time;
+      allow delete: if isAdmin() && isValidId(code);
+    }
+
+    // 40. Maintenance Interval Overrides (public read, admin write)
+    function isValidIntervalOverride(data) {
+      return data.keys().hasAll([
+          'id', 'serviceType', 'vehicleMatch', 'intervalMiles',
+          'intervalMonths', 'sourceType', 'sourceNote', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'serviceType', 'vehicleMatch', 'intervalMiles',
+          'intervalMonths', 'sourceType', 'sourceNote', 'updatedAt', 'updatedBy'
+        ]) &&
+        isValidId(data.id) &&
+        data.serviceType is string && data.serviceType.size() >= 1 && data.serviceType.size() <= 80 &&
+        data.vehicleMatch is string && data.vehicleMatch.size() >= 1 && data.vehicleMatch.size() <= 120 &&
+        data.intervalMiles is number && data.intervalMiles >= 0 && data.intervalMiles <= 500000 &&
+        data.intervalMonths is number && data.intervalMonths >= 0 && data.intervalMonths <= 240 &&
+        data.sourceType in ['oem', 'guideline'] &&
+        data.sourceNote is string && data.sourceNote.size() <= 400 &&
+        data.updatedAt is timestamp;
+    }
+
+    match /interval_overrides/{overrideId} {
+      allow get, list: if true;
+      allow create, update: if isAdmin() &&
+        isValidId(overrideId) &&
+        isValidIntervalOverride(incoming()) &&
+        incoming().id == overrideId &&
+        incoming().updatedAt == request.time;
+      allow delete: if isAdmin() && isValidId(overrideId);
+    }
+
+    // 41. FAQ, Glossary & Reusable Safety Snippets
+    function isValidFaqGlossary(data) {
+      return data.keys().hasAll(['id', 'kind', 'title', 'body', 'category', 'published', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'kind', 'title', 'body', 'category', 'published', 'updatedAt', 'updatedBy']) &&
+        isValidId(data.id) &&
+        data.kind in ['faq', 'glossary', 'safety'] &&
+        data.title is string && data.title.size() >= 2 && data.title.size() <= 180 &&
+        data.body is string && data.body.size() >= 2 && data.body.size() <= 3000 &&
+        data.category is string && data.category.size() <= 60 &&
+        data.published is bool &&
+        data.updatedAt is timestamp;
+    }
+
+    match /faq_glossary/{itemId} {
+      allow get: if isValidId(itemId) && (resource == null || existing().published == true || isAdmin());
+      allow list: if existing().published == true || isAdmin();
+      allow create, update: if isAdmin() &&
+        isValidId(itemId) &&
+        isValidFaqGlossary(incoming()) &&
+        incoming().id == itemId &&
+        incoming().updatedAt == request.time;
+      allow delete: if isAdmin() && isValidId(itemId);
+    }
+
+    // 42. URL Redirect Rules (public read, admin write)
+    function isValidUrlRedirect(data) {
+      return data.keys().hasAll(['id', 'fromPath', 'toPath', 'statusCode', 'enabled', 'note', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'fromPath', 'toPath', 'statusCode', 'enabled', 'note', 'updatedAt', 'updatedBy']) &&
+        isValidId(data.id) &&
+        data.fromPath is string && data.fromPath.size() >= 1 && data.fromPath.size() <= 200 &&
+        data.toPath is string && data.toPath.size() >= 1 && data.toPath.size() <= 300 &&
+        data.statusCode in [301, 302] &&
+        data.enabled is bool &&
+        data.note is string && data.note.size() <= 240 &&
+        data.updatedAt is timestamp;
+    }
+
+    match /url_redirects/{redirectId} {
+      allow get, list: if true;
+      allow create, update: if isAdmin() &&
+        isValidId(redirectId) &&
+        isValidUrlRedirect(incoming()) &&
+        incoming().id == redirectId &&
+        incoming().updatedAt == request.time;
+      allow delete: if isAdmin() && isValidId(redirectId);
+    }
+
+    // 43. Per-Page SEO Meta Overrides (public read, admin write)
+    function isValidSeoOverride(data) {
+      return data.keys().hasAll([
+          'id', 'pathKey', 'metaTitle', 'metaDescription',
+          'canonicalUrl', 'ogImageUrl', 'noindex', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'pathKey', 'metaTitle', 'metaDescription',
+          'canonicalUrl', 'ogImageUrl', 'noindex', 'updatedAt', 'updatedBy'
+        ]) &&
+        isValidId(data.id) &&
+        data.pathKey is string && data.pathKey.size() >= 1 && data.pathKey.size() <= 160 &&
+        data.metaTitle is string && data.metaTitle.size() <= 120 &&
+        data.metaDescription is string && data.metaDescription.size() <= 320 &&
+        data.canonicalUrl is string && data.canonicalUrl.size() <= 300 &&
+        data.ogImageUrl is string && data.ogImageUrl.size() <= 400 &&
+        data.noindex is bool &&
+        data.updatedAt is timestamp;
+    }
+
+    match /seo_overrides/{overrideId} {
+      allow get, list: if true;
+      allow create, update: if isAdmin() &&
+        isValidId(overrideId) &&
+        isValidSeoOverride(incoming()) &&
+        incoming().id == overrideId &&
+        incoming().updatedAt == request.time;
+      allow delete: if isAdmin() && isValidId(overrideId);
+    }
+
+    // 44. Verified Mechanic Badge Requests (owner or admin)
+    function isValidVerificationRequest(data) {
+      return data.keys().hasAll([
+          'id', 'userId', 'username', 'credentialsSummary',
+          'certificationType', 'proofUrl', 'status', 'reviewNote', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'userId', 'username', 'credentialsSummary',
+          'certificationType', 'proofUrl', 'status', 'reviewNote', 'reviewedBy',
+          'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidId(data.userId) &&
+        data.username is string && data.username.size() >= 1 && data.username.size() <= 60 &&
+        data.credentialsSummary is string && data.credentialsSummary.size() >= 5 && data.credentialsSummary.size() <= 1200 &&
+        data.certificationType is string && data.certificationType.size() <= 80 &&
+        data.proofUrl is string && data.proofUrl.size() <= 400 &&
+        data.status in ['pending', 'approved', 'rejected'] &&
+        data.reviewNote is string && data.reviewNote.size() <= 500 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    match /verification_requests/{requestId} {
+      allow get: if isSignedIn() && isValidId(requestId) &&
+        (resource == null || existing().userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() &&
+        (existing().userId == request.auth.uid || isAdmin());
+      allow create: if isVerifiedUser() && isNotSuspended() &&
+        isValidId(requestId) &&
+        isValidVerificationRequest(incoming()) &&
+        incoming().id == requestId &&
+        incoming().userId == request.auth.uid &&
+        incoming().status == 'pending' &&
+        incoming().reviewNote == '' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isAdmin() && isValidId(requestId) &&
+        isValidVerificationRequest(incoming()) &&
+        incoming().updatedAt == request.time;
+      allow delete: if isAdmin() && isValidId(requestId);
+    }
+
+    // 45. Targeted Site Announcements (public read enabled, admin write)
+    function isValidSiteAnnouncement(data) {
+      return data.keys().hasAll([
+          'id', 'title', 'message', 'format', 'style', 'audience', 'device',
+          'targetRoutes', 'ctaLabel', 'ctaUrl', 'startIso', 'endIso',
+          'dismissible', 'enabled', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'title', 'message', 'format', 'style', 'audience', 'device',
+          'targetRoutes', 'ctaLabel', 'ctaUrl', 'startIso', 'endIso',
+          'dismissible', 'enabled', 'updatedAt', 'updatedBy'
+        ]) &&
+        isValidId(data.id) &&
+        data.title is string && data.title.size() <= 120 &&
+        data.message is string && data.message.size() >= 1 && data.message.size() <= 600 &&
+        data.format in ['banner', 'popup'] &&
+        data.style in ['info', 'warning', 'success', 'urgent'] &&
+        data.audience in ['all', 'guests', 'members', 'admins'] &&
+        data.device in ['all', 'desktop', 'mobile'] &&
+        isBoundedStringList(data.targetRoutes, 20) &&
+        data.ctaLabel is string && data.ctaLabel.size() <= 50 &&
+        data.ctaUrl is string && data.ctaUrl.size() <= 300 &&
+        data.startIso is string && data.startIso.size() <= 40 &&
+        data.endIso is string && data.endIso.size() <= 40 &&
+        data.dismissible is bool &&
+        data.enabled is bool &&
+        data.updatedAt is timestamp;
+    }
+
+    match /announcements/{announcementId} {
+      allow get: if isValidId(announcementId) && (resource == null || existing().enabled == true || isAdmin());
+      allow list: if existing().enabled == true || isAdmin();
+      allow create, update: if isAdmin() &&
+        isValidId(announcementId) &&
+        isValidSiteAnnouncement(incoming()) &&
+        incoming().id == announcementId &&
+        incoming().updatedAt == request.time;
+      allow delete: if isAdmin() && isValidId(announcementId);
+    }
+
+    // 46. Community Polls (public read, admin write; 1 vote per user)
+    function isValidCommunityPoll(data) {
+      return data.keys().hasAll(['id', 'question', 'description', 'options', 'enabled', 'closesIso', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'id', 'question', 'description', 'options', 'enabled',
+          'closesIso', 'createdBy', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        data.question is string && data.question.size() >= 3 && data.question.size() <= 200 &&
+        data.description is string && data.description.size() <= 500 &&
+        data.options is list && data.options.size() >= 2 && data.options.size() <= 8 &&
+        data.enabled is bool &&
+        data.closesIso is string && data.closesIso.size() <= 40 &&
+        data.updatedAt is timestamp;
+    }
+
+    match /community_polls/{pollId} {
+      allow get, list: if true;
+      allow create, update: if isAdmin() &&
+        isValidId(pollId) &&
+        isValidCommunityPoll(incoming()) &&
+        incoming().id == pollId &&
+        incoming().updatedAt == request.time;
+      allow delete: if isAdmin() && isValidId(pollId);
+
+      match /votes/{userId} {
+        allow get, list: if true;
+        allow create: if isSignedIn() && isNotSuspended() &&
+          request.auth.uid == userId &&
+          incoming().keys().hasAll(['userId', 'optionId', 'createdAt']) &&
+          incoming().keys().hasOnly(['userId', 'optionId', 'createdAt']) &&
+          incoming().userId == request.auth.uid &&
+          incoming().optionId is string && incoming().optionId.size() >= 1 && incoming().optionId.size() <= 80 &&
+          incoming().createdAt == request.time;
+        allow update: if false;
+        allow delete: if isAdmin();
+      }
+    }
+
+    // 47. Feature Request Board (public read, verified create, upvote update, admin status)
+    function isValidFeatureRequest(data) {
+      return data.keys().hasAll([
+          'id', 'title', 'description', 'category', 'status',
+          'authorId', 'authorName', 'voterIds', 'voteCount', 'adminNote', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'title', 'description', 'category', 'status',
+          'authorId', 'authorName', 'voterIds', 'voteCount', 'adminNote', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        data.title is string && data.title.size() >= 3 && data.title.size() <= 120 &&
+        data.description is string && data.description.size() >= 5 && data.description.size() <= 1200 &&
+        data.category is string && data.category.size() <= 40 &&
+        data.status in ['new', 'planned', 'in_progress', 'shipped', 'declined'] &&
+        isValidId(data.authorId) &&
+        data.authorName is string && data.authorName.size() <= 60 &&
+        data.voterIds is list && data.voterIds.size() <= 1000 &&
+        data.voteCount is number && data.voteCount >= 0 && data.voteCount <= 100000 &&
+        data.adminNote is string && data.adminNote.size() <= 500 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    match /feature_requests/{requestId} {
+      allow get, list: if true;
+      allow create: if isVerifiedUser() && isNotSuspended() &&
+        isValidId(requestId) &&
+        isValidFeatureRequest(incoming()) &&
+        incoming().id == requestId &&
+        incoming().authorId == request.auth.uid &&
+        incoming().status == 'new' &&
+        incoming().adminNote == '' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isSignedIn() && isValidId(requestId) &&
+        isValidFeatureRequest(incoming()) &&
+        incoming().updatedAt == request.time &&
+        (
+          isAdmin() ||
+          (
+            incoming().diff(existing()).affectedKeys().hasOnly(['voterIds', 'voteCount', 'updatedAt']) &&
+            incoming().id == existing().id &&
+            incoming().authorId == existing().authorId
+          )
+        );
+      allow delete: if isAdmin() && isValidId(requestId);
+    }
+
+    // 48. Newsletter Campaign Drafts (strictly admin-only)
+    match /newsletter_campaigns/{campaignId} {
+      allow get, list: if isAdmin();
+      allow create, update: if isAdmin() &&
+        isValidId(campaignId) &&
+        incoming().keys().size() <= 15 &&
+        incoming().updatedAt is timestamp &&
+        incoming().updatedAt == request.time;
+      allow delete: if isAdmin() && isValidId(campaignId);
+    }
+
+    // 49. Affiliate Outbound Click Events (public create, admin-only read)
+    function isValidAffiliateClick(data) {
+      return data.keys().hasAll(['id', 'itemId', 'itemTitle', 'retailerName', 'targetUrl', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'itemId', 'itemTitle', 'retailerName', 'targetUrl', 'createdAt']) &&
+        isValidId(data.id) &&
+        data.itemId is string && data.itemId.size() <= 120 &&
+        data.itemTitle is string && data.itemTitle.size() <= 160 &&
+        data.retailerName is string && data.retailerName.size() <= 80 &&
+        data.targetUrl is string && data.targetUrl.size() <= 500 &&
+        data.createdAt is timestamp;
+    }
+
+    match /affiliate_clicks/{clickId} {
+      allow get, list: if isAdmin();
+      allow create: if isValidId(clickId) &&
+        isValidAffiliateClick(incoming()) &&
+        incoming().id == clickId &&
+        incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isAdmin() && isValidId(clickId);
+    }
+
+    // 50. Contact & Support Ticket Inbox (public create — PII isolated; admin-only read/manage)
+    function isValidSupportTicket(data) {
+      return data.keys().hasAll([
+          'id', 'kind', 'name', 'email', 'subject', 'message',
+          'pageUrl', 'status', 'adminNote', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'kind', 'name', 'email', 'subject', 'message',
+          'pageUrl', 'status', 'adminNote', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        data.kind in ['bug', 'vehicle_suggestion', 'sponsor', 'general'] &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 80 &&
+        data.email is string && data.email.size() >= 5 && data.email.size() <= 160 &&
+        data.subject is string && data.subject.size() >= 2 && data.subject.size() <= 140 &&
+        data.message is string && data.message.size() >= 5 && data.message.size() <= 3000 &&
+        data.pageUrl is string && data.pageUrl.size() <= 300 &&
+        data.status in ['open', 'in_progress', 'resolved', 'closed'] &&
+        data.adminNote is string && data.adminNote.size() <= 1000 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    match /support_tickets/{ticketId} {
+      allow get, list: if isAdmin();
+      allow create: if isValidId(ticketId) &&
+        isValidSupportTicket(incoming()) &&
+        incoming().id == ticketId &&
+        incoming().status == 'open' &&
+        incoming().adminNote == '' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isAdmin() && isValidId(ticketId) &&
+        isValidSupportTicket(incoming()) &&
+        incoming().updatedAt == request.time;
+      allow delete: if isAdmin() && isValidId(ticketId);
+    }
+
+    // 51. In-App Changelog / What's New Entries (public read published, admin write)
+    function isValidChangelogEntry(data) {
+      return data.keys().hasAll([
+          'id', 'version', 'title', 'summary', 'category',
+          'published', 'releaseDate', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'version', 'title', 'summary', 'category',
+          'published', 'releaseDate', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        data.version is string && data.version.size() >= 1 && data.version.size() <= 30 &&
+        data.title is string && data.title.size() >= 2 && data.title.size() <= 140 &&
+        data.summary is string && data.summary.size() >= 2 && data.summary.size() <= 2000 &&
+        data.category in ['feature', 'fix', 'content', 'safety'] &&
+        data.published is bool &&
+        data.releaseDate is string && data.releaseDate.size() <= 30 &&
+        data.updatedAt is timestamp;
+    }
+
+    match /changelog_entries/{entryId} {
+      allow get: if isValidId(entryId) && (resource == null || existing().published == true || isAdmin());
+      allow list: if existing().published == true || isAdmin();
+      allow create, update: if isAdmin() &&
+        isValidId(entryId) &&
+        isValidChangelogEntry(incoming()) &&
+        incoming().id == entryId &&
+        incoming().updatedAt == request.time;
+      allow delete: if isAdmin() && isValidId(entryId);
+    }
+
+    // 52. Content Revision Snapshots (strictly admin-only)
+    function isValidContentRevision(data) {
+      return data.keys().hasAll(['id', 'targetType', 'targetId', 'label', 'snapshotJson', 'savedBy', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'targetType', 'targetId', 'label', 'snapshotJson', 'savedBy', 'createdAt']) &&
+        isValidId(data.id) &&
+        data.targetType in ['guide', 'article', 'part_tool', 'diagnostic_topic', 'find_replace_batch'] &&
+        data.targetId is string && data.targetId.size() <= 120 &&
+        data.label is string && data.label.size() <= 160 &&
+        data.snapshotJson is string && data.snapshotJson.size() <= 200000 &&
+        data.savedBy is string && data.savedBy.size() <= 128 &&
+        data.createdAt is timestamp;
+    }
+
+    match /content_revisions/{revId} {
+      allow get, list: if isAdmin();
+      allow create: if isAdmin() &&
+        isValidId(revId) &&
+        isValidContentRevision(incoming()) &&
+        incoming().id == revId &&
+        incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isAdmin() && isValidId(revId);
     }
   }
 }

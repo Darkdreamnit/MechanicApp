@@ -1,6 +1,10 @@
 import type { UserPublicProfile } from '../types/repair';
 
-export const HERO_IMAGE_PATH = '/src/assets/images/hero_garage_bay_1797358223020.webp';
+export const HERO_IMAGE_PATH = '/src/assets/images/hero_workshop_redesign_1798324309227.jpg';
+export const LEGACY_HERO_IMAGE_PATH = '/src/assets/images/hero_garage_bay_1797358223020.webp';
+export const DIAGNOSTICS_IMAGE_PATH = '/src/assets/images/diagnostics_bay_1798324310215.jpg';
+export const MAINTENANCE_IMAGE_PATH = '/src/assets/images/maintenance_service_1798324311533.jpg';
+export const BRAKE_GUIDE_IMAGE_PATH = '/src/assets/images/brake_repair_guide_1798324320826.jpg';
 export const LEGACY_SEED_AUTHOR_ID = 'seed_master_arthur';
 export const ADMIN_DIYER_BIO =
   'DIYer with over 10 years experience working on multiple different types of cars, especially Audis.';

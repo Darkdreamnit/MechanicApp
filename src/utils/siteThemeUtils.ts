@@ -24,6 +24,7 @@ export function applyThemeAndAccent(mode: ThemeMode, accent: BrandAccentPreset =
   const root = document.documentElement;
   root.setAttribute('data-theme', mode);
   root.setAttribute('data-accent', accent);
+  root.classList.toggle('dark', mode === 'dark');
   root.style.colorScheme = mode;
 }
 

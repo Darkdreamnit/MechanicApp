@@ -6,6 +6,8 @@ export type ProblemCategory =
   | 'Electrical'
   | 'Brakes'
   | 'Suspension'
+  | 'Cooling Systems'
+  | 'Maintenance'
   | 'AC/Heating';
 
 export const PROBLEM_CATEGORIES: ProblemCategory[] = [
@@ -14,6 +16,8 @@ export const PROBLEM_CATEGORIES: ProblemCategory[] = [
   'Electrical',
   'Brakes',
   'Suspension',
+  'Cooling Systems',
+  'Maintenance',
   'AC/Heating',
 ];
 
@@ -133,6 +137,21 @@ export const VALIDATION_LIMITS = {
   dmBodyMax: 1000,
   dmPreviewMax: 240,
   dmContextLabelMax: 140,
+  transmissionMax: 60,
+  articleTitleMax: 160,
+  articleSlugMax: 120,
+  articleSummaryMax: 320,
+  articleBodyMax: 25000,
+  partTitleMax: 140,
+  partDescMax: 600,
+  retailerNameMax: 80,
+  retailerUrlMax: 500,
+  compatibilityNoteMax: 240,
+  newsletterEmailMax: 160,
+  collectionTitleMax: 80,
+  collectionDescMax: 240,
+  diagnosticTitleMax: 160,
+  diagnosticNotesMax: 500,
 } as const;
 
 export type SymptomTag =
@@ -236,6 +255,9 @@ export interface GarageCar {
   make: string;
   model: string;
   engine: string;
+  trim?: string;
+  transmission?: string;
+  imageUrl?: string;
   nickname: string;
   mileage: number;
   createdAt: string;
@@ -318,6 +340,12 @@ export interface GuideStep {
 export interface GuidePhoto {
   url: string;
   caption: string;
+  thumbnailUrl?: string;
+}
+
+export interface GuideFaq {
+  question: string;
+  answer: string;
 }
 
 export interface RepairGuide {
@@ -340,6 +368,15 @@ export interface RepairGuide {
   parts: string[];
   steps: GuideStep[];
   photos: GuidePhoto[];
+  safetyPrecautions?: string[];
+  commonMistakes?: string[];
+  estimatedCostMin?: number;
+  estimatedCostMax?: number;
+  faqs?: GuideFaq[];
+  linkedToolIds?: string[];
+  stepCount?: number;
+  photoCount?: number;
+  isSummaryOnly?: boolean;
   ratingSum: number;
   ratingCount: number;
   averageRating: number;
@@ -666,11 +703,21 @@ export interface UserBlock {
 
 export type ServiceType =
   | 'oil_change'
+  | 'oil_filter'
+  | 'air_filter'
+  | 'cabin_filter'
   | 'spark_plugs'
+  | 'brake_pads'
   | 'brake_fluid'
-  | 'timing_service'
+  | 'coolant'
   | 'dsg_service'
+  | 'tires'
+  | 'battery'
+  | 'belts_hoses'
+  | 'timing_service'
   | 'other';
+
+export type IntervalSource = 'general_guideline' | 'manufacturer';
 
 export interface ServicePreset {
   type: Exclude<ServiceType, 'other'>;
@@ -679,16 +726,50 @@ export interface ServicePreset {
   defaultIntervalMiles: number;
   defaultIntervalMonths: number;
   dueSoonMilesWindow: number;
+  intervalSource: IntervalSource;
+  sourceNote: string;
 }
 
 export const SERVICE_INTERVAL_PRESETS: ServicePreset[] = [
   {
     type: 'oil_change',
-    label: 'Oil & Filter Change',
+    label: 'Engine Oil Change',
     shortLabel: 'Oil Change',
     defaultIntervalMiles: 5000,
     defaultIntervalMonths: 6,
     dueSoonMilesWindow: 750,
+    intervalSource: 'general_guideline',
+    sourceNote: 'General DIY guideline — confirm exact spec in your owner’s manual.',
+  },
+  {
+    type: 'oil_filter',
+    label: 'Oil Filter Replacement',
+    shortLabel: 'Oil Filter',
+    defaultIntervalMiles: 5000,
+    defaultIntervalMonths: 6,
+    dueSoonMilesWindow: 750,
+    intervalSource: 'general_guideline',
+    sourceNote: 'Typically replaced with every oil change; verify OEM manual interval.',
+  },
+  {
+    type: 'air_filter',
+    label: 'Engine Air Filter',
+    shortLabel: 'Air Filter',
+    defaultIntervalMiles: 15000,
+    defaultIntervalMonths: 18,
+    dueSoonMilesWindow: 1500,
+    intervalSource: 'general_guideline',
+    sourceNote: 'General guideline — dusty driving requires earlier inspection.',
+  },
+  {
+    type: 'cabin_filter',
+    label: 'Cabin Air Filter',
+    shortLabel: 'Cabin Filter',
+    defaultIntervalMiles: 15000,
+    defaultIntervalMonths: 12,
+    dueSoonMilesWindow: 1500,
+    intervalSource: 'general_guideline',
+    sourceNote: 'General guideline — replace annually for airflow and allergen control.',
   },
   {
     type: 'spark_plugs',
@@ -697,6 +778,18 @@ export const SERVICE_INTERVAL_PRESETS: ServicePreset[] = [
     defaultIntervalMiles: 40000,
     defaultIntervalMonths: 48,
     dueSoonMilesWindow: 2500,
+    intervalSource: 'general_guideline',
+    sourceNote: 'Varies widely by copper, platinum, or iridium — check owner’s manual.',
+  },
+  {
+    type: 'brake_pads',
+    label: 'Brake Pads Inspection / Replace',
+    shortLabel: 'Brake Pads',
+    defaultIntervalMiles: 35000,
+    defaultIntervalMonths: 36,
+    dueSoonMilesWindow: 2500,
+    intervalSource: 'general_guideline',
+    sourceNote: 'Wear-based item — inspect pad thickness regularly regardless of mileage.',
   },
   {
     type: 'brake_fluid',
@@ -705,6 +798,58 @@ export const SERVICE_INTERVAL_PRESETS: ServicePreset[] = [
     defaultIntervalMiles: 30000,
     defaultIntervalMonths: 24,
     dueSoonMilesWindow: 2000,
+    intervalSource: 'general_guideline',
+    sourceNote: 'Time-sensitive (moisture absorption) — many OEMs specify every 2 years.',
+  },
+  {
+    type: 'coolant',
+    label: 'Coolant Drain & Fill',
+    shortLabel: 'Coolant',
+    defaultIntervalMiles: 50000,
+    defaultIntervalMonths: 60,
+    dueSoonMilesWindow: 3000,
+    intervalSource: 'general_guideline',
+    sourceNote: 'Always match exact coolant chemistry specified in your owner’s manual.',
+  },
+  {
+    type: 'dsg_service',
+    label: 'Transmission / DSG Fluid Service',
+    shortLabel: 'Transmission',
+    defaultIntervalMiles: 40000,
+    defaultIntervalMonths: 48,
+    dueSoonMilesWindow: 2500,
+    intervalSource: 'general_guideline',
+    sourceNote: 'General severe/enthusiast guideline — verify OEM interval by gearbox code.',
+  },
+  {
+    type: 'tires',
+    label: 'Tire Rotation & Tread Check',
+    shortLabel: 'Tires',
+    defaultIntervalMiles: 7500,
+    defaultIntervalMonths: 6,
+    dueSoonMilesWindow: 750,
+    intervalSource: 'general_guideline',
+    sourceNote: 'General rotation guideline — also check pressure monthly when cold.',
+  },
+  {
+    type: 'battery',
+    label: 'Battery & Charging Test',
+    shortLabel: 'Battery',
+    defaultIntervalMiles: 36000,
+    defaultIntervalMonths: 36,
+    dueSoonMilesWindow: 2500,
+    intervalSource: 'general_guideline',
+    sourceNote: 'Most 12V batteries last 3–5 years depending on climate and usage.',
+  },
+  {
+    type: 'belts_hoses',
+    label: 'Drive Belts & Hoses Inspection',
+    shortLabel: 'Belts & Hoses',
+    defaultIntervalMiles: 60000,
+    defaultIntervalMonths: 60,
+    dueSoonMilesWindow: 3000,
+    intervalSource: 'general_guideline',
+    sourceNote: 'Inspect visually for cracks, glazing, swelling, or soft spots.',
   },
   {
     type: 'timing_service',
@@ -713,14 +858,8 @@ export const SERVICE_INTERVAL_PRESETS: ServicePreset[] = [
     defaultIntervalMiles: 90000,
     defaultIntervalMonths: 84,
     dueSoonMilesWindow: 5000,
-  },
-  {
-    type: 'dsg_service',
-    label: 'DSG / Transmission Service',
-    shortLabel: 'DSG / Trans',
-    defaultIntervalMiles: 40000,
-    defaultIntervalMonths: 48,
-    dueSoonMilesWindow: 2500,
+    intervalSource: 'general_guideline',
+    sourceNote: 'Critical engine item — always follow your exact OEM schedule.',
   },
 ];
 
@@ -734,6 +873,7 @@ export interface ServiceLog {
   mileage: number;
   intervalMiles: number;
   intervalMonths: number;
+  intervalSource?: IntervalSource;
   serviceDate: string;
   costDollars: number;
   notes: string;
@@ -969,3 +1109,130 @@ export interface SignupEvent {
   createdAt: string;
   updatedAt: string;
 }
+
+export type ArticleCategory =
+  | 'Beginner Mechanic Tips'
+  | 'Car Maintenance'
+  | 'Engine Knowledge'
+  | 'Electrical Systems'
+  | 'Brake Systems'
+  | 'Automotive Diagnostics'
+  | 'Buying and Selling Vehicles'
+  | 'Saving Money on Repairs'
+  | 'Automotive Tools'
+  | 'Common Mechanical Problems';
+
+export const ARTICLE_CATEGORIES: ArticleCategory[] = [
+  'Beginner Mechanic Tips',
+  'Car Maintenance',
+  'Engine Knowledge',
+  'Electrical Systems',
+  'Brake Systems',
+  'Automotive Diagnostics',
+  'Buying and Selling Vehicles',
+  'Saving Money on Repairs',
+  'Automotive Tools',
+  'Common Mechanical Problems',
+];
+
+export interface Article {
+  id: string;
+  slug: string;
+  title: string;
+  category: ArticleCategory;
+  summary: string;
+  body: string;
+  imageUrl: string;
+  readingMinutes: number;
+  authorId: string;
+  authorName: string;
+  published: boolean;
+  featured: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type PartToolCategory =
+  | 'Common Tools'
+  | 'Diagnostic Scanners'
+  | 'Replacement Parts'
+  | 'Maintenance Supplies'
+  | 'Safety Equipment'
+  | 'Specialty Tools';
+
+export const PART_TOOL_CATEGORIES: PartToolCategory[] = [
+  'Common Tools',
+  'Diagnostic Scanners',
+  'Replacement Parts',
+  'Maintenance Supplies',
+  'Safety Equipment',
+  'Specialty Tools',
+];
+
+export interface PartToolItem {
+  id: string;
+  title: string;
+  category: PartToolCategory;
+  description: string;
+  imageUrl: string;
+  retailerName: string;
+  retailerUrl: string;
+  isAffiliate: boolean;
+  compatibilityNote: string;
+  published: boolean;
+  createdBy: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface NewsletterSubscriber {
+  id: string;
+  email: string;
+  source: string;
+  createdAt: string;
+}
+
+export interface SavedDiagnostic {
+  id: string;
+  ownerId: string;
+  garageCarId: string;
+  vehicleLabel: string;
+  query: string;
+  title: string;
+  severity: ProblemSeverity;
+  dtcCode: string;
+  summary: string;
+  possibleCauses: string[];
+  notes: string;
+  createdAt: string;
+}
+
+export interface UserCollection {
+  id: string;
+  ownerId: string;
+  title: string;
+  description: string;
+  guideIds: string[];
+  articleIds: string[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface UserNotificationPrefs {
+  uid: string;
+  upcomingMaintenance: boolean;
+  savedGuideUpdates: boolean;
+  communityReplies: boolean;
+  newTutorials: boolean;
+  accountActivity: boolean;
+  updatedAt: string;
+}
+
+export interface AnalyticsEvent {
+  id: string;
+  eventType: 'guide_view' | 'article_view' | 'search' | 'page_view';
+  targetId: string;
+  label: string;
+  createdAt: string;
+}
+

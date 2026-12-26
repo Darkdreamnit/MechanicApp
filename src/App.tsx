@@ -57,6 +57,57 @@ const StartMessageModal = lazy(() =>
   import('./components/StartMessageModal').then((m) => ({ default: m.StartMessageModal })),
 );
 import type { StartMessageTarget } from './components/StartMessageModal';
+const DiagnosticCenterView = lazy(() =>
+  import('./components/DiagnosticCenterView').then((m) => ({ default: m.DiagnosticCenterView })),
+);
+const MaintenanceCenterView = lazy(() =>
+  import('./components/MaintenanceCenterView').then((m) => ({ default: m.MaintenanceCenterView })),
+);
+const LearningCenterView = lazy(() =>
+  import('./components/LearningCenterView').then((m) => ({ default: m.LearningCenterView })),
+);
+const PartsToolsView = lazy(() =>
+  import('./components/PartsToolsView').then((m) => ({ default: m.PartsToolsView })),
+);
+const GlobalSearchModal = lazy(() =>
+  import('./components/GlobalSearchModal').then((m) => ({ default: m.GlobalSearchModal })),
+);
+import { HomeLandingSections } from './components/HomeLandingSections';
+import {
+  fetchPublishedArticles,
+  fetchPublishedPartsTools,
+} from './services/platformService';
+import {
+  fetchPlatformConfig,
+  fetchUrlRedirects,
+  getCachedPlatformConfig,
+} from './services/adminSuiteService';
+import {
+  getCachedObdOverridesSync,
+  getCachedSeoOverridesSync,
+  getLiveObdOverrides,
+  getLiveSeoOverrides,
+  subscribeOverrideUpdates,
+} from './services/liveOverridesService';
+import {
+  DEFAULT_PLATFORM_CONFIG,
+  type ObdOverrideDoc,
+  type PlatformConfig,
+  type SeoOverride,
+} from './types/adminControls';
+import { TargetedAnnouncementsBar } from './components/CommunityHubWidgets';
+const MaintenanceGateScreen = lazy(() =>
+  import('./components/MaintenanceGateScreen').then((m) => ({ default: m.MaintenanceGateScreen })),
+);
+const SupportContactModal = lazy(() =>
+  import('./components/SupportContactModal').then((m) => ({ default: m.SupportContactModal })),
+);
+const ChangelogModal = lazy(() =>
+  import('./components/CommunityHubWidgets').then((m) => ({ default: m.ChangelogModal })),
+);
+const LegalReacceptModal = lazy(() =>
+  import('./components/CommunityHubWidgets').then((m) => ({ default: m.LegalReacceptModal })),
+);
 import { AuthProvider, useAuth } from './context/AuthContext';
 import {
   addCarToMyGarage,
@@ -160,6 +211,8 @@ import type {
   VehicleFollow,
   ViewAsRoleState,
   WalletSavingsSummary,
+  Article,
+  PartToolItem,
 } from './types/repair';
 
 const EMPTY_WALLET_SUMMARY: WalletSavingsSummary = {
@@ -365,6 +418,56 @@ function WrenchItGuideShell() {
   const [hasSavedLastVehicle, setHasSavedLastVehicle] = useState<boolean>(() =>
     Boolean(readLastSavedVehicleId()),
   );
+  const [articles, setArticles] = useState<Article[]>([]);
+  const [articlesLoaded, setArticlesLoaded] = useState(false);
+  const [partsTools, setPartsTools] = useState<PartToolItem[]>([]);
+  const [partsToolsLoaded, setPartsToolsLoaded] = useState(false);
+  const [globalSearchOpen, setGlobalSearchOpen] = useState(false);
+  const [activeDiagnosticTopicId, setActiveDiagnosticTopicId] = useState<string | null>(null);
+  const [activeArticleSlug, setActiveArticleSlug] = useState<string | null>(() => {
+    if (typeof window === 'undefined') return null;
+    const match = window.location.pathname.match(/^\/tips\/([^/]+)\/?$/);
+    return match ? decodeURIComponent(match[1]) : null;
+  });
+  const [selectedMaintenanceCarId, setSelectedMaintenanceCarId] = useState<string>('');
+
+  useEffect(() => {
+    let active = true;
+    fetchPublishedArticles(40)
+      .then((list) => {
+        if (active) setArticles(list);
+      })
+      .finally(() => {
+        if (active) setArticlesLoaded(true);
+      });
+    fetchPublishedPartsTools(80)
+      .then((list) => {
+        if (active) setPartsTools(list);
+      })
+      .finally(() => {
+        if (active) setPartsToolsLoaded(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    function handleKeyDown(e: KeyboardEvent) {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setGlobalSearchOpen((open) => !open);
+      }
+    }
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, []);
+
+  useEffect(() => {
+    if (!selectedMaintenanceCarId && garageCars.length > 0) {
+      setSelectedMaintenanceCarId(garageCars[0].id);
+    }
+  }, [garageCars, selectedMaintenanceCarId]);
 
   const effectiveSiteSettings = useMemo(
     () => computeEffectiveSiteSettings(siteSettings),
@@ -443,7 +546,28 @@ function WrenchItGuideShell() {
       const data = await fetchCatalogData();
       setVehicles(data.vehicles);
       setProblems(data.problems);
-      setGuides(data.guides);
+      setGuides((prev) => {
+        const fullById = new Map<string, RepairGuide>();
+        for (const existing of prev) {
+          if (!existing.isSummaryOnly) fullById.set(existing.id, existing);
+        }
+        return data.guides.map((g) => {
+          if (!g.isSummaryOnly) return g;
+          const hydrated = fullById.get(g.id);
+          if (!hydrated) return g;
+          return {
+            ...hydrated,
+            ratingSum: g.ratingSum,
+            ratingCount: g.ratingCount,
+            averageRating: g.averageRating,
+            helpfulCount: g.helpfulCount,
+            commentCount: g.commentCount,
+            isVerifiedGuide: g.isVerifiedGuide,
+            stepCount: g.stepCount ?? hydrated.steps.length,
+            photoCount: g.photoCount ?? hydrated.photos.length,
+          };
+        });
+      });
       saveCatalogOfflineSnapshot({
         vehicles: data.vehicles,
         problems: data.problems,
@@ -452,9 +576,23 @@ function WrenchItGuideShell() {
       for (const guide of data.guides) {
         syncSavedOfflineGuideIfPresent(guide);
       }
-      setActiveGuide((prev) =>
-        prev ? data.guides.find((g) => g.id === prev.id) || prev : null,
-      );
+      setActiveGuide((prev) => {
+        if (!prev) return null;
+        const latest = data.guides.find((g) => g.id === prev.id);
+        if (!latest) return prev;
+        if (latest.isSummaryOnly && !prev.isSummaryOnly) {
+          return {
+            ...prev,
+            ratingSum: latest.ratingSum,
+            ratingCount: latest.ratingCount,
+            averageRating: latest.averageRating,
+            helpfulCount: latest.helpfulCount,
+            commentCount: latest.commentCount,
+            isVerifiedGuide: latest.isVerifiedGuide,
+          };
+        }
+        return latest;
+      });
       setSelectedVehicleId((prev) => {
         if (prev && data.vehicles.some((v) => v.id === prev)) return prev;
         if (prev && !data.vehicles.some((v) => v.id === prev)) {
@@ -767,11 +905,15 @@ function WrenchItGuideShell() {
   useEffect(() => {
     if (!pendingGuideId) return;
     const matched = guides.find((g) => g.id === pendingGuideId);
-    if (matched) {
+    if (matched && !matched.isSummaryOnly) {
       setActiveGuide(matched);
       setActiveTab('guides');
       setPendingGuideId(null);
       return;
+    }
+    if (matched && matched.isSummaryOnly) {
+      setActiveGuide(matched);
+      setActiveTab('guides');
     }
     if (loadingCatalog) return;
     let cancelled = false;
@@ -780,7 +922,9 @@ function WrenchItGuideShell() {
         if (cancelled) return;
         if (fetched) {
           setGuides((prev) =>
-            prev.some((g) => g.id === fetched.id) ? prev : [fetched, ...prev],
+            prev.some((g) => g.id === fetched.id)
+              ? prev.map((g) => (g.id === fetched.id ? fetched : g))
+              : [fetched, ...prev],
           );
           setActiveGuide(fetched);
           setActiveTab('guides');
@@ -843,6 +987,22 @@ function WrenchItGuideShell() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
+  function hydrateGuideInBackground(guideId: string) {
+    fetchGuideById(guideId)
+      .then((fetched) => {
+        if (!fetched) return;
+        setGuides((prev) =>
+          prev.some((g) => g.id === fetched.id)
+            ? prev.map((g) => (g.id === fetched.id ? fetched : g))
+            : [fetched, ...prev],
+        );
+        setActiveGuide((prev) => (prev && prev.id === fetched.id ? fetched : prev));
+      })
+      .catch(() => {
+        // Offline or transient read failure; keep summary shell visible
+      });
+  }
+
   function openGuidePage(guide: RepairGuide) {
     setLegalPage(null);
     setActiveGuide(guide);
@@ -850,6 +1010,33 @@ function WrenchItGuideShell() {
     setActiveTab('guides');
     pushPath(buildGuidePath(guide.id));
     window.scrollTo({ top: 0, behavior: 'smooth' });
+    if (guide.isSummaryOnly) {
+      hydrateGuideInBackground(guide.id);
+    }
+  }
+
+  async function openEditGuideModal(guide: RepairGuide) {
+    if (!guide.isSummaryOnly) {
+      setEditingGuide(guide);
+      setPostModalOpen(true);
+      return;
+    }
+    try {
+      const fetched = await fetchGuideById(guide.id);
+      if (fetched) {
+        setGuides((prev) =>
+          prev.some((g) => g.id === fetched.id)
+            ? prev.map((g) => (g.id === fetched.id ? fetched : g))
+            : [fetched, ...prev],
+        );
+        setEditingGuide(fetched);
+      } else {
+        setEditingGuide(guide);
+      }
+      setPostModalOpen(true);
+    } catch {
+      notify('Could not load the full guide to edit.');
+    }
   }
 
   function openVehiclePage(vehicleId: string) {
@@ -1521,25 +1708,114 @@ function WrenchItGuideShell() {
   const selectedVehicleObj =
     vehicles.find((v) => v.id === selectedVehicleId) || null;
 
+  const [platformConfig, setPlatformConfig] = useState<PlatformConfig>(
+    () => getCachedPlatformConfig() || DEFAULT_PLATFORM_CONFIG,
+  );
+  const [seoOverrides, setSeoOverrides] = useState<SeoOverride[]>(() =>
+    getCachedSeoOverridesSync(),
+  );
+  const [obdOverrides, setObdOverrides] = useState<ObdOverrideDoc[]>(() =>
+    getCachedObdOverridesSync(),
+  );
+  const [supportModalOpen, setSupportModalOpen] = useState(false);
+  const [changelogModalOpen, setChangelogModalOpen] = useState(false);
+  const [legalAcceptedIso, setLegalAcceptedIso] = useState<string>(() => {
+    try {
+      return window.localStorage.getItem('wrenchit_legal_accepted_iso_v1') || '';
+    } catch {
+      return '';
+    }
+  });
+
+  const activeArticleObj = useMemo(() => {
+    if (!activeArticleSlug) return null;
+    return (
+      articles.find((a) => a.slug === activeArticleSlug || a.id === activeArticleSlug) || null
+    );
+  }, [articles, activeArticleSlug]);
+
   useEffect(() => {
     syncDocumentSeo({
       tab: activeTab,
       legalPage,
       activeGuide,
+      activeArticle: activeArticleObj,
       selectedVehicle: selectedVehicleObj,
       selectedVehicleFromUrl,
       problems,
       activeObdCode,
+      seoOverrides,
+      obdOverrides,
+      branding: platformConfig.branding,
     });
   }, [
     activeTab,
     legalPage,
     activeGuide,
+    activeArticleObj,
     selectedVehicleObj,
     selectedVehicleFromUrl,
     problems,
     activeObdCode,
+    seoOverrides,
+    obdOverrides,
+    platformConfig.branding,
   ]);
+
+  useEffect(() => {
+    let active = true;
+    void fetchPlatformConfig(false).then((cfg) => {
+      if (active) setPlatformConfig(cfg);
+    });
+    const loadSeo = (force = false) => {
+      void getLiveSeoOverrides(force).then((rows) => {
+        if (active) setSeoOverrides(rows);
+      });
+    };
+    const loadObd = (force = false) => {
+      void getLiveObdOverrides(force).then((rows) => {
+        if (active) setObdOverrides(rows);
+      });
+    };
+    loadSeo(false);
+    // Load OBD overrides eagerly only when viewing an OBD-II route (otherwise cached/on demand)
+    if (activeTab === 'obd-codes' || activeObdCode) {
+      loadObd(false);
+    }
+    const unsubSeo = subscribeOverrideUpdates('seo_overrides', () => loadSeo(true));
+    const unsubObd = subscribeOverrideUpdates('obd_overrides', () => loadObd(true));
+    // Check client-side 301/302 URL redirects on initial path
+    const curPath = typeof window !== 'undefined' ? window.location.pathname : '/';
+    if (curPath && curPath !== '/') {
+      void fetchUrlRedirects().then((rules) => {
+        if (!active) return;
+        const match = rules.find((r) => r.enabled && r.fromPath === curPath);
+        if (match && match.toPath) {
+          if (/^https?:\/\//i.test(match.toPath)) {
+            window.location.replace(match.toPath);
+          } else {
+            window.history.replaceState({}, '', match.toPath.startsWith('/') ? match.toPath : `/${match.toPath}`);
+          }
+        }
+      });
+    }
+    return () => {
+      active = false;
+      unsubSeo();
+      unsubObd();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (activeTab !== 'obd-codes' && !activeObdCode) return;
+    let active = true;
+    void getLiveObdOverrides(false).then((rows) => {
+      if (active) setObdOverrides(rows);
+    });
+    return () => {
+      active = false;
+    };
+  }, [activeTab, activeObdCode]);
 
   const previewActive = isAdmin && viewAsRole.mode !== 'off';
   const effectiveIsSignedIn = previewActive
@@ -1550,8 +1826,41 @@ function WrenchItGuideShell() {
     ? viewAsRole.mode === 'moderator'
     : isModerator;
 
+  const showMaintenanceGate =
+    Boolean(platformConfig.maintenanceMode?.enabled) && !isAdmin;
+
+  const needsLegalReaccept =
+    Boolean(firebaseUser) &&
+    Boolean(platformConfig.legalVersions?.forceReacceptAfterIso) &&
+    legalAcceptedIso < platformConfig.legalVersions.forceReacceptAfterIso;
+
+  if (showMaintenanceGate) {
+    return (
+      <Suspense fallback={<div className="min-h-screen bg-[#0B0D10]" />}>
+        <MaintenanceGateScreen
+          config={platformConfig.maintenanceMode}
+          siteName={platformConfig.branding?.siteName || 'WrenchItGuide'}
+          onAdminSignIn={() => setAuthModalOpen(true)}
+        />
+        {authModalOpen && (
+          <AuthModal
+            open={authModalOpen}
+            onClose={() => setAuthModalOpen(false)}
+            onOpenLegalPage={openLegalPage}
+          />
+        )}
+      </Suspense>
+    );
+  }
+
   return (
     <div className="min-h-screen bg-[#0B0D10] text-slate-100 flex flex-col pb-24 md:pb-0 print:pb-0 print:bg-white print:text-slate-900">
+      <TargetedAnnouncementsBar
+        activeTab={activeTab}
+        isSignedIn={effectiveIsSignedIn}
+        isAdmin={effectiveIsAdmin}
+        onNavigate={(tab) => handleNavigate(tab as ActiveTab)}
+      />
       {previewActive && (
         <div className="bg-orange-500/20 border-b border-orange-500/40 px-4 py-2 text-xs text-orange-100 flex flex-wrap items-center justify-between gap-2 print:hidden">
           <div className="flex items-center gap-2 font-semibold">
@@ -1581,6 +1890,7 @@ function WrenchItGuideShell() {
         activeTab={activeTab}
         onNavigate={handleNavigate}
         onPrimaryAction={handleHeaderPrimaryAction}
+        onOpenSearch={() => setGlobalSearchOpen(true)}
         isSignedIn={effectiveIsSignedIn}
         isAdmin={effectiveIsAdmin}
         isModerator={effectiveIsModerator}
@@ -1967,6 +2277,37 @@ function WrenchItGuideShell() {
                 </section>
               );
             })()}
+
+            <HomeLandingSections
+              articles={articles}
+              helpQuestions={helpQuestions}
+              onNavigate={handleNavigate}
+              onOpenArticle={(article) => {
+                setActiveArticleSlug(article.slug || article.id);
+                setActiveTab('tips');
+                pushPath(`/tips/${encodeURIComponent(article.slug || article.id)}`);
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }}
+              onOpenDiagnosticTopic={(topicId) => {
+                setActiveDiagnosticTopicId(topicId);
+                setActiveTab('diagnostics');
+                pushPath('/diagnostics');
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }}
+              onOpenQuestion={(questionId) => {
+                setFocusedHelpQuestionId(questionId);
+                setActiveTab('needs-help');
+                pushPath('/needs-help');
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }}
+              homepageSections={platformConfig.homepageSections}
+              sponsorSlots={platformConfig.adSlots}
+              pollsEnabled={platformConfig.featureFlags.pollsAndRequests}
+              newsletterEnabled={platformConfig.featureFlags.newsletter}
+              userId={firebaseUser?.uid}
+              username={profile?.username || firebaseUser?.displayName || undefined}
+              onRequireSignIn={() => setAuthModalOpen(true)}
+            />
           </div>
         ) : (
           <Suspense
@@ -1977,7 +2318,100 @@ function WrenchItGuideShell() {
               </div>
             }
           >
-            {activeTab === 'obd-codes' ? (
+            {activeTab === 'diagnostics' ? (
+              <DiagnosticCenterView
+                vehicles={vehicles}
+                guides={guides}
+                garageCars={garageCars}
+                currentUserId={firebaseUser?.uid || null}
+                initialTopicId={activeDiagnosticTopicId}
+                onClearInitialTopic={() => setActiveDiagnosticTopicId(null)}
+                onOpenGuide={openGuidePage}
+                onOpenObdCode={(code) => {
+                  setActiveObdCode(code);
+                  setActiveTab('obd-codes');
+                  pushPath(buildObdCodePath(code));
+                  window.scrollTo({ top: 0, behavior: 'smooth' });
+                }}
+                onRequireAuth={() => setAuthModalOpen(true)}
+                onSavedToGarage={() => notify('Diagnostic saved to My Garage.')}
+              />
+            ) : activeTab === 'maintenance' ? (
+              <MaintenanceCenterView
+                isSignedIn={effectiveIsSignedIn}
+                isEmailVerified={Boolean(firebaseUser?.emailVerified)}
+                garageCars={garageCars}
+                selectedCarId={selectedMaintenanceCarId || garageCars[0]?.id || ''}
+                onSelectCar={setSelectedMaintenanceCarId}
+                serviceLogs={serviceLogs}
+                catalogVehicles={vehicles}
+                problems={problems}
+                guides={guides}
+                onCreateLog={async (car, payload) => {
+                  if (!firebaseUser) {
+                    setAuthModalOpen(true);
+                    return;
+                  }
+                  const created = await createServiceLog(firebaseUser.uid, car, payload);
+                  setServiceLogs((prev) => [created, ...prev]);
+                  if (created.mileage > car.mileage) {
+                    const synced = await updateGarageCarMileage(car.id, created.mileage);
+                    setGarageCars((prev) =>
+                      prev.map((c) => (c.id === car.id ? { ...c, mileage: synced } : c)),
+                    );
+                  }
+                  notify(`Logged "${created.title}".`);
+                }}
+                onUpdateLog={async (logId, car, payload) => {
+                  const updated = await updateServiceLog(logId, payload);
+                  setServiceLogs((prev) =>
+                    prev.map((l) => (l.id === logId ? { ...l, ...updated } : l)),
+                  );
+                  if (updated.mileage > car.mileage) {
+                    const synced = await updateGarageCarMileage(car.id, updated.mileage);
+                    setGarageCars((prev) =>
+                      prev.map((c) => (c.id === car.id ? { ...c, mileage: synced } : c)),
+                    );
+                  }
+                  notify(`Updated "${updated.title}".`);
+                }}
+                onDeleteLog={async (logId) => {
+                  await deleteServiceLog(logId);
+                  setServiceLogs((prev) => prev.filter((l) => l.id !== logId));
+                  notify('Service entry deleted.');
+                }}
+                onOpenGuide={openGuidePage}
+                onOpenProblemGuides={(_vehicleId, prob) => {
+                  setSelectedProblem(prob);
+                  setActiveGuide(null);
+                  setActiveTab('guides');
+                  pushPath('/guides');
+                }}
+                onOpenVehicleProblems={(vehicleId) => openVehiclePage(vehicleId)}
+                onOpenGarage={() => handleNavigate('garage')}
+                onRequireAuth={() => setAuthModalOpen(true)}
+              />
+            ) : activeTab === 'tips' ? (
+              <LearningCenterView
+                articles={articles}
+                loading={!articlesLoaded}
+                initialSlug={activeArticleSlug}
+                onSelectArticleSlug={(slug) => {
+                  setActiveArticleSlug(slug);
+                  pushPath(slug ? `/tips/${encodeURIComponent(slug)}` : '/tips');
+                  window.scrollTo({ top: 0, behavior: 'smooth' });
+                }}
+                isAdmin={effectiveIsAdmin}
+                onOpenAdminArticles={() => handleNavigate('admin')}
+              />
+            ) : activeTab === 'parts-tools' ? (
+              <PartsToolsView
+                items={partsTools}
+                loading={!partsToolsLoaded}
+                isAdmin={effectiveIsAdmin}
+                onOpenAdminPartsTools={() => handleNavigate('admin')}
+              />
+            ) : activeTab === 'obd-codes' ? (
               <ObdCodeLookupView
             vehicles={vehicles}
             problems={problems}
@@ -2029,8 +2463,7 @@ function WrenchItGuideShell() {
               }}
               onSaveGuideSections={handleEditGuideSubmit}
               onEditGuide={(g) => {
-                setEditingGuide(g);
-                setPostModalOpen(true);
+                void openEditGuideModal(g);
               }}
               onDeleteGuide={handleDeleteGuide}
               onOpenAuthorProfile={(uid) => {
@@ -2058,6 +2491,7 @@ function WrenchItGuideShell() {
               onNavigateNeedsHelp={() => handleNavigate('needs-help')}
               onMessageAuthor={handleMessageAuthor}
               mentionCandidates={mentionCandidates}
+              loadingFullGuide={Boolean(activeGuide.isSummaryOnly)}
             />
           ) : (
             <GuideListView
@@ -2069,8 +2503,7 @@ function WrenchItGuideShell() {
               onOpenGuide={openGuidePage}
               isAdmin={isAdmin}
               onEditGuide={(g) => {
-                setEditingGuide(g);
-                setPostModalOpen(true);
+                void openEditGuideModal(g);
               }}
               onOpenAuthorProfile={(uid) => {
                 setViewingProfileUid(uid);
@@ -2246,8 +2679,7 @@ function WrenchItGuideShell() {
             onBackToOwnProfile={() => setViewingProfileUid(null)}
             onOpenGuide={openGuidePage}
             onEditGuide={(g) => {
-              setEditingGuide(g);
-              setPostModalOpen(true);
+              void openEditGuideModal(g);
             }}
             onDeleteGuide={handleDeleteGuide}
             onRequireAuth={() => setAuthModalOpen(true)}
@@ -2290,8 +2722,7 @@ function WrenchItGuideShell() {
             onRefreshSettings={loadSettings}
             onOpenGuide={openGuidePage}
             onEditGuide={(g) => {
-              setEditingGuide(g);
-              setPostModalOpen(true);
+              void openEditGuideModal(g);
             }}
             onOpenModeratorTools={() => handleNavigate('moderate')}
             viewAsRole={viewAsRole}
@@ -2351,6 +2782,42 @@ function WrenchItGuideShell() {
               className="hover:text-slate-300 transition-colors"
             >
               OBD2 Codes
+            </a>
+            <a
+              href="/diagnostics"
+              onClick={(e) => {
+                if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey && e.button === 0) {
+                  e.preventDefault();
+                  handleNavigate('diagnostics');
+                }
+              }}
+              className="hover:text-slate-300 transition-colors"
+            >
+              Diagnostics
+            </a>
+            <a
+              href="/tips"
+              onClick={(e) => {
+                if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey && e.button === 0) {
+                  e.preventDefault();
+                  handleNavigate('tips');
+                }
+              }}
+              className="hover:text-slate-300 transition-colors"
+            >
+              Automotive Tips
+            </a>
+            <a
+              href="/parts-tools"
+              onClick={(e) => {
+                if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey && e.button === 0) {
+                  e.preventDefault();
+                  handleNavigate('parts-tools');
+                }
+              }}
+              className="hover:text-slate-300 transition-colors"
+            >
+              Parts &amp; Tools
             </a>
             <a
               href="/guides"
@@ -2419,6 +2886,22 @@ function WrenchItGuideShell() {
             >
               Privacy Policy
             </a>
+            {platformConfig.featureFlags.supportInbox && (
+              <button
+                type="button"
+                onClick={() => setSupportModalOpen(true)}
+                className="hover:text-slate-300 transition-colors cursor-pointer"
+              >
+                Contact &amp; Support
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setChangelogModalOpen(true)}
+              className="hover:text-slate-300 transition-colors cursor-pointer"
+            >
+              What&apos;s New
+            </button>
             <button
               type="button"
               onClick={() => setManualTourOpen(true)}
@@ -2520,6 +3003,93 @@ function WrenchItGuideShell() {
                   ? `Message request sent to ${startMessageTarget.recipient.username}.`
                   : `Message sent to ${startMessageTarget.recipient.username}.`,
               );
+            }}
+          />
+        </Suspense>
+      )}
+      {globalSearchOpen && (
+        <Suspense fallback={null}>
+          <GlobalSearchModal
+            open={globalSearchOpen}
+            onClose={() => setGlobalSearchOpen(false)}
+            guides={guides}
+            articles={articles}
+            vehicles={vehicles}
+            partsTools={partsTools}
+            helpQuestions={helpQuestions}
+            onOpenGuide={(g) => {
+              setGlobalSearchOpen(false);
+              openGuidePage(g);
+            }}
+            onOpenArticle={(article) => {
+              setGlobalSearchOpen(false);
+              setActiveArticleSlug(article.slug || article.id);
+              setActiveTab('tips');
+              pushPath(`/tips/${encodeURIComponent(article.slug || article.id)}`);
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
+            onOpenVehicle={(vehicleId) => {
+              setGlobalSearchOpen(false);
+              openVehiclePage(vehicleId);
+            }}
+            onOpenObdCode={(code) => {
+              setGlobalSearchOpen(false);
+              setActiveObdCode(code);
+              setActiveTab('obd-codes');
+              pushPath(buildObdCodePath(code));
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
+            onOpenDiagnosticTopic={(topicId) => {
+              setGlobalSearchOpen(false);
+              setActiveDiagnosticTopicId(topicId);
+              setActiveTab('diagnostics');
+              pushPath('/diagnostics');
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
+            onOpenPartsTools={() => {
+              setGlobalSearchOpen(false);
+              handleNavigate('parts-tools');
+            }}
+            onOpenQuestion={(questionId) => {
+              setGlobalSearchOpen(false);
+              setFocusedHelpQuestionId(questionId);
+              setActiveTab('needs-help');
+              pushPath('/needs-help');
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
+          />
+        </Suspense>
+      )}
+      {supportModalOpen && (
+        <Suspense fallback={null}>
+          <SupportContactModal
+            open={supportModalOpen}
+            onClose={() => setSupportModalOpen(false)}
+            defaultEmail={firebaseUser?.email || ''}
+            defaultName={profile?.username || firebaseUser?.displayName || ''}
+          />
+        </Suspense>
+      )}
+      {changelogModalOpen && (
+        <Suspense fallback={null}>
+          <ChangelogModal
+            open={changelogModalOpen}
+            onClose={() => setChangelogModalOpen(false)}
+          />
+        </Suspense>
+      )}
+      {needsLegalReaccept && (
+        <Suspense fallback={null}>
+          <LegalReacceptModal
+            legal={platformConfig.legalVersions}
+            onAccept={() => {
+              const nowIso = new Date().toISOString();
+              setLegalAcceptedIso(nowIso);
+              try {
+                window.localStorage.setItem('wrenchit_legal_accepted_iso_v1', nowIso);
+              } catch {
+                // ignore
+              }
             }}
           />
         </Suspense>

@@ -10,6 +10,11 @@ import {
   X,
 } from 'lucide-react';
 import {
+  getLiveObdOverrides,
+  subscribeOverrideUpdates,
+} from '../services/liveOverridesService';
+import type { ObdOverrideDoc } from '../types/adminControls';
+import {
   OBD_CODE_DICTIONARY,
   type Problem,
   PROBLEM_CATEGORIES,
@@ -106,10 +111,44 @@ export function ObdCodeLookupView({
   const [codeQuery, setCodeQuery] = useState(initialCodeQuery || '');
   const [systemFilter, setSystemFilter] = useState<CodeSystemFilter>('All');
   const [vehicleFilterId, setVehicleFilterId] = useState<string>('all');
+  const [obdOverrides, setObdOverrides] = useState<ObdOverrideDoc[]>([]);
 
   useEffect(() => {
     setCodeQuery(initialCodeQuery || '');
   }, [initialCodeQuery]);
+
+  useEffect(() => {
+    let active = true;
+    const loadOverrides = (force = false) => {
+      void getLiveObdOverrides(force).then((rows) => {
+        if (active) setObdOverrides(rows);
+      });
+    };
+    loadOverrides(false);
+    const unsub = subscribeOverrideUpdates('obd_overrides', () => loadOverrides(true));
+    return () => {
+      active = false;
+      unsub();
+    };
+  }, []);
+
+  const overrideByCode = useMemo(() => {
+    const map = new Map<string, ObdOverrideDoc>();
+    for (const ov of obdOverrides) {
+      if (ov.code) map.set(ov.code.toUpperCase(), ov);
+    }
+    return map;
+  }, [obdOverrides]);
+
+  const mergedDict = useMemo(() => {
+    const dict: Record<string, string> = { ...OBD_CODE_DICTIONARY };
+    for (const ov of obdOverrides) {
+      if (ov.code && ov.title) {
+        dict[ov.code.toUpperCase()] = ov.title;
+      }
+    }
+    return dict;
+  }, [obdOverrides]);
 
   // Optional modal to log an uncatalogued code onto the active vehicle
   const [showLogModal, setShowLogModal] = useState(false);
@@ -146,7 +185,7 @@ export function ObdCodeLookupView({
       }
     >();
 
-    for (const [code, description] of Object.entries(OBD_CODE_DICTIONARY)) {
+    for (const [code, description] of Object.entries(mergedDict)) {
       map.set(code.toUpperCase(), {
         code: code.toUpperCase(),
         description,
@@ -194,7 +233,7 @@ export function ObdCodeLookupView({
         }
         return a.code.localeCompare(b.code);
       });
-  }, [problems, vehicleFilterId, systemFilter, codeQuery]);
+  }, [mergedDict, problems, vehicleFilterId, systemFilter, codeQuery]);
 
   const matchedProblemsForActiveCode = useMemo(() => {
     if (!activeDtcToken) return [];
@@ -345,8 +384,8 @@ export function ObdCodeLookupView({
     const clean = prefillCode.trim().toUpperCase();
     setLogCodes(clean);
     setLogTitle(
-      OBD_CODE_DICTIONARY[clean]
-        ? `${OBD_CODE_DICTIONARY[clean]} (${clean})`
+      mergedDict[clean]
+        ? `${mergedDict[clean]} (${clean})`
         : '',
     );
     setLogSymptoms('');
@@ -405,7 +444,7 @@ export function ObdCodeLookupView({
           </div>
 
           <div className="flex flex-wrap items-center gap-4 text-xs sm:text-sm text-slate-400 tabular-nums shrink-0">
-            <span>{Object.keys(OBD_CODE_DICTIONARY).length} standard codes</span>
+            <span>{Object.keys(mergedDict).length} standard codes</span>
             <span aria-hidden="true">·</span>
             <span>{totalMappedIssues} catalog issues mapped</span>
           </div>
@@ -516,7 +555,7 @@ export function ObdCodeLookupView({
                 <span className="text-xs text-slate-400">{getSystemLabel(activeDtcToken)}</span>
               </div>
               <h2 className="text-lg sm:text-xl font-semibold text-white">
-                {OBD_CODE_DICTIONARY[activeDtcToken] || 'Extended / Manufacturer-Specific Trouble Code'}
+                {mergedDict[activeDtcToken] || 'Extended / Manufacturer-Specific Trouble Code'}
               </h2>
               <p className="text-xs sm:text-sm text-slate-400">
                 {matchedProblemsForActiveCode.length > 0
@@ -544,6 +583,66 @@ export function ObdCodeLookupView({
               </button>
             </div>
           </div>
+
+          {(() => {
+            const ov = overrideByCode.get(activeDtcToken);
+            if (!ov) return null;
+            const sevColor =
+              ov.severity === 'Safety Critical'
+                ? 'text-rose-400 bg-rose-500/10 border-rose-500/30'
+                : ov.severity === 'High'
+                  ? 'text-amber-400 bg-amber-500/10 border-amber-500/30'
+                  : ov.severity === 'Low'
+                    ? 'text-emerald-400 bg-emerald-500/10 border-emerald-500/30'
+                    : 'text-blue-400 bg-blue-500/10 border-blue-500/30';
+            return (
+              <div className="rounded-xl bg-[#0B0D10] border border-white/10 p-4 sm:p-5 space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-slate-300">
+                    Technical Summary · {ov.system || 'Powertrain'}
+                  </span>
+                  <span className={`px-2.5 py-1 rounded-lg border text-[11px] font-semibold ${sevColor}`}>
+                    {ov.severity}
+                  </span>
+                </div>
+                {ov.summary && (
+                  <p className="text-sm text-slate-200 leading-relaxed">{ov.summary}</p>
+                )}
+                {(ov.causes.length > 0 || ov.nextSteps.length > 0) && (
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2 border-t border-white/10">
+                    {ov.causes.length > 0 && (
+                      <div className="space-y-1.5">
+                        <h3 className="text-xs font-semibold text-white">Common Possible Causes</h3>
+                        <ul className="space-y-1 text-xs sm:text-sm text-slate-300">
+                          {ov.causes.map((c) => (
+                            <li key={c} className="flex items-start gap-2">
+                              <span className="text-[#F97316] mt-0.5">•</span>
+                              <span>{c}</span>
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
+                    {ov.nextSteps.length > 0 && (
+                      <div className="space-y-1.5">
+                        <h3 className="text-xs font-semibold text-white">Recommended Next Steps</h3>
+                        <ol className="space-y-1 text-xs sm:text-sm text-slate-300">
+                          {ov.nextSteps.map((step, idx) => (
+                            <li key={step} className="flex items-start gap-2">
+                              <span className="font-mono text-xs text-blue-400 tabular-nums shrink-0 pt-0.5">
+                                {String(idx + 1).padStart(2, '0')}
+                              </span>
+                              <span>{step}</span>
+                            </li>
+                          ))}
+                        </ol>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            );
+          })()}
 
           {matchedProblemsForActiveCode.length > 0 ? (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">

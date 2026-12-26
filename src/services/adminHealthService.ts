@@ -1,10 +1,18 @@
 import {
   collection,
+  count,
   doc,
+  getAggregateFromServer,
+  getCountFromServer,
+  getDoc,
   getDocs,
   limit,
   query,
   serverTimestamp,
+  setDoc,
+  sum,
+  updateDoc,
+  where,
   writeBatch,
 } from 'firebase/firestore';
 import type { StorageReference } from 'firebase/storage';
@@ -21,7 +29,11 @@ import {
   mapUserPublic,
   mapVehicle,
 } from './firestoreService';
-import { isLegacyLocalUploadUrl } from './uploadService';
+import {
+  createAndUploadThumbnailFromUrl,
+  isLegacyLocalUploadUrl,
+  isMediaRef,
+} from './uploadService';
 import type {
   AuditLogEntry,
   ContentReport,
@@ -927,3 +939,201 @@ export async function adminFetchGarageInsights(
     handleFirestoreError(error, OperationType.LIST, 'admin_garage_insights');
   }
 }
+
+export interface IndexHealthReport {
+  checkedAt: string;
+  guidesCount: number;
+  guideSummariesCount: number;
+  missingSummaries: number;
+  metaStatsExists: boolean;
+  metaStatsTotalDollars: number;
+  metaStatsFixCount: number;
+  metaStatsOpenQuestions: number;
+  liveTotalDollars: number;
+  liveFixCount: number;
+  liveOpenQuestions: number;
+  metaStatsInSync: boolean;
+  guidesCheckedForThumbs: number;
+  photosMissingThumb: number;
+  brokenMediaCount: number;
+}
+
+export async function adminCheckIndexHealth(): Promise<IndexHealthReport> {
+  try {
+    const [
+      guidesCountSnap,
+      summariesCountSnap,
+      metaStatsSnap,
+      walletAggSnap,
+      openHelpCountSnap,
+      guidesSnap,
+    ] = await Promise.all([
+      getCountFromServer(collection(db, 'guides')),
+      getCountFromServer(collection(db, 'guide_summaries')).catch(() => null),
+      getDoc(doc(db, 'meta', 'stats')).catch(() => null),
+      getAggregateFromServer(collection(db, 'wallet_savings'), {
+        totalDollars: sum('amountSaved'),
+        fixCount: count(),
+      }).catch(() => null),
+      getCountFromServer(
+        query(collection(db, 'help_questions'), where('status', '==', 'open')),
+      ).catch(() => null),
+      getDocs(query(collection(db, 'guides'), limit(250))),
+    ]);
+
+    const guidesCount = guidesCountSnap.data().count;
+    const guideSummariesCount = summariesCountSnap ? summariesCountSnap.data().count : 0;
+    const metaStatsExists = Boolean(metaStatsSnap && metaStatsSnap.exists());
+    const metaData = metaStatsExists
+      ? (metaStatsSnap!.data() as Record<string, unknown>)
+      : {};
+    const metaStatsTotalDollars = Math.round(Number(metaData.siteTotalDollars || 0));
+    const metaStatsFixCount = Math.round(Number(metaData.siteFixCount || 0));
+    const metaStatsOpenQuestions = Math.round(Number(metaData.openQuestionsCount || 0));
+
+    const liveTotalDollars = Math.round(Number(walletAggSnap?.data().totalDollars || 0));
+    const liveFixCount = Math.round(Number(walletAggSnap?.data().fixCount || 0));
+    const liveOpenQuestions = Math.round(Number(openHelpCountSnap?.data().count || 0));
+
+    const metaStatsInSync =
+      metaStatsExists &&
+      metaStatsTotalDollars === liveTotalDollars &&
+      metaStatsFixCount === liveFixCount &&
+      metaStatsOpenQuestions === liveOpenQuestions;
+
+    let photosMissingThumb = 0;
+    let brokenMediaCount = 0;
+    for (const d of guidesSnap.docs) {
+      const data = d.data() as Record<string, unknown>;
+      const photos = Array.isArray(data.photos)
+        ? (data.photos as Array<{ url?: string; thumbnailUrl?: string }>)
+        : [];
+      for (const photo of photos) {
+        const url = typeof photo?.url === 'string' ? photo.url.trim() : '';
+        if (!url) continue;
+        if (isLegacyLocalUploadUrl(url)) {
+          brokenMediaCount += 1;
+          continue;
+        }
+        if (isMediaRef(url)) {
+          brokenMediaCount += 1;
+          continue;
+        }
+        const thumb = typeof photo?.thumbnailUrl === 'string' ? photo.thumbnailUrl.trim() : '';
+        if (!thumb && (url.startsWith('https://') || url.startsWith('http://'))) {
+          photosMissingThumb += 1;
+        }
+      }
+    }
+
+    return {
+      checkedAt: new Date().toISOString(),
+      guidesCount,
+      guideSummariesCount,
+      missingSummaries: Math.max(0, guidesCount - guideSummariesCount),
+      metaStatsExists,
+      metaStatsTotalDollars,
+      metaStatsFixCount,
+      metaStatsOpenQuestions,
+      liveTotalDollars,
+      liveFixCount,
+      liveOpenQuestions,
+      metaStatsInSync,
+      guidesCheckedForThumbs: guidesSnap.size,
+      photosMissingThumb,
+      brokenMediaCount,
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, 'admin_index_health');
+  }
+}
+
+export async function adminRebuildHomeStats(adminUid: string): Promise<{
+  siteTotalDollars: number;
+  siteFixCount: number;
+  openQuestionsCount: number;
+}> {
+  try {
+    const [walletAggSnap, openHelpCountSnap] = await Promise.all([
+      getAggregateFromServer(collection(db, 'wallet_savings'), {
+        totalDollars: sum('amountSaved'),
+        fixCount: count(),
+      }),
+      getCountFromServer(
+        query(collection(db, 'help_questions'), where('status', '==', 'open')),
+      ),
+    ]);
+
+    const siteTotalDollars = Math.max(0, Math.round(Number(walletAggSnap.data().totalDollars || 0)));
+    const siteFixCount = Math.max(0, Math.round(Number(walletAggSnap.data().fixCount || 0)));
+    const openQuestionsCount = Math.max(0, Math.round(Number(openHelpCountSnap.data().count || 0)));
+
+    await setDoc(doc(db, 'meta', 'stats'), {
+      siteTotalDollars,
+      siteFixCount,
+      openQuestionsCount,
+      updatedBy: adminUid,
+      updatedAt: serverTimestamp(),
+    });
+
+    return { siteTotalDollars, siteFixCount, openQuestionsCount };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, 'meta/stats');
+  }
+}
+
+export async function adminBackfillMissingThumbnails(
+  onProgress?: (msg: string) => void,
+): Promise<{ guidesUpdated: number; thumbsCreated: number; skipped: number }> {
+  const snap = await getDocs(query(collection(db, 'guides'), limit(200)));
+  let guidesUpdated = 0;
+  let thumbsCreated = 0;
+  let skipped = 0;
+
+  for (let i = 0; i < snap.docs.length; i += 1) {
+    const d = snap.docs[i];
+    const data = d.data() as Record<string, unknown>;
+    const photos = Array.isArray(data.photos)
+      ? (data.photos as Array<{ url?: string; caption?: string; thumbnailUrl?: string }>)
+      : [];
+    if (photos.length === 0) continue;
+
+    let changed = false;
+    const nextPhotos = [];
+    for (const p of photos) {
+      const url = typeof p?.url === 'string' ? p.url.trim() : '';
+      const caption = typeof p?.caption === 'string' ? p.caption : '';
+      const existingThumb = typeof p?.thumbnailUrl === 'string' ? p.thumbnailUrl.trim() : '';
+      if (existingThumb || !url || (!url.startsWith('https://') && !url.startsWith('http://'))) {
+        nextPhotos.push(existingThumb ? { url, caption, thumbnailUrl: existingThumb } : { url, caption });
+        continue;
+      }
+      onProgress?.(`Resizing photo on guide ${i + 1}/${snap.docs.length}...`);
+      try {
+        const thumbUrl = await createAndUploadThumbnailFromUrl(url);
+        nextPhotos.push({ url, caption, thumbnailUrl: thumbUrl });
+        thumbsCreated += 1;
+        changed = true;
+      } catch {
+        skipped += 1;
+        nextPhotos.push({ url, caption });
+      }
+    }
+
+    if (changed) {
+      await updateDoc(doc(db, 'guides', d.id), {
+        photos: nextPhotos,
+        updatedAt: serverTimestamp(),
+      });
+      await updateDoc(doc(db, 'guide_summaries', d.id), {
+        photos: nextPhotos.slice(0, 3),
+        photoCount: nextPhotos.length,
+        updatedAt: serverTimestamp(),
+      }).catch(() => {});
+      guidesUpdated += 1;
+    }
+  }
+
+  return { guidesUpdated, thumbsCreated, skipped };
+}
+

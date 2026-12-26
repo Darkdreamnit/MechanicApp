@@ -489,11 +489,11 @@ export function VehicleLookupView({
         <div className="relative z-10 p-5 sm:p-8 lg:p-10 space-y-6">
           <div className="max-w-3xl space-y-3">
             <h1 className="text-2xl min-[380px]:text-3xl sm:text-4xl lg:text-5xl font-bold tracking-tight text-white leading-[1.1]">
-              {siteSettings?.heroHeadline?.trim() || 'Diagnose faster. Fix it right the first time.'}
+              {siteSettings?.heroHeadline?.trim() || 'Your Guide to Smarter Car Repairs.'}
             </h1>
             <p className="text-sm sm:text-base text-slate-300 leading-relaxed max-w-2xl">
               {siteSettings?.heroSubtitle?.trim() ||
-                'Look up your exact vehicle, filter by symptom, and follow verified mechanic photo & clip guides built for the garage.'}
+                'Diagnose problems, learn how to make repairs, and keep your vehicle running smoothly with practical automotive guides and tools.'}
             </p>
 
             {/* Site-Wide DIY Wallet Savings & Needs Help Strip */}

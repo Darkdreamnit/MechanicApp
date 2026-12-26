@@ -13,17 +13,23 @@ import {
 } from 'lucide-react';
 import {
   adminApplyCounterFixes,
+  adminBackfillMissingThumbnails,
+  adminCheckIndexHealth,
   adminDeleteOrphanStorageFile,
+  adminRebuildHomeStats,
   adminScanCounterDrifts,
   adminScanOrphanFiles,
   type CounterAuditReport,
   formatBytesCompact,
+  type IndexHealthReport,
   type OrphanScanResult,
   type OrphanStorageFile,
 } from '../../services/adminHealthService';
+import { backfillGuideSummaries } from '../../services/firestoreService';
 import type { MediaCleanupItem, RepairGuide, UserPublicProfile } from '../../types/repair';
 
 interface AdminDataHealthPanelProps {
+  adminUid: string;
   guides: RepairGuide[];
   users: UserPublicProfile[];
   mediaCleanupQueue: MediaCleanupItem[];
@@ -35,6 +41,7 @@ interface AdminDataHealthPanelProps {
 }
 
 export function AdminDataHealthPanel({
+  adminUid,
   guides,
   users,
   mediaCleanupQueue,
@@ -44,6 +51,13 @@ export function AdminDataHealthPanel({
   onStatus,
   onError,
 }: AdminDataHealthPanelProps) {
+  const [checkingIndex, setCheckingIndex] = useState(false);
+  const [indexReport, setIndexReport] = useState<IndexHealthReport | null>(null);
+  const [rebuildingStats, setRebuildingStats] = useState(false);
+  const [rebuildingSummaries, setRebuildingSummaries] = useState(false);
+  const [backfillingThumbs, setBackfillingThumbs] = useState(false);
+  const [thumbProgress, setThumbProgress] = useState('');
+
   const [scanningCounters, setScanningCounters] = useState(false);
   const [fixingCounters, setFixingCounters] = useState(false);
   const [counterReport, setCounterReport] = useState<CounterAuditReport | null>(null);
@@ -53,6 +67,91 @@ export function AdminDataHealthPanel({
   const [deletingPath, setDeletingPath] = useState<string | null>(null);
   const [bulkDeletingOrphans, setBulkDeletingOrphans] = useState(false);
   const [confirmDeleteAll, setConfirmDeleteAll] = useState(false);
+
+  const handleCheckIndexHealth = async () => {
+    setCheckingIndex(true);
+    try {
+      const report = await adminCheckIndexHealth();
+      setIndexReport(report);
+      onStatus(
+        report.missingSummaries === 0 && report.metaStatsInSync && report.photosMissingThumb === 0
+          ? 'Performance & index health check passed: summaries, counters, and thumbnails are synced.'
+          : 'Index health check finished. Review highlighted drift items below.',
+      );
+    } catch (err) {
+      onError(err instanceof Error ? err.message : 'Failed to check index health.');
+    } finally {
+      setCheckingIndex(false);
+    }
+  };
+
+  const handleRebuildStats = async () => {
+    setRebuildingStats(true);
+    try {
+      const stats = await adminRebuildHomeStats(adminUid);
+      await onAudit(
+        'rebuild_home_stats',
+        'database',
+        'meta/stats',
+        `$${stats.siteTotalDollars} saved`,
+        `Rebuilt homepage counter doc (${stats.siteFixCount} fixes, ${stats.openQuestionsCount} open questions).`,
+      );
+      setIndexReport(await adminCheckIndexHealth());
+      onStatus(
+        `Rebuilt meta/stats ($${stats.siteTotalDollars.toLocaleString()} saved, ${stats.siteFixCount} fixes, ${stats.openQuestionsCount} open questions).`,
+      );
+    } catch (err) {
+      onError(err instanceof Error ? err.message : 'Failed to rebuild meta/stats counter.');
+    } finally {
+      setRebuildingStats(false);
+    }
+  };
+
+  const handleRebuildSummaries = async () => {
+    setRebuildingSummaries(true);
+    try {
+      const res = await backfillGuideSummaries();
+      await onAudit(
+        'rebuild_guide_summaries',
+        'database',
+        'guide_summaries',
+        `${res.indexed} guides`,
+        `Rebuilt lightweight guide_summaries index for ${res.indexed} repair guide(s).`,
+      );
+      await onRefreshCatalog();
+      setIndexReport(await adminCheckIndexHealth());
+      onStatus(`Built lightweight summaries for ${res.indexed} repair guide(s).`);
+    } catch (err) {
+      onError(err instanceof Error ? err.message : 'Failed to rebuild guide summaries.');
+    } finally {
+      setRebuildingSummaries(false);
+    }
+  };
+
+  const handleBackfillThumbs = async () => {
+    setBackfillingThumbs(true);
+    setThumbProgress('Scanning repair photos...');
+    try {
+      const res = await adminBackfillMissingThumbnails((msg) => setThumbProgress(msg));
+      await onAudit(
+        'backfill_thumbnails',
+        'storage',
+        'guide_photos',
+        `${res.thumbsCreated} thumbnails`,
+        `Updated ${res.guidesUpdated} guide(s), created ${res.thumbsCreated} 480px thumbnail(s), skipped ${res.skipped}.`,
+      );
+      await onRefreshCatalog();
+      setIndexReport(await adminCheckIndexHealth());
+      onStatus(
+        `Generated ${res.thumbsCreated} thumbnail(s) across ${res.guidesUpdated} guide(s)${res.skipped > 0 ? ` (${res.skipped} skipped due to CORS or format)` : ''}.`,
+      );
+    } catch (err) {
+      onError(err instanceof Error ? err.message : 'Failed to backfill thumbnails.');
+    } finally {
+      setBackfillingThumbs(false);
+      setThumbProgress('');
+    }
+  };
 
   const handleRunCounterScan = async () => {
     setScanningCounters(true);
@@ -203,6 +302,143 @@ export function AdminDataHealthPanel({
         <p className="text-xs text-slate-400 mt-0.5">
           Check and repair out-of-sync catalog counts and find unreferenced photos sitting in Cloud Storage.
         </p>
+      </div>
+
+      {/* Section 0: Performance, Index & Thumbnail Health */}
+      <div className="rounded-xl bg-[#131720] border border-white/10 p-5 space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h3 className="text-sm font-bold text-white flex items-center gap-2">
+              <Activity className="w-4 h-4 text-emerald-400" />
+              Performance, Index &amp; Thumbnail Health
+            </h3>
+            <p className="text-xs text-slate-400 mt-0.5">
+              Keep single-read homepage counters (`meta/stats`), lightweight `guide_summaries`, and 480px card thumbnails in sync.
+            </p>
+          </div>
+          <button
+            type="button"
+            disabled={checkingIndex}
+            onClick={handleCheckIndexHealth}
+            className="px-4 py-2 rounded-lg bg-[#1D2432] hover:bg-[#273145] disabled:opacity-50 text-white text-xs font-bold flex items-center gap-2 shrink-0 cursor-pointer"
+          >
+            {checkingIndex ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RefreshCw className="w-3.5 h-3.5" />}
+            Check Index Health
+          </button>
+        </div>
+
+        {indexReport && (
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            <div
+              className={`p-3 rounded-lg border ${
+                indexReport.missingSummaries > 0
+                  ? 'bg-amber-500/10 border-amber-500/35'
+                  : 'bg-[#0B0D10] border-white/10'
+              }`}
+            >
+              <div className="text-[11px] text-slate-400">Guide Summaries</div>
+              <div className="text-sm font-bold text-white mt-0.5 tabular-nums">
+                {indexReport.guideSummariesCount} / {indexReport.guidesCount}
+              </div>
+              <div className="text-[10px] text-slate-400 mt-0.5">
+                {indexReport.missingSummaries === 0
+                  ? 'In sync'
+                  : `${indexReport.missingSummaries} missing`}
+              </div>
+            </div>
+
+            <div
+              className={`p-3 rounded-lg border ${
+                !indexReport.metaStatsInSync
+                  ? 'bg-amber-500/10 border-amber-500/35'
+                  : 'bg-[#0B0D10] border-white/10'
+              }`}
+            >
+              <div className="text-[11px] text-slate-400">meta/stats Counter</div>
+              <div className="text-sm font-bold text-white mt-0.5">
+                {indexReport.metaStatsInSync
+                  ? 'In sync'
+                  : indexReport.metaStatsExists
+                    ? 'Drifted'
+                    : 'Not built yet'}
+              </div>
+              <div className="text-[10px] text-slate-400 mt-0.5 tabular-nums">
+                Live: ${indexReport.liveTotalDollars.toLocaleString()} · {indexReport.liveOpenQuestions} open
+              </div>
+            </div>
+
+            <div
+              className={`p-3 rounded-lg border ${
+                indexReport.photosMissingThumb > 0
+                  ? 'bg-amber-500/10 border-amber-500/35'
+                  : 'bg-[#0B0D10] border-white/10'
+              }`}
+            >
+              <div className="text-[11px] text-slate-400">Missing 480px Thumbs</div>
+              <div className="text-sm font-bold text-white mt-0.5 tabular-nums">
+                {indexReport.photosMissingThumb}
+              </div>
+              <div className="text-[10px] text-slate-400 mt-0.5">
+                Checked {indexReport.guidesCheckedForThumbs} guide(s)
+              </div>
+            </div>
+
+            <div
+              className={`p-3 rounded-lg border ${
+                indexReport.brokenMediaCount > 0
+                  ? 'bg-rose-500/10 border-rose-500/35'
+                  : 'bg-[#0B0D10] border-white/10'
+              }`}
+            >
+              <div className="text-[11px] text-slate-400">Legacy / Unmigrated Photos</div>
+              <div className="text-sm font-bold text-white mt-0.5 tabular-nums">
+                {indexReport.brokenMediaCount}
+              </div>
+              <div className="text-[10px] text-slate-400 mt-0.5">
+                {indexReport.brokenMediaCount === 0 ? 'All clean URLs' : 'Needs migration'}
+              </div>
+            </div>
+          </div>
+        )}
+
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            disabled={rebuildingStats}
+            onClick={handleRebuildStats}
+            className="min-h-[38px] px-3.5 rounded-lg bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+          >
+            {rebuildingStats && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+            Rebuild meta/stats Counter
+          </button>
+
+          <button
+            type="button"
+            disabled={rebuildingSummaries}
+            onClick={handleRebuildSummaries}
+            className="min-h-[38px] px-3.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+          >
+            {rebuildingSummaries && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+            Rebuild Guide Summaries
+          </button>
+
+          <button
+            type="button"
+            disabled={backfillingThumbs}
+            onClick={handleBackfillThumbs}
+            className="min-h-[38px] px-3.5 rounded-lg bg-[#F97316] hover:bg-orange-400 disabled:opacity-50 text-slate-950 text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+          >
+            {backfillingThumbs && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+            Backfill Missing 480px Thumbnails
+          </button>
+        </div>
+
+        {thumbProgress && (
+          <div className="text-[11px] text-blue-200 flex items-center gap-1.5">
+            <Loader2 className="w-3 h-3 animate-spin" />
+            {thumbProgress}
+          </div>
+        )}
       </div>
 
       {/* Section 1: Counter Sync */}

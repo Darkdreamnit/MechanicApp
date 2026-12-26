@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
@@ -7,9 +7,13 @@ import {
   Eye,
   Globe,
   ImageOff,
+  Loader2,
   Search,
   Wrench,
 } from 'lucide-react';
+import { collection, getDocs, limit, query } from 'firebase/firestore';
+import { db } from '../../lib/firebase';
+import { mapGuide } from '../../services/firestoreService';
 import {
   buildGuidePath,
   clampMetaDescription,
@@ -56,6 +60,46 @@ export function AdminSeoHealthPanel({
   const [filter, setFilter] = useState<SeoFilter>('issues');
   const [search, setSearch] = useState('');
   const [previewGuideId, setPreviewGuideId] = useState<string | null>(null);
+  const [fullGuidesMap, setFullGuidesMap] = useState<Map<string, RepairGuide>>(() => new Map());
+  const [hydratingFull, setHydratingFull] = useState(false);
+
+  const hasSummaryOnly = useMemo(
+    () => guides.some((g) => g.isSummaryOnly),
+    [guides],
+  );
+
+  useEffect(() => {
+    if (!hasSummaryOnly) return;
+    let cancelled = false;
+    setHydratingFull(true);
+    getDocs(query(collection(db, 'guides'), limit(250)))
+      .then((snap) => {
+        if (cancelled) return;
+        const map = new Map<string, RepairGuide>();
+        for (const d of snap.docs) {
+          map.set(d.id, mapGuide(d.id, d.data() as Record<string, unknown>));
+        }
+        setFullGuidesMap(map);
+      })
+      .catch(() => {
+        // Keep available summary data if offline/unavailable
+      })
+      .finally(() => {
+        if (!cancelled) setHydratingFull(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [hasSummaryOnly]);
+
+  const effectiveGuides = useMemo(
+    () =>
+      guides.map((g) => {
+        if (!g.isSummaryOnly) return g;
+        return fullGuidesMap.get(g.id) || g;
+      }),
+    [guides, fullGuidesMap],
+  );
 
   const problemMap = useMemo(() => {
     const map = new Map<string, Problem>();
@@ -64,14 +108,19 @@ export function AdminSeoHealthPanel({
   }, [problems]);
 
   const audits = useMemo<GuideSeoAudit[]>(() => {
-    return guides
+    return effectiveGuides
       .map((guide) => {
         const problem = problemMap.get(guide.problemId);
         const hasPhotos = guide.photos.some((p) => p.url.trim().length > 0);
         const hasGoodSummary = guide.summary.trim().length >= 60;
-        const hasTorqueSpecs = guide.steps.some((s) => Boolean(s.torqueSpec?.trim()));
+        const isPendingFull = Boolean(guide.isSummaryOnly);
+        const hasTorqueSpecs = isPendingFull
+          ? true
+          : guide.steps.some((s) => Boolean(s.torqueSpec?.trim()));
         const hasObdCode = Boolean(problem && problem.dtcCodes.length > 0);
-        const hasEnoughSteps = guide.steps.length >= 3;
+        const hasEnoughSteps = isPendingFull
+          ? (guide.stepCount ?? 0) >= 3
+          : guide.steps.length >= 3;
 
         const missing: string[] = [];
         if (!hasPhotos) missing.push('Missing photos');
@@ -111,7 +160,7 @@ export function AdminSeoHealthPanel({
         };
       })
       .sort((a, b) => a.score - b.score);
-  }, [guides, problemMap]);
+  }, [effectiveGuides, problemMap]);
 
   const stats = useMemo(() => {
     const total = audits.length || 1;
@@ -157,6 +206,12 @@ export function AdminSeoHealthPanel({
         <p className="text-xs text-slate-400 mt-0.5">
           Spot thin repair guides missing photos, summaries, torque specs, or OBD2 codes, and preview how they appear in Google search results.
         </p>
+        {hydratingFull && (
+          <div className="inline-flex items-center gap-1.5 mt-2 px-2.5 py-1 rounded-lg bg-blue-500/15 border border-blue-500/30 text-[11px] font-medium text-blue-200">
+            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+            Loading full guide steps for accurate torque &amp; step checks...
+          </div>
+        )}
       </div>
 
       {/* KPI Strip */}

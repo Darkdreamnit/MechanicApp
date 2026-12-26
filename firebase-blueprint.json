@@ -552,6 +552,69 @@
         "updatedAt"
       ]
     },
+    "GuideSummary": {
+      "title": "GuideSummary",
+      "description": "Lightweight repair guide card summary without full steps or tools lists.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "vehicleId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "problemId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "vehicleLabel": { "type": "string", "minLength": 3, "maxLength": 120 },
+        "problemTitle": { "type": "string", "minLength": 3, "maxLength": 140 },
+        "category": { "type": "string", "enum": ["Engine", "Transmission", "Electrical", "Brakes", "Suspension", "AC/Heating"] },
+        "authorId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 50 },
+        "authorPhotoUrl": { "type": "string", "maxLength": 500 },
+        "authorReputation": { "type": "integer" },
+        "authorVerified": { "type": "boolean" },
+        "title": { "type": "string", "minLength": 5, "maxLength": 140 },
+        "summary": { "type": "string", "maxLength": 500 },
+        "difficulty": { "type": "string", "enum": ["Beginner", "Intermediate", "Advanced"] },
+        "estimatedTime": { "type": "string", "enum": ["15-30 mins", "30-60 mins", "1-2 hours", "2-4 hours", "Half day+"] },
+        "parts": { "type": "array" },
+        "photos": { "type": "array" },
+        "stepCount": { "type": "integer" },
+        "photoCount": { "type": "integer" },
+        "ratingSum": { "type": "integer" },
+        "ratingCount": { "type": "integer" },
+        "averageRating": { "type": "number" },
+        "helpfulCount": { "type": "integer" },
+        "commentCount": { "type": "integer" },
+        "isVerifiedGuide": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "vehicleId",
+        "problemId",
+        "vehicleLabel",
+        "problemTitle",
+        "category",
+        "authorId",
+        "authorName",
+        "authorPhotoUrl",
+        "authorReputation",
+        "authorVerified",
+        "title",
+        "summary",
+        "difficulty",
+        "estimatedTime",
+        "parts",
+        "photos",
+        "stepCount",
+        "photoCount",
+        "ratingSum",
+        "ratingCount",
+        "averageRating",
+        "helpfulCount",
+        "commentCount",
+        "isVerifiedGuide",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
     "GuideVote": {
       "title": "GuideVote",
       "description": "Single vote and star rating record per user per guide.",
@@ -1507,6 +1570,19 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["id", "blockerId", "blockedId", "blockedName", "createdAt"]
+    },
+    "HomeStats": {
+      "title": "HomeStats",
+      "description": "Precomputed single-doc homepage counter record stored at /meta/stats.",
+      "type": "object",
+      "properties": {
+        "siteTotalDollars": { "type": "number" },
+        "siteFixCount": { "type": "integer" },
+        "openQuestionsCount": { "type": "integer" },
+        "updatedBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["siteTotalDollars", "siteFixCount", "openQuestionsCount", "updatedBy", "updatedAt"]
     }
   },
   "firestore": {
@@ -1541,6 +1617,10 @@
     "/guides/{guideId}": {
       "schema": { "$ref": "#/entities/Guide" },
       "description": "Step-by-step repair guides with tools, parts, steps, and captioned photos."
+    },
+    "/guide_summaries/{guideId}": {
+      "schema": { "$ref": "#/entities/GuideSummary" },
+      "description": "Lightweight repair guide card summaries for fast list rendering without full step bodies."
     },
     "/guide_votes/{voteId}": {
       "schema": { "$ref": "#/entities/GuideVote" },
@@ -1649,6 +1729,106 @@
     "/user_blocks/{blockId}": {
       "schema": { "$ref": "#/entities/UserBlock" },
       "description": "Member-to-member block records keyed deterministically by ${blockerId}_${blockedId}."
+    },
+    "/articles/{articleId}": {
+      "schema": { "type": "object" },
+      "description": "Automotive Tips & Learning Center educational articles managed by admins."
+    },
+    "/parts_tools/{itemId}": {
+      "schema": { "type": "object" },
+      "description": "Admin-curated Parts & Tools catalog with retailer links and affiliate disclosures."
+    },
+    "/newsletter_subscribers/{subscriberId}": {
+      "schema": { "type": "object" },
+      "description": "PII-isolated newsletter email subscriptions (public validated create, admin-only read)."
+    },
+    "/saved_diagnostics/{diagId}": {
+      "schema": { "type": "object" },
+      "description": "Owner-scoped saved diagnostic results linked to personal garage vehicles."
+    },
+    "/user_collections/{collectionId}": {
+      "schema": { "type": "object" },
+      "description": "Owner-scoped personal collections of saved repair guides and articles."
+    },
+    "/user_preferences/{userId}": {
+      "schema": { "type": "object" },
+      "description": "Owner-scoped notification preference toggles."
+    },
+    "/analytics_events/{eventId}": {
+      "schema": { "type": "object" },
+      "description": "Privacy-safe analytics events for popular searches, pages, and guide views (admin read only)."
+    },
+    "/platform_config/{docId}": {
+      "schema": { "type": "object" },
+      "description": "Single public global configuration document (homepage layout, nav, branding, feature flags, rate limits, maintenance mode, ad slots, legal versions, sitemap)."
+    },
+    "/admin_secrets/{docId}": {
+      "schema": { "type": "object" },
+      "description": "Strictly admin-only secrets document storing webhook URLs and private integration toggles."
+    },
+    "/diagnostic_topics/{topicId}": {
+      "schema": { "type": "object" },
+      "description": "Admin-editable Diagnostic Center troubleshooting topics overriding or extending bundled defaults."
+    },
+    "/obd_overrides/{code}": {
+      "schema": { "type": "object" },
+      "description": "Admin-curated OBD-II fault code overrides and additions."
+    },
+    "/interval_overrides/{overrideId}": {
+      "schema": { "type": "object" },
+      "description": "OEM vs. general guideline maintenance interval overrides per vehicle or globally."
+    },
+    "/faq_glossary/{itemId}": {
+      "schema": { "type": "object" },
+      "description": "Reusable FAQ entries, glossary definitions, and safety snippets."
+    },
+    "/url_redirects/{redirectId}": {
+      "schema": { "type": "object" },
+      "description": "Client-side 301/302 URL redirect rules managed by admins."
+    },
+    "/seo_overrides/{overrideId}": {
+      "schema": { "type": "object" },
+      "description": "Per-page SEO title, description, canonical URL, OG image, and noindex overrides."
+    },
+    "/verification_requests/{requestId}": {
+      "schema": { "type": "object" },
+      "description": "Owner/admin Verified Mechanic badge application queue."
+    },
+    "/announcements/{announcementId}": {
+      "schema": { "type": "object" },
+      "description": "Targeted banner and popup announcements by route, audience, device, and schedule."
+    },
+    "/community_polls/{pollId}": {
+      "schema": { "type": "object" },
+      "description": "Community polls with one-vote-per-user votes subcollection."
+    },
+    "/community_polls/{pollId}/votes/{userId}": {
+      "schema": { "type": "object" },
+      "description": "Immutable per-user poll ballot keyed by userId."
+    },
+    "/feature_requests/{requestId}": {
+      "schema": { "type": "object" },
+      "description": "Public feature request board with member upvotes and admin roadmap status."
+    },
+    "/newsletter_campaigns/{campaignId}": {
+      "schema": { "type": "object" },
+      "description": "Admin-only newsletter campaign drafts and segment presets."
+    },
+    "/affiliate_clicks/{clickId}": {
+      "schema": { "type": "object" },
+      "description": "Public write-only outbound affiliate link click analytics (admin read only)."
+    },
+    "/support_tickets/{ticketId}": {
+      "schema": { "type": "object" },
+      "description": "PII-isolated contact and support ticket inbox (public create, admin read/manage)."
+    },
+    "/changelog_entries/{entryId}": {
+      "schema": { "type": "object" },
+      "description": "Public What's New changelog entries managed by admins."
+    },
+    "/content_revisions/{revId}": {
+      "schema": { "type": "object" },
+      "description": "Admin-only content revision snapshots and find-and-replace rollback backups."
     }
   }
 }

@@ -11,6 +11,7 @@ import {
 } from 'firebase/firestore';
 import type { FirebaseStorage } from 'firebase/storage';
 import firebaseConfig from '../../firebase-applet-config.json';
+import { recordAdminHealthAlert } from './adminTelemetry';
 
 export const BOOTSTRAP_ADMIN_EMAIL = 'pommellskevin@gmail.com';
 export const BOOTSTRAP_ADMIN_EMAILS = [
@@ -104,6 +105,10 @@ export function handleFirestoreError(
     operationType,
     path,
   };
+  const errText = errInfo.error;
+  if (/quota exceeded|resource-exhausted/i.test(errText)) {
+    recordAdminHealthAlert('quota', `Firestore quota warning on ${path || 'database'}: ${errText}`);
+  }
   console.error('Firestore Error: ', JSON.stringify(errInfo));
   throw new Error(JSON.stringify(errInfo));
 }

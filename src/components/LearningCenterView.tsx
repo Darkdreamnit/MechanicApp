@@ -1,0 +1,686 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  ArrowLeft,
+  ArrowRight,
+  Bookmark,
+  BookmarkCheck,
+  Clock,
+  GraduationCap,
+  Search,
+  Share2,
+  Check,
+  BookOpen,
+  HelpCircle,
+  ShieldAlert,
+} from 'lucide-react';
+import {
+  DIAGNOSTICS_IMAGE_PATH,
+  MAINTENANCE_IMAGE_PATH,
+  BRAKE_GUIDE_IMAGE_PATH,
+} from '../data/catalogConstants';
+import {
+  getBookmarkedArticleIds,
+  recordRecentItem,
+  toggleBookmarkedArticle,
+} from '../lib/engagementStore';
+import {
+  getLiveFaqGlossary,
+  subscribeOverrideUpdates,
+} from '../services/liveOverridesService';
+import { trackAnalyticsEvent } from '../services/platformService';
+import type { FaqGlossaryItem } from '../types/adminControls';
+import { ARTICLE_CATEGORIES, type Article, type ArticleCategory } from '../types/repair';
+import { MediaImage } from './MediaImage';
+
+interface LearningCenterViewProps {
+  articles: Article[];
+  loading?: boolean;
+  initialSlug?: string | null;
+  onSelectArticleSlug?: (slug: string | null) => void;
+  isAdmin?: boolean;
+  onOpenAdminArticles?: () => void;
+}
+
+const FALLBACK_IMAGES = [
+  MAINTENANCE_IMAGE_PATH,
+  DIAGNOSTICS_IMAGE_PATH,
+  BRAKE_GUIDE_IMAGE_PATH,
+];
+
+function slugifyHeading(text: string): string {
+  return text
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+}
+
+function parseArticleSections(body: string): Array<{
+  type: 'heading' | 'subheading' | 'list' | 'paragraph';
+  text: string;
+  items?: string[];
+  id?: string;
+}> {
+  const blocks: Array<{
+    type: 'heading' | 'subheading' | 'list' | 'paragraph';
+    text: string;
+    items?: string[];
+    id?: string;
+  }> = [];
+
+  const lines = body.split(/\r?\n/);
+  let currentList: string[] = [];
+
+  const flushList = () => {
+    if (currentList.length > 0) {
+      blocks.push({ type: 'list', text: '', items: currentList });
+      currentList = [];
+    }
+  };
+
+  for (const rawLine of lines) {
+    const line = rawLine.trim();
+    if (!line) {
+      flushList();
+      continue;
+    }
+    if (line.startsWith('## ')) {
+      flushList();
+      const text = line.slice(3).trim();
+      blocks.push({ type: 'heading', text, id: slugifyHeading(text) });
+    } else if (line.startsWith('### ')) {
+      flushList();
+      const text = line.slice(4).trim();
+      blocks.push({ type: 'subheading', text, id: slugifyHeading(text) });
+    } else if (line.startsWith('- ') || line.startsWith('* ')) {
+      currentList.push(line.slice(2).trim());
+    } else if (/^\d+\.\s+/.test(line)) {
+      currentList.push(line.replace(/^\d+\.\s+/, '').trim());
+    } else {
+      flushList();
+      blocks.push({ type: 'paragraph', text: line });
+    }
+  }
+  flushList();
+  return blocks;
+}
+
+export function LearningCenterView({
+  articles,
+  loading = false,
+  initialSlug = null,
+  onSelectArticleSlug,
+  isAdmin = false,
+  onOpenAdminArticles,
+}: LearningCenterViewProps) {
+  const [selectedCategory, setSelectedCategory] = useState<'All' | 'Saved' | ArticleCategory>('All');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [bookmarkedIds, setBookmarkedIds] = useState<string[]>(() => getBookmarkedArticleIds());
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [sectionTab, setSectionTab] = useState<'articles' | 'reference'>('articles');
+  const [faqItems, setFaqItems] = useState<FaqGlossaryItem[]>([]);
+  const [faqLoaded, setFaqLoaded] = useState(false);
+  const [faqKindFilter, setFaqKindFilter] = useState<'all' | 'faq' | 'glossary' | 'safety'>('all');
+
+  useEffect(() => {
+    let active = true;
+    const loadFaq = (force = false) => {
+      void getLiveFaqGlossary(force).then((rows) => {
+        if (active) {
+          setFaqItems(rows);
+          setFaqLoaded(true);
+        }
+      });
+    };
+    loadFaq(false);
+    const unsub = subscribeOverrideUpdates('faq_glossary', () => loadFaq(true));
+    return () => {
+      active = false;
+      unsub();
+    };
+  }, []);
+
+  const filteredFaqItems = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return faqItems.filter((item) => {
+      if (faqKindFilter !== 'all' && item.kind !== faqKindFilter) return false;
+      if (!q) return true;
+      return `${item.title} ${item.body} ${item.category} ${item.kind}`.toLowerCase().includes(q);
+    });
+  }, [faqItems, faqKindFilter, searchQuery]);
+
+  const activeArticle = useMemo(() => {
+    if (!initialSlug) return null;
+    return articles.find((a) => a.slug === initialSlug || a.id === initialSlug) || null;
+  }, [articles, initialSlug]);
+
+  useEffect(() => {
+    if (!activeArticle) return;
+    recordRecentItem({
+      id: activeArticle.id,
+      type: 'article',
+      title: activeArticle.title,
+      subtitle: `${activeArticle.category} · ${activeArticle.readingMinutes} min read`,
+    });
+    trackAnalyticsEvent('article_view', activeArticle.id, activeArticle.title);
+  }, [activeArticle]);
+
+  const filteredArticles = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return articles.filter((a) => {
+      if (selectedCategory === 'Saved' && !bookmarkedIds.includes(a.id)) return false;
+      if (selectedCategory !== 'All' && selectedCategory !== 'Saved' && a.category !== selectedCategory) {
+        return false;
+      }
+      if (!q) return true;
+      return (
+        a.title.toLowerCase().includes(q) ||
+        a.summary.toLowerCase().includes(q) ||
+        a.category.toLowerCase().includes(q)
+      );
+    });
+  }, [articles, selectedCategory, searchQuery, bookmarkedIds]);
+
+  const handleToggleBookmark = (articleId: string) => {
+    toggleBookmarkedArticle(articleId);
+    setBookmarkedIds(getBookmarkedArticleIds());
+  };
+
+  const handleShare = async (article: Article) => {
+    const url = `${window.location.origin}/tips/${encodeURIComponent(article.slug || article.id)}`;
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopiedId(article.id);
+      setTimeout(() => setCopiedId(null), 2200);
+    } catch {
+      // Clipboard unavailable
+    }
+  };
+
+  if (activeArticle) {
+    const sections = parseArticleSections(activeArticle.body);
+    const toc = sections.filter((s) => s.type === 'heading' && s.id);
+    const isSaved = bookmarkedIds.includes(activeArticle.id);
+    const related = articles
+      .filter((a) => a.id !== activeArticle.id && a.category === activeArticle.category)
+      .slice(0, 3);
+    const imageSrc =
+      activeArticle.imageUrl || FALLBACK_IMAGES[Math.abs(activeArticle.title.length) % FALLBACK_IMAGES.length];
+
+    return (
+      <div className="max-w-5xl mx-auto px-4 sm:px-6 py-8">
+        <button
+          type="button"
+          onClick={() => onSelectArticleSlug?.(null)}
+          className="inline-flex items-center gap-2 min-h-[40px] text-sm font-medium text-slate-600 dark:text-slate-300 hover:text-orange-600 dark:hover:text-orange-400 transition-colors mb-6 cursor-pointer"
+        >
+          <ArrowLeft className="w-4 h-4" />
+          Back to Automotive Tips
+        </button>
+
+        <article className="bg-white dark:bg-[#131720] border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden shadow-sm">
+          <div className="aspect-[21/9] w-full bg-slate-100 dark:bg-[#0B0D10] overflow-hidden relative">
+            <MediaImage
+              src={imageSrc}
+              alt={activeArticle.title}
+              className="w-full h-full object-cover"
+            />
+            <div className="absolute inset-0 bg-gradient-to-t from-black/65 via-black/15 to-transparent" />
+            <div className="absolute bottom-5 left-6 right-6">
+              <p className="text-xs font-semibold uppercase tracking-wider text-orange-300 mb-2">
+                {activeArticle.category}
+              </p>
+              <h1 className="font-display text-2xl sm:text-4xl font-bold text-white leading-tight max-w-3xl">
+                {activeArticle.title}
+              </h1>
+            </div>
+          </div>
+
+          <div className="p-6 sm:p-8 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-4">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-slate-600 dark:text-slate-400">
+              <span className="font-medium text-slate-900 dark:text-slate-200">
+                {activeArticle.authorName || 'WrenchItGuide'}
+              </span>
+              <span aria-hidden="true">·</span>
+              <span className="inline-flex items-center gap-1 tabular-nums">
+                <Clock className="w-3.5 h-3.5" />
+                {activeArticle.readingMinutes} min read
+              </span>
+              <span aria-hidden="true">·</span>
+              <span className="tabular-nums">
+                Updated {new Date(activeArticle.updatedAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}
+              </span>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => handleToggleBookmark(activeArticle.id)}
+                className={`inline-flex items-center gap-1.5 min-h-[40px] px-3.5 rounded-xl text-sm font-medium border transition-colors cursor-pointer ${
+                  isSaved
+                    ? 'bg-orange-500/15 border-orange-500/40 text-orange-600 dark:text-orange-300'
+                    : 'bg-slate-50 dark:bg-[#1D2432] border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:border-orange-400/50'
+                }`}
+              >
+                {isSaved ? <BookmarkCheck className="w-4 h-4" /> : <Bookmark className="w-4 h-4" />}
+                {isSaved ? 'Saved' : 'Bookmark'}
+              </button>
+              <button
+                type="button"
+                onClick={() => handleShare(activeArticle)}
+                className="inline-flex items-center gap-1.5 min-h-[40px] px-3.5 rounded-xl text-sm font-medium border bg-slate-50 dark:bg-[#1D2432] border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:border-orange-400/50 transition-colors cursor-pointer"
+              >
+                {copiedId === activeArticle.id ? (
+                  <>
+                    <Check className="w-4 h-4 text-emerald-500" />
+                    Link copied
+                  </>
+                ) : (
+                  <>
+                    <Share2 className="w-4 h-4" />
+                    Share
+                  </>
+                )}
+              </button>
+            </div>
+          </div>
+
+          <div className="p-6 sm:p-8 grid grid-cols-1 lg:grid-cols-[1fr_240px] gap-8">
+            <div className="space-y-5 max-w-none">
+              <p className="text-base sm:text-lg leading-relaxed text-slate-700 dark:text-slate-200 font-medium">
+                {activeArticle.summary}
+              </p>
+
+              <div className="space-y-4">
+                {sections.map((block, idx) => {
+                  if (block.type === 'heading') {
+                    return (
+                      <h2
+                        key={idx}
+                        id={block.id}
+                        className="font-display text-xl sm:text-2xl font-bold text-slate-900 dark:text-white pt-4 scroll-mt-24"
+                      >
+                        {block.text}
+                      </h2>
+                    );
+                  }
+                  if (block.type === 'subheading') {
+                    return (
+                      <h3
+                        key={idx}
+                        id={block.id}
+                        className="font-display text-lg font-semibold text-slate-900 dark:text-slate-100 pt-2"
+                      >
+                        {block.text}
+                      </h3>
+                    );
+                  }
+                  if (block.type === 'list' && block.items) {
+                    return (
+                      <ul key={idx} className="space-y-2 pl-5 list-disc text-slate-700 dark:text-slate-300 leading-relaxed">
+                        {block.items.map((item, i) => (
+                          <li key={i}>{item}</li>
+                        ))}
+                      </ul>
+                    );
+                  }
+                  return (
+                    <p key={idx} className="text-[15px] leading-relaxed text-slate-700 dark:text-slate-300">
+                      {block.text}
+                    </p>
+                  );
+                })}
+              </div>
+            </div>
+
+            {toc.length > 0 && (
+              <aside className="hidden lg:block">
+                <div className="sticky top-24 bg-slate-50 dark:bg-[#0B0D10] border border-slate-200 dark:border-slate-800 rounded-xl p-4">
+                  <p className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-3">
+                    On this page
+                  </p>
+                  <nav className="space-y-2">
+                    {toc.map((item) => (
+                      <a
+                        key={item.id}
+                        href={`#${item.id}`}
+                        className="block text-sm text-slate-600 dark:text-slate-300 hover:text-orange-600 dark:hover:text-orange-400 transition-colors leading-snug"
+                      >
+                        {item.text}
+                      </a>
+                    ))}
+                  </nav>
+                </div>
+              </aside>
+            )}
+          </div>
+        </article>
+
+        {related.length > 0 && (
+          <section className="mt-10">
+            <h2 className="font-display text-xl font-bold text-slate-900 dark:text-white mb-4">
+              More in {activeArticle.category}
+            </h2>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+              {related.map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => onSelectArticleSlug?.(item.slug || item.id)}
+                  className="text-left bg-white dark:bg-[#131720] border border-slate-200 dark:border-slate-800 hover:border-orange-500/50 rounded-xl p-4 transition-colors cursor-pointer"
+                >
+                  <p className="text-xs font-medium text-orange-600 dark:text-orange-400 mb-1">
+                    {item.readingMinutes} min read
+                  </p>
+                  <p className="font-semibold text-slate-900 dark:text-white leading-snug mb-1.5">
+                    {item.title}
+                  </p>
+                  <p className="text-sm text-slate-600 dark:text-slate-400 line-clamp-2">
+                    {item.summary}
+                  </p>
+                </button>
+              ))}
+            </div>
+          </section>
+        )}
+      </div>
+    );
+  }
+
+  return (
+    <div className="max-w-7xl mx-auto px-4 sm:px-6 py-8 space-y-8">
+      <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 border-b border-slate-200 dark:border-slate-800 pb-6">
+        <div className="max-w-2xl">
+          <div className="inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-orange-600 dark:text-orange-400 mb-2">
+            <GraduationCap className="w-4 h-4" />
+            Automotive Tips & Learning Center
+          </div>
+          <h1 className="font-display text-3xl sm:text-4xl font-bold text-slate-900 dark:text-white tracking-tight">
+            Build Real Mechanical Confidence
+          </h1>
+          <p className="mt-2 text-slate-600 dark:text-slate-400 text-base leading-relaxed">
+            Practical, beginner-friendly articles covering maintenance schedules, diagnostics, tools, electrical basics, and smart ownership habits.
+          </p>
+        </div>
+
+        <div className="relative w-full md:w-80">
+          <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <input
+            type="text"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder={
+              sectionTab === 'reference'
+                ? 'Search FAQ, glossary & safety...'
+                : 'Search tips & articles...'
+            }
+            className="w-full min-h-[42px] pl-10 pr-4 rounded-xl bg-white dark:bg-[#131720] border border-slate-200 dark:border-slate-700 text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:border-orange-500"
+          />
+        </div>
+      </div>
+
+      {/* Section Switcher: Articles vs FAQ & Glossary */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="inline-flex items-center p-1 rounded-xl bg-slate-100 dark:bg-[#131720] border border-slate-200 dark:border-slate-800">
+          <button
+            type="button"
+            onClick={() => setSectionTab('articles')}
+            className={`min-h-[38px] px-4 rounded-lg text-sm font-medium transition-colors cursor-pointer ${
+              sectionTab === 'articles'
+                ? 'bg-white dark:bg-[#1D2432] text-slate-900 dark:text-white shadow-sm'
+                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+            }`}
+          >
+            Articles ({articles.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setSectionTab('reference')}
+            className={`min-h-[38px] px-4 rounded-lg text-sm font-medium transition-colors cursor-pointer ${
+              sectionTab === 'reference'
+                ? 'bg-white dark:bg-[#1D2432] text-slate-900 dark:text-white shadow-sm'
+                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+            }`}
+          >
+            FAQ &amp; Glossary{faqLoaded ? ` (${faqItems.length})` : ''}
+          </button>
+        </div>
+
+        {sectionTab === 'reference' && (
+          <div className="flex items-center gap-1.5 overflow-x-auto">
+            {([
+              { id: 'all', label: 'All' },
+              { id: 'faq', label: 'FAQ' },
+              { id: 'glossary', label: 'Glossary' },
+              { id: 'safety', label: 'Safety' },
+            ] as const).map((tab) => {
+              const active = faqKindFilter === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setFaqKindFilter(tab.id)}
+                  className={`min-h-[36px] px-3.5 rounded-xl text-xs font-medium whitespace-nowrap border transition-colors cursor-pointer ${
+                    active
+                      ? 'bg-[#F97316] border-[#F97316] text-white'
+                      : 'bg-white dark:bg-[#131720] border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 hover:border-orange-400/50'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              );
+            })}
+          </div>
+        )}
+      </div>
+
+      {sectionTab === 'reference' ? (
+        !faqLoaded ? (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {[1, 2, 3, 4].map((n) => (
+              <div
+                key={n}
+                className="h-32 rounded-2xl bg-slate-100 dark:bg-[#131720] border border-slate-200 dark:border-slate-800 animate-pulse"
+              />
+            ))}
+          </div>
+        ) : filteredFaqItems.length === 0 ? (
+          <div className="bg-white dark:bg-[#131720] border border-slate-200 dark:border-slate-800 rounded-2xl p-10 text-center max-w-2xl mx-auto">
+            <HelpCircle className="w-10 h-10 text-slate-400 mx-auto mb-3" />
+            <h2 className="font-display text-xl font-bold text-slate-900 dark:text-white mb-2">
+              {faqItems.length === 0
+                ? 'No FAQ or glossary entries published yet'
+                : 'No matching entries found'}
+            </h2>
+            <p className="text-sm text-slate-600 dark:text-slate-400">
+              {faqItems.length === 0
+                ? 'Entries added in the Admin FAQ & Glossary editor will appear here automatically.'
+                : 'Try clearing your search or switching the entry type filter above.'}
+            </p>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {filteredFaqItems.map((item) => {
+              const isSafety = item.kind === 'safety';
+              const isGlossary = item.kind === 'glossary';
+              return (
+                <article
+                  key={item.id}
+                  className={`rounded-2xl p-5 border space-y-2 ${
+                    isSafety
+                      ? 'bg-rose-50/70 dark:bg-rose-500/10 border-rose-200 dark:border-rose-500/30'
+                      : 'bg-white dark:bg-[#131720] border-slate-200 dark:border-slate-800'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2 text-xs">
+                    <span
+                      className={`inline-flex items-center gap-1 font-semibold uppercase tracking-wide ${
+                        isSafety
+                          ? 'text-rose-600 dark:text-rose-400'
+                          : isGlossary
+                            ? 'text-blue-600 dark:text-blue-400'
+                            : 'text-orange-600 dark:text-orange-400'
+                      }`}
+                    >
+                      {isSafety ? (
+                        <ShieldAlert className="w-3.5 h-3.5" />
+                      ) : isGlossary ? (
+                        <BookOpen className="w-3.5 h-3.5" />
+                      ) : (
+                        <HelpCircle className="w-3.5 h-3.5" />
+                      )}
+                      {item.kind}
+                    </span>
+                    <span className="text-slate-500 dark:text-slate-400">{item.category}</span>
+                  </div>
+                  <h2 className="font-display text-lg font-bold text-slate-900 dark:text-white leading-snug">
+                    {item.title}
+                  </h2>
+                  <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed whitespace-pre-line">
+                    {item.body}
+                  </p>
+                </article>
+              );
+            })}
+          </div>
+        )
+      ) : (
+        <>
+          {/* Category Filter Strip */}
+          <div className="flex items-center gap-2 overflow-x-auto pb-2 no-scrollbar">
+            {(['All', 'Saved', ...ARTICLE_CATEGORIES] as const).map((cat) => {
+              const active = selectedCategory === cat;
+              const label = cat === 'Saved' ? `Saved (${bookmarkedIds.length})` : cat;
+              return (
+                <button
+                  key={cat}
+                  type="button"
+                  onClick={() => setSelectedCategory(cat)}
+                  className={`min-h-[38px] px-3.5 rounded-xl text-sm font-medium whitespace-nowrap border transition-colors cursor-pointer ${
+                    active
+                      ? 'bg-[#F97316] border-[#F97316] text-white'
+                      : 'bg-white dark:bg-[#131720] border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 hover:border-orange-400/50'
+                  }`}
+                >
+                  {label}
+                </button>
+              );
+            })}
+          </div>
+
+          {loading ? (
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+              {[1, 2, 3].map((n) => (
+                <div
+                  key={n}
+                  className="h-80 rounded-2xl bg-slate-100 dark:bg-[#131720] border border-slate-200 dark:border-slate-800 animate-pulse"
+                />
+              ))}
+            </div>
+      ) : filteredArticles.length === 0 ? (
+        <div className="bg-white dark:bg-[#131720] border border-slate-200 dark:border-slate-800 rounded-2xl p-10 text-center max-w-2xl mx-auto">
+          <BookOpen className="w-10 h-10 text-slate-400 mx-auto mb-3" />
+          <h2 className="font-display text-xl font-bold text-slate-900 dark:text-white mb-2">
+            {articles.length === 0
+              ? 'Learning Center articles are coming soon'
+              : 'No matching articles found'}
+          </h2>
+          <p className="text-sm text-slate-600 dark:text-slate-400 mb-5">
+            {articles.length === 0
+              ? 'Our editorial library is ready to grow. Once articles are published from the Admin Console, they will appear here organized by topic.'
+              : 'Try clearing your search filter or browsing another automotive topic above.'}
+          </p>
+          <div className="flex flex-wrap items-center justify-center gap-3">
+            {articles.length > 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedCategory('All');
+                  setSearchQuery('');
+                }}
+                className="min-h-[40px] px-4 rounded-xl bg-slate-100 dark:bg-[#1D2432] text-sm font-medium text-slate-900 dark:text-white hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors cursor-pointer"
+              >
+                Reset filters
+              </button>
+            )}
+            {isAdmin && onOpenAdminArticles && (
+              <button
+                type="button"
+                onClick={onOpenAdminArticles}
+                className="min-h-[40px] px-4 rounded-xl bg-[#F97316] text-sm font-semibold text-white hover:bg-[#EA580C] transition-colors cursor-pointer"
+              >
+                Publish an article in Admin
+              </button>
+            )}
+          </div>
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+          {filteredArticles.map((article, idx) => {
+            const isSaved = bookmarkedIds.includes(article.id);
+            const imageSrc = article.imageUrl || FALLBACK_IMAGES[idx % FALLBACK_IMAGES.length];
+            return (
+              <article
+                key={article.id}
+                className="group bg-white dark:bg-[#131720] border border-slate-200 dark:border-slate-800 hover:border-orange-500/50 rounded-2xl overflow-hidden flex flex-col transition-all duration-200 shadow-sm hover:shadow-md"
+              >
+                <button
+                  type="button"
+                  onClick={() => onSelectArticleSlug?.(article.slug || article.id)}
+                  className="aspect-[16/10] w-full bg-slate-100 dark:bg-[#0B0D10] overflow-hidden cursor-pointer block"
+                >
+                  <MediaImage
+                    src={imageSrc}
+                    alt={article.title}
+                    className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-300"
+                  />
+                </button>
+                <div className="p-5 flex-1 flex flex-col">
+                  <div className="flex items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400 mb-2">
+                    <span className="font-semibold text-orange-600 dark:text-orange-400 truncate">
+                      {article.category}
+                    </span>
+                    <span className="tabular-nums whitespace-nowrap">{article.readingMinutes} min read</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => onSelectArticleSlug?.(article.slug || article.id)}
+                    className="text-left font-display text-lg font-bold text-slate-900 dark:text-white group-hover:text-orange-600 dark:group-hover:text-orange-400 transition-colors leading-snug mb-2 cursor-pointer"
+                  >
+                    {article.title}
+                  </button>
+                  <p className="text-sm text-slate-600 dark:text-slate-400 line-clamp-3 leading-relaxed mb-4 flex-1">
+                    {article.summary}
+                  </p>
+                  <div className="pt-3 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2">
+                    <button
+                      type="button"
+                      onClick={() => onSelectArticleSlug?.(article.slug || article.id)}
+                      className="inline-flex items-center gap-1 text-sm font-semibold text-slate-900 dark:text-white hover:text-orange-600 dark:hover:text-orange-400 cursor-pointer"
+                    >
+                      Read article
+                      <ArrowRight className="w-4 h-4" />
+                    </button>
+                    <button
+                      type="button"
+                      aria-label={isSaved ? 'Remove bookmark' : 'Bookmark article'}
+                      onClick={() => handleToggleBookmark(article.id)}
+                      className={`min-h-[36px] min-w-[36px] inline-flex items-center justify-center rounded-lg border transition-colors cursor-pointer ${
+                        isSaved
+                          ? 'bg-orange-500/15 border-orange-500/40 text-orange-600 dark:text-orange-300'
+                          : 'border-slate-200 dark:border-slate-700 text-slate-500 hover:text-orange-500'
+                      }`}
+                    >
+                      {isSaved ? <BookmarkCheck className="w-4 h-4" /> : <Bookmark className="w-4 h-4" />}
+                    </button>
+                  </div>
+                </div>
+              </article>
+            );
+          })}
+        </div>
+      )}
+        </>
+      )}
+    </div>
+  );
+}

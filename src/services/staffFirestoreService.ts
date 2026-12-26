@@ -23,6 +23,7 @@ import {
   mapHelpAnswer,
   mapHelpQuestion,
   mapReport,
+  syncGuideSummaryFields,
   mapUserPrivate,
   mapUserPublic,
   mapWalletSaving,
@@ -77,6 +78,10 @@ export async function adminMigrateGuidePhotos(
     await updateDoc(doc(db, 'guides', guideId), {
       photos: cleanPhotos,
       updatedAt: serverTimestamp(),
+    });
+    void syncGuideSummaryFields(guideId, {
+      photos: cleanPhotos.slice(0, 3),
+      photoCount: cleanPhotos.length,
     });
     return cleanPhotos;
   } catch (error) {
@@ -568,6 +573,7 @@ export async function adminToggleVerifyGuide(guideId: string, verified: boolean)
       isVerifiedGuide: verified,
       updatedAt: serverTimestamp(),
     });
+    void syncGuideSummaryFields(guideId, { isVerifiedGuide: verified });
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
@@ -864,6 +870,10 @@ export async function moderatorUpdateGuideMeta(
       payload.category = updates.category;
     }
     await updateDoc(doc(db, 'guides', guideId), payload);
+    const { updatedAt: _u, ...summaryPatch } = payload;
+    if (Object.keys(summaryPatch).length > 0) {
+      void syncGuideSummaryFields(guideId, summaryPatch);
+    }
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
   }

@@ -121,6 +121,7 @@ export function removeGuideOffline(guideId: string): void {
 }
 
 export function syncSavedOfflineGuideIfPresent(guide: RepairGuide): void {
+  if (guide.isSummaryOnly) return;
   const list = getSavedOfflineGuides();
   const idx = list.findIndex((item) => item.guide.id === guide.id);
   if (idx === -1) return;
@@ -129,16 +130,29 @@ export function syncSavedOfflineGuideIfPresent(guide: RepairGuide): void {
   persistSavedOfflineGuides(copy);
 }
 
+function toSlimCatalogGuide(guide: RepairGuide): RepairGuide {
+  return {
+    ...guide,
+    tools: [],
+    steps: [],
+    photos: guide.photos.slice(0, 3),
+    stepCount: guide.stepCount ?? guide.steps.length,
+    photoCount: guide.photoCount ?? guide.photos.length,
+    isSummaryOnly: true,
+  };
+}
+
 export function saveCatalogOfflineSnapshot(snapshot: {
   vehicles: Vehicle[];
   problems: Problem[];
   guides: RepairGuide[];
 }): void {
   if (typeof window === 'undefined') return;
+  const slimGuides = snapshot.guides.slice(0, 200).map(toSlimCatalogGuide);
   const payload: CatalogOfflineSnapshot = {
     vehicles: snapshot.vehicles.slice(0, 150),
     problems: snapshot.problems.slice(0, 300),
-    guides: snapshot.guides.slice(0, 120),
+    guides: slimGuides,
     savedAt: new Date().toISOString(),
   };
   try {
@@ -149,7 +163,7 @@ export function saveCatalogOfflineSnapshot(snapshot: {
       const compact: CatalogOfflineSnapshot = {
         vehicles: snapshot.vehicles.slice(0, 60),
         problems: snapshot.problems.slice(0, 120),
-        guides: snapshot.guides.slice(0, 40),
+        guides: slimGuides.slice(0, 60),
         savedAt: payload.savedAt,
       };
       window.localStorage.setItem(CATALOG_SNAPSHOT_KEY, JSON.stringify(compact));

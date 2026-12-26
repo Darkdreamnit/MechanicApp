@@ -1,13 +1,19 @@
 import { deleteDoc, doc, getDoc } from 'firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json';
 import { auth, db, getFirebaseStorage } from '../lib/firebase';
+import { recordAdminHealthAlert } from '../lib/adminTelemetry';
 
 const MAX_PHOTO_INPUT_BYTES = 10 * 1024 * 1024;
 const MAX_COMPRESSED_PHOTO_BYTES = 2 * 1024 * 1024;
 const TARGET_OPTIMIZED_BYTES = 350_000;
 const DEFAULT_PHOTO_MAX_DIMENSION = 1280;
-const DEFAULT_AVATAR_MAX_DIMENSION = 512;
+const DEFAULT_THUMB_MAX_DIMENSION = 480;
+const DEFAULT_AVATAR_MAX_DIMENSION = 256;
 const ALLOWED_PHOTO_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
+
+export function getThumbUrl(photo: { url: string; thumbnailUrl?: string }): string {
+  return photo.thumbnailUrl && photo.thumbnailUrl.trim() ? photo.thumbnailUrl : photo.url;
+}
 
 const MEDIA_CACHE_NAME = 'torquebay-media-v1';
 const MEDIA_PREFIX = 'media:';
@@ -287,6 +293,7 @@ function formatStorageError(err: unknown, fallbackMessage: string): Error {
 async function uploadImageBlobToCloud(
   blob: Blob,
   folder: 'photos' | 'avatars',
+  fileNamePrefix = '',
 ): Promise<string> {
   const user = auth.currentUser;
   if (!user) {
@@ -299,7 +306,7 @@ async function uploadImageBlobToCloud(
     throw new Error('Compressed photo must be 2 MB or smaller.');
   }
 
-  const fileName = `${generateMediaId()}.jpg`;
+  const fileName = `${fileNamePrefix}${generateMediaId()}.jpg`;
   try {
     const [{ getDownloadURL, ref, uploadBytes }, storage] = await Promise.all([
       import('firebase/storage'),
@@ -312,7 +319,9 @@ async function uploadImageBlobToCloud(
     });
     return await getDownloadURL(storageRef);
   } catch (err) {
-    throw formatStorageError(err, 'Failed to upload photo to Google Cloud Storage.');
+    const formatted = formatStorageError(err, 'Failed to upload photo to Google Cloud Storage.');
+    recordAdminHealthAlert('upload_failure', `Photo upload failed (${folder}): ${formatted.message}`);
+    throw formatted;
   }
 }
 
@@ -340,6 +349,56 @@ export async function uploadRepairPhoto(
   const img = await loadImageFromFile(file);
   const optimizedBlob = await optimizeAndStripImage(img, options?.maxDimension ?? defaultDim);
   return uploadImageBlobToCloud(optimizedBlob, folder);
+}
+
+export async function uploadRepairPhotoWithThumb(
+  file: File,
+): Promise<{ url: string; thumbnailUrl: string }> {
+  const user = auth.currentUser;
+  if (!user) {
+    throw new Error('Please sign in before uploading photos.');
+  }
+  if (!user.emailVerified) {
+    throw new Error('Please verify your email address before uploading photos.');
+  }
+  if (!ALLOWED_PHOTO_TYPES.includes(file.type)) {
+    throw new Error('Unsupported photo format. Please upload a JPEG, PNG, or WebP image.');
+  }
+  if (file.size === 0 || file.size > MAX_PHOTO_INPUT_BYTES) {
+    throw new Error('Photo must be 10 MB or smaller before compression.');
+  }
+
+  const img = await loadImageFromFile(file);
+  const [fullBlob, thumbBlob] = await Promise.all([
+    optimizeAndStripImage(img, DEFAULT_PHOTO_MAX_DIMENSION),
+    canvasToStrippedJpegBlob(img, DEFAULT_THUMB_MAX_DIMENSION, 0.72),
+  ]);
+
+  const [url, thumbnailUrl] = await Promise.all([
+    uploadImageBlobToCloud(fullBlob, 'photos'),
+    uploadImageBlobToCloud(thumbBlob, 'photos', 'thumb_').catch(() => ''),
+  ]);
+
+  return { url, thumbnailUrl: thumbnailUrl || url };
+}
+
+export async function createAndUploadThumbnailFromUrl(sourceUrl: string): Promise<string> {
+  if (!sourceUrl || (!sourceUrl.startsWith('https://') && !sourceUrl.startsWith('http://'))) {
+    throw new Error('Only HTTP/HTTPS photo URLs can be resized into thumbnails.');
+  }
+  const resp = await fetch(sourceUrl, { mode: 'cors', credentials: 'omit' });
+  if (!resp.ok) {
+    throw new Error(`Could not download photo (HTTP ${resp.status}).`);
+  }
+  const blob = await resp.blob();
+  const objectUrl = URL.createObjectURL(blob);
+  try {
+    const img = await loadImageFromSrc(objectUrl);
+    const thumbBlob = await canvasToStrippedJpegBlob(img, DEFAULT_THUMB_MAX_DIMENSION, 0.72);
+    return await uploadImageBlobToCloud(thumbBlob, 'photos', 'thumb_');
+  } finally {
+    URL.revokeObjectURL(objectUrl);
+  }
 }
 
 export async function migrateFirestoreMediaToCloud(mediaRef: string): Promise<string> {

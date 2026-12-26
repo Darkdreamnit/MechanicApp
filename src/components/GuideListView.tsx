@@ -26,6 +26,7 @@ import {
   type Vehicle,
   type WalletSavingsSummary,
 } from '../types/repair';
+import { getThumbUrl } from '../services/uploadService';
 import { MediaImage } from './MediaImage';
 
 type SortOption = 'highest_rated' | 'newest' | 'most_helpful';
@@ -330,8 +331,10 @@ export function GuideListView({
                           className="relative aspect-[4/3] rounded-xl overflow-hidden bg-[#0B0D10] border border-white/10 group cursor-pointer"
                         >
                           <MediaImage
-                            src={photo.url}
+                            src={getThumbUrl(photo)}
                             alt={photo.caption || `${guide.title} photo ${idx + 1}`}
+                            loading="lazy"
+                            decoding="async"
                             referrerPolicy="no-referrer"
                             className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-200"
                           />
@@ -352,7 +355,7 @@ export function GuideListView({
                       {guide.estimatedTime}
                     </span>
                     <span aria-hidden="true">·</span>
-                    <span>{guide.steps.length} steps</span>
+                    <span>{guide.stepCount ?? guide.steps.length} steps</span>
                     {(walletSavingsSummary?.byGuideDollars[guide.id] || 0) > 0 && (
                       <>
                         <span aria-hidden="true">·</span>
@@ -384,6 +387,8 @@ export function GuideListView({
                       <MediaImage
                         src={guide.authorPhotoUrl}
                         alt={guide.authorName}
+                        loading="lazy"
+                        decoding="async"
                         referrerPolicy="no-referrer"
                         className="w-8 h-8 rounded-full object-cover border border-white/15 shrink-0"
                         fallback={

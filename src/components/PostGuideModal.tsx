@@ -1,6 +1,6 @@
 import React, { useMemo, useRef, useState } from 'react';
 import { ArrowDown, ArrowUp, Camera, Plus, RefreshCw, Trash2, Upload, X } from 'lucide-react';
-import { deleteStoredMedia, uploadRepairPhoto } from '../services/uploadService';
+import { deleteStoredMedia, getThumbUrl, uploadRepairPhotoWithThumb } from '../services/uploadService';
 import { MediaImage } from './MediaImage';
 import {
   ESTIMATED_TIMES,
@@ -204,9 +204,15 @@ export function PostGuideModal({
       const remaining = 10 - photos.length;
       const toUpload = files.slice(0, remaining);
       for (const file of toUpload) {
-        const url = await uploadRepairPhoto(file);
+        const { url, thumbnailUrl } = await uploadRepairPhotoWithThumb(file);
         sessionUploadedUrlsRef.current.add(url);
-        setPhotos((prev) => [...prev, { url, caption: '' }]);
+        if (thumbnailUrl && thumbnailUrl !== url) {
+          sessionUploadedUrlsRef.current.add(thumbnailUrl);
+        }
+        setPhotos((prev) => [
+          ...prev,
+          thumbnailUrl && thumbnailUrl !== url ? { url, caption: '', thumbnailUrl } : { url, caption: '' },
+        ]);
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Photo upload failed.');
@@ -220,14 +226,37 @@ export function PostGuideModal({
     const file = e.target.files?.[0];
     if (!file || uploadingPhoto || submitting) return;
     const previousUrl = photos[idx]?.url;
+    const previousThumbUrl = photos[idx]?.thumbnailUrl;
     setError(null);
     setUploadingPhoto(true);
     try {
-      const url = await uploadRepairPhoto(file);
+      const { url, thumbnailUrl } = await uploadRepairPhotoWithThumb(file);
       sessionUploadedUrlsRef.current.add(url);
-      setPhotos((prev) => prev.map((p, i) => (i === idx ? { ...p, url } : p)));
+      if (thumbnailUrl && thumbnailUrl !== url) {
+        sessionUploadedUrlsRef.current.add(thumbnailUrl);
+      }
+      setPhotos((prev) =>
+        prev.map((p, i) =>
+          i === idx
+            ? thumbnailUrl && thumbnailUrl !== url
+              ? { ...p, url, thumbnailUrl }
+              : { url, caption: p.caption }
+            : p,
+        ),
+      );
+      const stale: string[] = [];
       if (previousUrl && previousUrl !== url && sessionUploadedUrlsRef.current.has(previousUrl)) {
-        discardPendingUploads([previousUrl]);
+        stale.push(previousUrl);
+      }
+      if (
+        previousThumbUrl &&
+        previousThumbUrl !== thumbnailUrl &&
+        sessionUploadedUrlsRef.current.has(previousThumbUrl)
+      ) {
+        stale.push(previousThumbUrl);
+      }
+      if (stale.length > 0) {
+        discardPendingUploads(stale);
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Photo replace failed.');
@@ -883,8 +912,10 @@ export function PostGuideModal({
                   >
                     <div className="relative aspect-[4/3]">
                       <MediaImage
-                        src={photo.url}
+                        src={getThumbUrl(photo)}
                         alt={photo.caption || `Uploaded photo ${idx + 1}`}
+                        loading="lazy"
+                        decoding="async"
                         referrerPolicy="no-referrer"
                         className="w-full h-full object-cover"
                       />

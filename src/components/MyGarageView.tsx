@@ -53,6 +53,7 @@ import {
   type ServiceLogFormPayload,
   ServiceLogbookPanel,
 } from './ServiceLogbookPanel';
+import { SavedDiagnosticsShelf } from './SavedDiagnosticsShelf';
 
 export interface GarageAddSubmitInput {
   mode: 'catalog' | 'new';
@@ -985,6 +986,8 @@ export function MyGarageView({
         onOpenGuide={onOpenGuide}
         onRemoveOffline={(id) => removeGuideOffline(id)}
       />
+
+      <SavedDiagnosticsShelf />
 
       {showAdd && (
         <div

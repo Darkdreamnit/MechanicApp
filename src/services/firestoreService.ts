@@ -151,6 +151,28 @@ function isLegacySamplePhotoUrl(url: string): boolean {
 }
 
 export function mapGuide(id: string, data: Record<string, unknown>): RepairGuide {
+  const steps = Array.isArray(data.steps)
+    ? data.steps.map((s: Record<string, unknown>, idx) => ({
+        stepNumber: Number(s.stepNumber || idx + 1),
+        title: String(s.title || `Step ${idx + 1}`),
+        instruction: String(s.instruction || ''),
+        torqueSpec: s.torqueSpec ? String(s.torqueSpec) : '',
+      }))
+    : [];
+  const photos = Array.isArray(data.photos)
+    ? data.photos
+        .map((p: Record<string, unknown>) => {
+          const url = String(p.url || '');
+          const caption = String(p.caption || '');
+          const thumbnailUrl =
+            typeof p.thumbnailUrl === 'string' && p.thumbnailUrl.trim() && !isLegacySamplePhotoUrl(p.thumbnailUrl)
+              ? p.thumbnailUrl.trim()
+              : '';
+          return thumbnailUrl ? { url, caption, thumbnailUrl } : { url, caption };
+        })
+        .filter((p) => Boolean(p.url) && !isLegacySamplePhotoUrl(p.url))
+    : [];
+
   return {
     id,
     vehicleId: String(data.vehicleId || ''),
@@ -169,22 +191,11 @@ export function mapGuide(id: string, data: Record<string, unknown>): RepairGuide
     estimatedTime: (data.estimatedTime as EstimatedTime) || '30-60 mins',
     tools: Array.isArray(data.tools) ? data.tools.map(String) : [],
     parts: Array.isArray(data.parts) ? data.parts.map(String) : [],
-    steps: Array.isArray(data.steps)
-      ? data.steps.map((s: Record<string, unknown>, idx) => ({
-          stepNumber: Number(s.stepNumber || idx + 1),
-          title: String(s.title || `Step ${idx + 1}`),
-          instruction: String(s.instruction || ''),
-          torqueSpec: s.torqueSpec ? String(s.torqueSpec) : '',
-        }))
-      : [],
-    photos: Array.isArray(data.photos)
-      ? data.photos
-          .map((p: Record<string, unknown>) => ({
-            url: String(p.url || ''),
-            caption: String(p.caption || ''),
-          }))
-          .filter((p) => Boolean(p.url) && !isLegacySamplePhotoUrl(p.url))
-      : [],
+    steps,
+    photos,
+    stepCount: typeof data.stepCount === 'number' ? data.stepCount : steps.length,
+    photoCount: typeof data.photoCount === 'number' ? data.photoCount : photos.length,
+    isSummaryOnly: false,
     ratingSum: Number(data.ratingSum || 0),
     ratingCount: Number(data.ratingCount || 0),
     averageRating: Number(data.averageRating || 0),
@@ -194,6 +205,176 @@ export function mapGuide(id: string, data: Record<string, unknown>): RepairGuide
     createdAt: toIsoString(data.createdAt),
     updatedAt: toIsoString(data.updatedAt),
   };
+}
+
+export function mapGuideSummary(id: string, data: Record<string, unknown>): RepairGuide {
+  const photos = Array.isArray(data.photos)
+    ? data.photos
+        .slice(0, 3)
+        .map((p: Record<string, unknown>) => {
+          const url = String(p.url || '');
+          const caption = String(p.caption || '');
+          const thumbnailUrl =
+            typeof p.thumbnailUrl === 'string' && p.thumbnailUrl.trim() && !isLegacySamplePhotoUrl(p.thumbnailUrl)
+              ? p.thumbnailUrl.trim()
+              : '';
+          return thumbnailUrl ? { url, caption, thumbnailUrl } : { url, caption };
+        })
+        .filter((p) => Boolean(p.url) && !isLegacySamplePhotoUrl(p.url))
+    : [];
+
+  return {
+    id,
+    vehicleId: String(data.vehicleId || ''),
+    problemId: String(data.problemId || ''),
+    vehicleLabel: String(data.vehicleLabel || ''),
+    problemTitle: String(data.problemTitle || ''),
+    category: (data.category as ProblemCategory) || 'Engine',
+    authorId: String(data.authorId || ''),
+    authorName: String(data.authorName || 'Mechanic'),
+    authorPhotoUrl: String(data.authorPhotoUrl || ''),
+    authorReputation: Number(data.authorReputation || 0),
+    authorVerified: Boolean(data.authorVerified),
+    title: String(data.title || ''),
+    summary: String(data.summary || ''),
+    difficulty: (data.difficulty as GuideDifficulty) || 'Beginner',
+    estimatedTime: (data.estimatedTime as EstimatedTime) || '30-60 mins',
+    tools: [],
+    parts: Array.isArray(data.parts) ? data.parts.map(String) : [],
+    steps: [],
+    photos,
+    stepCount: Number(data.stepCount || 0),
+    photoCount: typeof data.photoCount === 'number' ? data.photoCount : photos.length,
+    isSummaryOnly: true,
+    ratingSum: Number(data.ratingSum || 0),
+    ratingCount: Number(data.ratingCount || 0),
+    averageRating: Number(data.averageRating || 0),
+    helpfulCount: Number(data.helpfulCount || 0),
+    commentCount: Number(data.commentCount || 0),
+    isVerifiedGuide: Boolean(data.isVerifiedGuide),
+    createdAt: toIsoString(data.createdAt),
+    updatedAt: toIsoString(data.updatedAt),
+  };
+}
+
+function buildSummaryPhotos(photos: GuidePhoto[]): GuidePhoto[] {
+  return photos.slice(0, 3).map((p) => {
+    const cleanUrl = clampStr(p.url, VALIDATION_LIMITS.photoUrlMax);
+    const cleanCaption = clampStr(p.caption, 200);
+    const cleanThumb = p.thumbnailUrl
+      ? clampStr(p.thumbnailUrl, VALIDATION_LIMITS.photoUrlMax)
+      : '';
+    return cleanThumb && !cleanThumb.startsWith('data:')
+      ? { url: cleanUrl, caption: cleanCaption, thumbnailUrl: cleanThumb }
+      : { url: cleanUrl, caption: cleanCaption };
+  });
+}
+
+function buildGuideSummaryPayload(
+  guide: Pick<
+    RepairGuide,
+    | 'id'
+    | 'vehicleId'
+    | 'problemId'
+    | 'vehicleLabel'
+    | 'problemTitle'
+    | 'category'
+    | 'authorId'
+    | 'authorName'
+    | 'authorPhotoUrl'
+    | 'authorReputation'
+    | 'authorVerified'
+    | 'title'
+    | 'summary'
+    | 'difficulty'
+    | 'estimatedTime'
+    | 'parts'
+    | 'photos'
+    | 'ratingSum'
+    | 'ratingCount'
+    | 'averageRating'
+    | 'helpfulCount'
+    | 'commentCount'
+    | 'isVerifiedGuide'
+  > & { stepCount: number; photoCount: number },
+  timestamps: { createdAt: ReturnType<typeof serverTimestamp>; updatedAt: ReturnType<typeof serverTimestamp> },
+): Record<string, unknown> {
+  return {
+    id: guide.id,
+    vehicleId: guide.vehicleId,
+    problemId: guide.problemId,
+    vehicleLabel: clampStr(guide.vehicleLabel, 120),
+    problemTitle: clampStr(guide.problemTitle, VALIDATION_LIMITS.problemTitleMax) || 'Vehicle Issue',
+    category: guide.category,
+    authorId: guide.authorId,
+    authorName: clampStr(guide.authorName || 'Mechanic', 50) || 'Mechanic',
+    authorPhotoUrl: clampStr(guide.authorPhotoUrl, VALIDATION_LIMITS.photoUrlMax),
+    authorReputation: Math.max(0, Math.round(guide.authorReputation)),
+    authorVerified: Boolean(guide.authorVerified),
+    title: clampStr(guide.title, VALIDATION_LIMITS.guideTitleMax),
+    summary: clampStr(guide.summary, VALIDATION_LIMITS.summaryMax),
+    difficulty: guide.difficulty,
+    estimatedTime: guide.estimatedTime,
+    parts: guide.parts.slice(0, VALIDATION_LIMITS.partsMax),
+    photos: buildSummaryPhotos(guide.photos),
+    stepCount: Math.max(0, Math.min(VALIDATION_LIMITS.stepsMax, Math.round(guide.stepCount))),
+    photoCount: Math.max(0, Math.min(VALIDATION_LIMITS.photosMax, Math.round(guide.photoCount))),
+    ratingSum: Math.max(0, Math.round(guide.ratingSum)),
+    ratingCount: Math.max(0, Math.round(guide.ratingCount)),
+    averageRating: Math.max(0, Math.min(5, guide.averageRating)),
+    helpfulCount: Math.max(0, Math.round(guide.helpfulCount)),
+    commentCount: Math.max(0, Math.round(guide.commentCount)),
+    isVerifiedGuide: Boolean(guide.isVerifiedGuide),
+    createdAt: timestamps.createdAt,
+    updatedAt: timestamps.updatedAt,
+  };
+}
+
+export async function syncGuideSummaryFields(
+  guideId: string,
+  patch: Record<string, unknown>,
+): Promise<void> {
+  try {
+    await updateDoc(doc(db, 'guide_summaries', guideId), {
+      ...patch,
+      updatedAt: serverTimestamp(),
+    });
+  } catch {
+    // Summary doc may not exist yet for legacy guides before backfill
+  }
+}
+
+export async function backfillGuideSummaries(): Promise<{ indexed: number }> {
+  const snap = await getDocs(query(collection(db, 'guides'), limit(500)));
+  let indexed = 0;
+  let batch = writeBatch(db);
+  let batchOps = 0;
+
+  for (const d of snap.docs) {
+    if (REMOVED_GUIDE_ID_SET.has(d.id)) continue;
+    const guide = mapGuide(d.id, d.data() as Record<string, unknown>);
+    const payload = buildGuideSummaryPayload(
+      {
+        ...guide,
+        stepCount: guide.steps.length,
+        photoCount: guide.photos.length,
+      },
+      { createdAt: serverTimestamp(), updatedAt: serverTimestamp() },
+    );
+    batch.set(doc(db, 'guide_summaries', guide.id), payload);
+    batchOps += 1;
+    indexed += 1;
+    if (batchOps >= 400) {
+      await batch.commit();
+      batch = writeBatch(db);
+      batchOps = 0;
+    }
+  }
+
+  if (batchOps > 0) {
+    await batch.commit();
+  }
+  return { indexed };
 }
 
 export function mapUserPublic(id: string, data: Record<string, unknown>): UserPublicProfile {
@@ -252,6 +433,9 @@ function mapGarageCar(id: string, data: Record<string, unknown>): GarageCar {
     make: String(data.make || ''),
     model: String(data.model || ''),
     engine: String(data.engine || ''),
+    trim: typeof data.trim === 'string' ? data.trim : undefined,
+    transmission: typeof data.transmission === 'string' ? data.transmission : undefined,
+    imageUrl: typeof data.imageUrl === 'string' ? data.imageUrl : undefined,
     nickname: String(data.nickname || ''),
     mileage: Number(data.mileage || 0),
     createdAt: toIsoString(data.createdAt),
@@ -261,10 +445,18 @@ function mapGarageCar(id: string, data: Record<string, unknown>): GarageCar {
 
 const VALID_SERVICE_TYPES = new Set<ServiceType>([
   'oil_change',
+  'oil_filter',
+  'air_filter',
+  'cabin_filter',
   'spark_plugs',
+  'brake_pads',
   'brake_fluid',
-  'timing_service',
+  'coolant',
   'dsg_service',
+  'tires',
+  'battery',
+  'belts_hoses',
+  'timing_service',
   'other',
 ]);
 
@@ -280,6 +472,10 @@ function mapServiceLog(id: string, data: Record<string, unknown>): ServiceLog {
     mileage: Number(data.mileage || 0),
     intervalMiles: Number(data.intervalMiles || 0),
     intervalMonths: Number(data.intervalMonths || 0),
+    intervalSource:
+      data.intervalSource === 'manufacturer' || data.intervalSource === 'general_guideline'
+        ? data.intervalSource
+        : undefined,
     serviceDate: String(data.serviceDate || new Date().toISOString().slice(0, 10)),
     costDollars: Number(data.costDollars || 0),
     notes: String(data.notes || ''),
@@ -1711,16 +1907,14 @@ export async function fetchCatalogData(): Promise<{
   let dbProblems: Problem[] = [];
   let dbGuides: RepairGuide[] = [];
 
-  const [vRes, pRes, gRes, metaRes] = await Promise.all([
+  const [vRes, pRes, summaryRes, metaRes] = await Promise.all([
     getDocs(query(collection(db, 'vehicles'), orderBy('year', 'desc'), limit(150))).catch((error) => {
       handleFirestoreError(error, OperationType.LIST, 'vehicles');
     }),
     getDocs(query(collection(db, 'problems'), orderBy('fixCount', 'desc'), limit(300))).catch((error) => {
       handleFirestoreError(error, OperationType.LIST, 'problems');
     }),
-    getDocs(query(collection(db, 'guides'), orderBy('averageRating', 'desc'), limit(200))).catch((error) => {
-      handleFirestoreError(error, OperationType.LIST, 'guides');
-    }),
+    getDocs(query(collection(db, 'guide_summaries'), orderBy('averageRating', 'desc'), limit(200))).catch(() => null),
     getDoc(doc(db, 'meta', 'seed')).catch(() => null),
   ]);
 
@@ -1732,9 +1926,21 @@ export async function fetchCatalogData(): Promise<{
     .filter((d) => !REMOVED_PROBLEM_ID_SET.has(d.id))
     .map((d) => mapProblem(d.id, d.data() as Record<string, unknown>));
 
-  dbGuides = gRes.docs
-    .filter((d) => !REMOVED_GUIDE_ID_SET.has(d.id))
-    .map((d) => mapGuide(d.id, d.data() as Record<string, unknown>));
+  if (summaryRes && summaryRes.docs.length > 0) {
+    dbGuides = summaryRes.docs
+      .filter((d) => !REMOVED_GUIDE_ID_SET.has(d.id))
+      .map((d) => mapGuideSummary(d.id, d.data() as Record<string, unknown>));
+  } else {
+    // Seamless fallback before guide_summaries has been backfilled
+    const gRes = await getDocs(
+      query(collection(db, 'guides'), orderBy('averageRating', 'desc'), limit(200)),
+    ).catch((error) => {
+      handleFirestoreError(error, OperationType.LIST, 'guides');
+    });
+    dbGuides = gRes.docs
+      .filter((d) => !REMOVED_GUIDE_ID_SET.has(d.id))
+      .map((d) => mapGuide(d.id, d.data() as Record<string, unknown>));
+  }
 
   const metaSeeded = Boolean(metaRes && metaRes.exists());
 
@@ -2133,10 +2339,16 @@ export async function createRepairGuide(
   const cleanPhotos = input.photos
     .filter((p) => p.url.trim().length > 0 && !p.url.startsWith('data:'))
     .slice(0, VALIDATION_LIMITS.photosMax)
-    .map((p) => ({
-      url: clampStr(p.url, VALIDATION_LIMITS.photoUrlMax),
-      caption: clampStr(p.caption, 200),
-    }));
+    .map((p) => {
+      const cleanUrl = clampStr(p.url, VALIDATION_LIMITS.photoUrlMax);
+      const cleanCaption = clampStr(p.caption, 200);
+      const cleanThumb = p.thumbnailUrl && !p.thumbnailUrl.startsWith('data:')
+        ? clampStr(p.thumbnailUrl, VALIDATION_LIMITS.photoUrlMax)
+        : '';
+      return cleanThumb
+        ? { url: cleanUrl, caption: cleanCaption, thumbnailUrl: cleanThumb }
+        : { url: cleanUrl, caption: cleanCaption };
+    });
 
   const vehicleLabel = clampStr(
     `${vehicle.year} ${vehicle.make} ${vehicle.model}${vehicle.engine ? ` · ${vehicle.engine}` : ''}`,
@@ -2175,6 +2387,39 @@ export async function createRepairGuide(
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
   });
+  batch.set(
+    doc(db, 'guide_summaries', id),
+    buildGuideSummaryPayload(
+      {
+        id,
+        vehicleId: vehicle.id,
+        problemId: problem.id,
+        vehicleLabel,
+        problemTitle: safeProblemTitle,
+        category: problem.category,
+        authorId: author.uid,
+        authorName: safeAuthorName,
+        authorPhotoUrl: clampStr(author.photoUrl, VALIDATION_LIMITS.photoUrlMax),
+        authorReputation: Math.max(0, Math.round(author.reputationScore)),
+        authorVerified: author.isVerifiedMechanic,
+        title: cleanTitle,
+        summary: clampStr(input.summary, VALIDATION_LIMITS.summaryMax),
+        difficulty: input.difficulty,
+        estimatedTime: input.estimatedTime,
+        parts: cleanParts,
+        photos: cleanPhotos,
+        stepCount: cleanSteps.length,
+        photoCount: cleanPhotos.length,
+        ratingSum: 0,
+        ratingCount: 0,
+        averageRating: 0,
+        helpfulCount: 0,
+        commentCount: 0,
+        isVerifiedGuide: false,
+      },
+      { createdAt: serverTimestamp(), updatedAt: serverTimestamp() },
+    ),
+  );
 
   try {
     const [pSnap, vSnap, uSnap] = await Promise.all([
@@ -2313,10 +2558,16 @@ export async function updateOwnRepairGuide(
   const cleanPhotos = input.photos
     .filter((p) => p.url.trim().length > 0 && !p.url.startsWith('data:'))
     .slice(0, VALIDATION_LIMITS.photosMax)
-    .map((p) => ({
-      url: clampStr(p.url, VALIDATION_LIMITS.photoUrlMax),
-      caption: clampStr(p.caption, 200),
-    }));
+    .map((p) => {
+      const cleanUrl = clampStr(p.url, VALIDATION_LIMITS.photoUrlMax);
+      const cleanCaption = clampStr(p.caption, 200);
+      const cleanThumb = p.thumbnailUrl && !p.thumbnailUrl.startsWith('data:')
+        ? clampStr(p.thumbnailUrl, VALIDATION_LIMITS.photoUrlMax)
+        : '';
+      return cleanThumb
+        ? { url: cleanUrl, caption: cleanCaption, thumbnailUrl: cleanThumb }
+        : { url: cleanUrl, caption: cleanCaption };
+    });
 
   try {
     const guideRef = doc(db, 'guides', guideId);
@@ -2326,10 +2577,19 @@ export async function updateOwnRepairGuide(
 
     if (snap.exists()) {
       const prevData = snap.data() as Record<string, unknown>;
-      const prevPhotos = Array.isArray(prevData.photos) ? (prevData.photos as Array<{ url?: string }>) : [];
-      const nextUrls = new Set(cleanPhotos.map((p) => p.url));
+      const prevPhotos = Array.isArray(prevData.photos)
+        ? (prevData.photos as Array<{ url?: string; thumbnailUrl?: string }>)
+        : [];
+      const nextUrls = new Set<string>();
+      for (const p of cleanPhotos) {
+        nextUrls.add(p.url);
+        if (p.thumbnailUrl) nextUrls.add(p.thumbnailUrl);
+      }
       removedMediaUrls = prevPhotos
-        .map((p) => (typeof p?.url === 'string' ? p.url : ''))
+        .flatMap((p) => [
+          typeof p?.url === 'string' ? p.url : '',
+          typeof p?.thumbnailUrl === 'string' ? p.thumbnailUrl : '',
+        ])
         .filter((u) => u.length > 0 && !nextUrls.has(u));
 
       const payload: Record<string, unknown> = {
@@ -2350,6 +2610,23 @@ export async function updateOwnRepairGuide(
         payload.isVerifiedGuide = input.isVerifiedGuide;
       }
       await updateDoc(guideRef, payload);
+      const summaryPatch: Record<string, unknown> = {
+        title: cleanTitle,
+        summary: cleanSummary,
+        difficulty: input.difficulty,
+        estimatedTime: input.estimatedTime,
+        parts: cleanParts,
+        photos: buildSummaryPhotos(cleanPhotos),
+        stepCount: cleanSteps.length,
+        photoCount: cleanPhotos.length,
+      };
+      if (input.category !== undefined) {
+        summaryPatch.category = input.category;
+      }
+      if (typeof input.isVerifiedGuide === 'boolean') {
+        summaryPatch.isVerifiedGuide = input.isVerifiedGuide;
+      }
+      void syncGuideSummaryFields(guideId, summaryPatch);
       if (removedMediaUrls.length > 0) {
         void Promise.all(removedMediaUrls.map((url) => deleteStoredMedia(url)));
       }
@@ -2462,12 +2739,17 @@ export async function deleteRepairGuide(
     const batch = writeBatch(db);
     batch.delete(doc(db, 'guides', guide.id));
 
-    const [gSnap, pSnap, vSnap, uSnap] = await Promise.all([
+    const [gSnap, gsSnap, pSnap, vSnap, uSnap] = await Promise.all([
       getDoc(doc(db, 'guides', guide.id)),
+      getDoc(doc(db, 'guide_summaries', guide.id)).catch(() => null),
       getDoc(doc(db, 'problems', guide.problemId)),
       getDoc(doc(db, 'vehicles', guide.vehicleId)),
       getDoc(doc(db, 'users', guide.authorId)),
     ]);
+
+    if (gsSnap && gsSnap.exists()) {
+      batch.delete(doc(db, 'guide_summaries', guide.id));
+    }
 
     if (pSnap.exists()) {
       const fixCount = Number((pSnap.data() as Record<string, unknown>).fixCount || 0);
@@ -2495,8 +2777,11 @@ export async function deleteRepairGuide(
 
     const storedPhotos =
       gSnap.exists() && Array.isArray((gSnap.data() as Record<string, unknown>).photos)
-        ? ((gSnap.data() as Record<string, unknown>).photos as Array<{ url?: string }>)
-            .map((p) => (typeof p?.url === 'string' ? p.url : ''))
+        ? ((gSnap.data() as Record<string, unknown>).photos as Array<{ url?: string; thumbnailUrl?: string }>)
+            .flatMap((p) => [
+              typeof p?.url === 'string' ? p.url : '',
+              typeof p?.thumbnailUrl === 'string' ? p.thumbnailUrl : '',
+            ])
             .filter(Boolean)
         : [];
     const legacyVideos =
@@ -2507,8 +2792,9 @@ export async function deleteRepairGuide(
         : [];
 
     const legacyVideoSet = new Set(legacyVideos);
+    const localPhotoUrls = guide.photos.flatMap((p) => [p.url, p.thumbnailUrl || '']);
     const mediaUrlsToDelete = Array.from(
-      new Set([...guide.photos.map((p) => p.url), ...storedPhotos, ...legacyVideos]),
+      new Set([...localPhotoUrls, ...storedPhotos, ...legacyVideos]),
     ).filter((u) => u.trim().length > 0);
 
     let queuedForCleanup = 0;
@@ -2640,9 +2926,10 @@ export async function submitGuideVote(
     const validAuthorId = Boolean(authorId) && VALIDATION_LIMITS.idPattern.test(authorId);
 
     activePath = votePath;
-    const [voteSnap, authorSnap] = await Promise.all([
+    const [voteSnap, authorSnap, summarySnap] = await Promise.all([
       getDoc(doc(db, 'guide_votes', voteId)),
       validAuthorId ? getDoc(doc(db, 'users', authorId)) : Promise.resolve(null),
+      getDoc(doc(db, 'guide_summaries', guide.id)).catch(() => null),
     ]);
 
     const prevVote = voteSnap.exists() ? (voteSnap.data() as Record<string, unknown>) : null;
@@ -2706,6 +2993,16 @@ export async function submitGuideVote(
       helpfulCount: nextHelpfulCount,
       updatedAt: serverTimestamp(),
     });
+
+    if (summarySnap && summarySnap.exists()) {
+      batch.update(doc(db, 'guide_summaries', guide.id), {
+        ratingSum: nextRatingSum,
+        ratingCount: nextRatingCount,
+        averageRating: nextAverage,
+        helpfulCount: nextHelpfulCount,
+        updatedAt: serverTimestamp(),
+      });
+    }
 
     if (authorSnap && authorSnap.exists() && authorId !== voterId) {
       const aData = authorSnap.data() as Record<string, unknown>;
@@ -2883,6 +3180,7 @@ export async function createGuideComment(
       updatedAt: serverTimestamp(),
     });
     await batch.commit();
+    void syncGuideSummaryFields(guide.id, { commentCount: currentCount + 1 });
 
     const notificationsToSend: PendingNotificationInput[] = [];
     if (hasReplyTarget && replyTo!.authorId !== author.uid) {
@@ -2947,12 +3245,16 @@ export async function deleteGuideComment(comment: GuideComment): Promise<void> {
     const guideSnap = await getDoc(doc(db, 'guides', comment.guideId));
     if (guideSnap.exists()) {
       const currentCount = Number((guideSnap.data() as Record<string, unknown>).commentCount || 0);
+      const nextCount = Math.max(0, currentCount - 1);
       batch.update(doc(db, 'guides', comment.guideId), {
-        commentCount: Math.max(0, currentCount - 1),
+        commentCount: nextCount,
         updatedAt: serverTimestamp(),
       });
+      await batch.commit();
+      void syncGuideSummaryFields(comment.guideId, { commentCount: nextCount });
+    } else {
+      await batch.commit();
     }
-    await batch.commit();
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path);
   }

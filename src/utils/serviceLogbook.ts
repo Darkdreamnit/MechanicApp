@@ -43,24 +43,56 @@ const SERVICE_KEYWORDS: Record<
   { keywords: string[]; preferredCategories: string[] }
 > = {
   oil_change: {
-    keywords: ['oil change', 'engine oil', 'oil filter', 'oil dilution', 'oil separator', 'oil'],
-    preferredCategories: ['Engine'],
+    keywords: ['oil change', 'engine oil', 'oil dilution', 'oil separator', 'oil leak', 'oil'],
+    preferredCategories: ['Engine', 'Maintenance'],
+  },
+  oil_filter: {
+    keywords: ['oil filter', 'oil change', 'filter housing', 'engine oil'],
+    preferredCategories: ['Engine', 'Maintenance'],
+  },
+  air_filter: {
+    keywords: ['air filter', 'intake filter', 'air box', 'intake'],
+    preferredCategories: ['Engine', 'Maintenance'],
+  },
+  cabin_filter: {
+    keywords: ['cabin filter', 'cabin air', 'pollen filter', 'hvac filter', 'ac odor'],
+    preferredCategories: ['Maintenance', 'Interior'],
   },
   spark_plugs: {
     keywords: ['spark plug', 'ignition coil', 'coil pack', 'misfire', 'ngk', 'plugs'],
-    preferredCategories: ['Engine'],
+    preferredCategories: ['Engine', 'Maintenance'],
+  },
+  brake_pads: {
+    keywords: ['brake pad', 'rotor', 'brake squeal', 'brake grinding', 'caliper'],
+    preferredCategories: ['Brakes', 'Maintenance'],
   },
   brake_fluid: {
     keywords: ['brake fluid', 'brake bleed', 'bleed brake', 'brake booster', 'caliper', 'brake'],
-    preferredCategories: ['Brakes'],
+    preferredCategories: ['Brakes', 'Maintenance'],
+  },
+  coolant: {
+    keywords: ['coolant', 'thermostat', 'water pump', 'radiator', 'overheat', 'antifreeze'],
+    preferredCategories: ['Cooling Systems', 'Engine', 'Maintenance'],
+  },
+  dsg_service: {
+    keywords: ['dsg', 'transmission fluid', 'atf', 'mechatronic', 'gearbox', 'transmission', 'cvt'],
+    preferredCategories: ['Transmission', 'Maintenance'],
+  },
+  tires: {
+    keywords: ['tire', 'rotation', 'tread', 'alignment', 'wheel balance', 'tpms'],
+    preferredCategories: ['Suspension', 'Maintenance'],
+  },
+  battery: {
+    keywords: ['battery', 'alternator', 'charging', 'voltage', 'no start', 'parasitic'],
+    preferredCategories: ['Electrical', 'Maintenance'],
+  },
+  belts_hoses: {
+    keywords: ['serpentine belt', 'drive belt', 'tensioner', 'coolant hose', 'belt', 'hose'],
+    preferredCategories: ['Engine', 'Cooling Systems', 'Maintenance'],
   },
   timing_service: {
     keywords: ['timing chain', 'timing belt', 'tensioner', 'timing', 'cam phase', 'p0016'],
     preferredCategories: ['Engine'],
-  },
-  dsg_service: {
-    keywords: ['dsg', 'transmission fluid', 'atf', 'mechatronic', 'gearbox', 'transmission', 'cvt'],
-    preferredCategories: ['Transmission'],
   },
 };
 

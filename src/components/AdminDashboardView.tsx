@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Activity,
   AlertCircle,
@@ -11,6 +11,8 @@ import {
   Car,
   CheckCircle2,
   CheckSquare,
+  ChevronDown,
+  ChevronRight,
   ClipboardCheck,
   Database,
   DollarSign,
@@ -31,6 +33,7 @@ import {
   Lock,
   Megaphone,
   MessageSquare,
+  Pin,
   RefreshCw,
   Search,
   Shield,
@@ -44,11 +47,32 @@ import {
   Volume2,
   VolumeX,
   Wrench,
+  X,
   Zap,
+  GraduationCap,
+  Mail,
+  ArrowRightLeft,
+  BadgeCheck,
+  Cpu,
+  LayoutGrid,
+  Link2,
+  Link2Off,
+  Replace,
+  Vote,
+  Webhook,
 } from 'lucide-react';
+import { fetchPlatformConfig, getCachedPlatformConfig } from '../services/adminSuiteService';
+import { DEFAULT_PLATFORM_CONFIG, type PlatformConfig } from '../types/adminControls';
 import { useAuth } from '../context/AuthContext';
 import { isBootstrapAdminEmail } from '../lib/firebase';
 import {
+  type AdminHealthAlert,
+  clearAdminHealthAlerts,
+  getAdminHealthAlerts,
+  subscribeAdminHealthAlerts,
+} from '../lib/adminTelemetry';
+import {
+  backfillGuideSummaries,
   createVehicle,
   deleteGuideComment,
   deleteRepairGuide,
@@ -128,43 +152,209 @@ import {
   migrateFirestoreMediaToCloud,
   migrateLegacyUploadFromOrigin,
 } from '../services/uploadService';
-import { AdminAppealsInboxPanel } from './admin/AdminAppealsInboxPanel';
-import { AdminApprovalQueuePanel } from './admin/AdminApprovalQueuePanel';
-import { AdminAuditLogPanel } from './admin/AdminAuditLogPanel';
-import { AdminBackupsPanel } from './admin/AdminBackupsPanel';
-import { AdminBadgesLeaderboardPanel } from './admin/AdminBadgesLeaderboardPanel';
-import { AdminBroadcastPanel } from './admin/AdminBroadcastPanel';
-import { AdminBulkActionsPanel } from './admin/AdminBulkActionsPanel';
-import { AdminCollectionsPanel } from './admin/AdminCollectionsPanel';
-import { AdminDuplicatesPanel } from './admin/AdminDuplicatesPanel';
-import { AdminEscalationRulesPanel } from './admin/AdminEscalationRulesPanel';
-import { AdminRuleTesterPanel } from './admin/AdminRuleTesterPanel';
-import { AdminScheduledSwitchesPanel } from './admin/AdminScheduledSwitchesPanel';
-import { AdminSignupAlertsPanel } from './admin/AdminSignupAlertsPanel';
-import { AdminStaffNotesPanel } from './admin/AdminStaffNotesPanel';
-import { AdminStaffPermissionsPanel } from './admin/AdminStaffPermissionsPanel';
-import {
-  AdminProblemMergeCard,
-  AdminVehicleMergeCard,
-} from './admin/AdminCatalogMergeCard';
-import { AdminContentGapsPanel } from './admin/AdminContentGapsPanel';
-import { AdminDataHealthPanel } from './admin/AdminDataHealthPanel';
-import { AdminGarageInsightsPanel } from './admin/AdminGarageInsightsPanel';
-import { AdminGrowthAnalytics } from './admin/AdminGrowthAnalytics';
-import { AdminHelpQuestionsPanel } from './admin/AdminHelpQuestionsPanel';
-import { AdminModeratorSlaPanel } from './admin/AdminModeratorSlaPanel';
-import { AdminQuickSearchModal } from './admin/AdminQuickSearchModal';
-import { AdminSeoHealthPanel } from './admin/AdminSeoHealthPanel';
-import {
-  AdminSiteSettingsPanel,
-  type SiteControlsFormState,
-} from './admin/AdminSiteSettingsPanel';
-import { AdminTemplatesPanel } from './admin/AdminTemplatesPanel';
-import { AdminTrashBinPanel } from './admin/AdminTrashBinPanel';
-import { AdminUserDossierDrawer } from './admin/AdminUserDossierDrawer';
-import { AdminViewAsPanel } from './admin/AdminViewAsPanel';
-import { AdminWalletSavingsPanel } from './admin/AdminWalletSavingsPanel';
-import { AdminWeeklyDigestPanel } from './admin/AdminWeeklyDigestPanel';
+import type { SiteControlsFormState } from './admin/AdminSiteSettingsPanel';
+
+const AdminAppealsInboxPanel = lazy(() =>
+  import('./admin/AdminAppealsInboxPanel').then((m) => ({ default: m.AdminAppealsInboxPanel })),
+);
+const AdminApprovalQueuePanel = lazy(() =>
+  import('./admin/AdminApprovalQueuePanel').then((m) => ({ default: m.AdminApprovalQueuePanel })),
+);
+const AdminAuditLogPanel = lazy(() =>
+  import('./admin/AdminAuditLogPanel').then((m) => ({ default: m.AdminAuditLogPanel })),
+);
+const AdminBackupsPanel = lazy(() =>
+  import('./admin/AdminBackupsPanel').then((m) => ({ default: m.AdminBackupsPanel })),
+);
+const AdminBadgesLeaderboardPanel = lazy(() =>
+  import('./admin/AdminBadgesLeaderboardPanel').then((m) => ({
+    default: m.AdminBadgesLeaderboardPanel,
+  })),
+);
+const AdminBroadcastPanel = lazy(() =>
+  import('./admin/AdminBroadcastPanel').then((m) => ({ default: m.AdminBroadcastPanel })),
+);
+const AdminBulkActionsPanel = lazy(() =>
+  import('./admin/AdminBulkActionsPanel').then((m) => ({ default: m.AdminBulkActionsPanel })),
+);
+const AdminCollectionsPanel = lazy(() =>
+  import('./admin/AdminCollectionsPanel').then((m) => ({ default: m.AdminCollectionsPanel })),
+);
+const AdminDmModerationPanel = lazy(() =>
+  import('./admin/AdminDmModerationPanel').then((m) => ({ default: m.AdminDmModerationPanel })),
+);
+const AdminDuplicatesPanel = lazy(() =>
+  import('./admin/AdminDuplicatesPanel').then((m) => ({ default: m.AdminDuplicatesPanel })),
+);
+const AdminEscalationRulesPanel = lazy(() =>
+  import('./admin/AdminEscalationRulesPanel').then((m) => ({
+    default: m.AdminEscalationRulesPanel,
+  })),
+);
+const AdminRuleTesterPanel = lazy(() =>
+  import('./admin/AdminRuleTesterPanel').then((m) => ({ default: m.AdminRuleTesterPanel })),
+);
+const AdminScheduledSwitchesPanel = lazy(() =>
+  import('./admin/AdminScheduledSwitchesPanel').then((m) => ({
+    default: m.AdminScheduledSwitchesPanel,
+  })),
+);
+const AdminSignupAlertsPanel = lazy(() =>
+  import('./admin/AdminSignupAlertsPanel').then((m) => ({ default: m.AdminSignupAlertsPanel })),
+);
+const AdminStaffNotesPanel = lazy(() =>
+  import('./admin/AdminStaffNotesPanel').then((m) => ({ default: m.AdminStaffNotesPanel })),
+);
+const AdminStaffPermissionsPanel = lazy(() =>
+  import('./admin/AdminStaffPermissionsPanel').then((m) => ({
+    default: m.AdminStaffPermissionsPanel,
+  })),
+);
+const AdminProblemMergeCard = lazy(() =>
+  import('./admin/AdminCatalogMergeCard').then((m) => ({ default: m.AdminProblemMergeCard })),
+);
+const AdminVehicleMergeCard = lazy(() =>
+  import('./admin/AdminCatalogMergeCard').then((m) => ({ default: m.AdminVehicleMergeCard })),
+);
+const AdminContentGapsPanel = lazy(() =>
+  import('./admin/AdminContentGapsPanel').then((m) => ({ default: m.AdminContentGapsPanel })),
+);
+const AdminDataHealthPanel = lazy(() =>
+  import('./admin/AdminDataHealthPanel').then((m) => ({ default: m.AdminDataHealthPanel })),
+);
+const AdminGarageInsightsPanel = lazy(() =>
+  import('./admin/AdminGarageInsightsPanel').then((m) => ({
+    default: m.AdminGarageInsightsPanel,
+  })),
+);
+const AdminGrowthAnalytics = lazy(() =>
+  import('./admin/AdminGrowthAnalytics').then((m) => ({ default: m.AdminGrowthAnalytics })),
+);
+const AdminHelpQuestionsPanel = lazy(() =>
+  import('./admin/AdminHelpQuestionsPanel').then((m) => ({ default: m.AdminHelpQuestionsPanel })),
+);
+const AdminModeratorSlaPanel = lazy(() =>
+  import('./admin/AdminModeratorSlaPanel').then((m) => ({ default: m.AdminModeratorSlaPanel })),
+);
+const AdminQuickSearchModal = lazy(() =>
+  import('./admin/AdminQuickSearchModal').then((m) => ({ default: m.AdminQuickSearchModal })),
+);
+const AdminSeoHealthPanel = lazy(() =>
+  import('./admin/AdminSeoHealthPanel').then((m) => ({ default: m.AdminSeoHealthPanel })),
+);
+const AdminSiteSettingsPanel = lazy(() =>
+  import('./admin/AdminSiteSettingsPanel').then((m) => ({ default: m.AdminSiteSettingsPanel })),
+);
+const AdminTemplatesPanel = lazy(() =>
+  import('./admin/AdminTemplatesPanel').then((m) => ({ default: m.AdminTemplatesPanel })),
+);
+const AdminTrashBinPanel = lazy(() =>
+  import('./admin/AdminTrashBinPanel').then((m) => ({ default: m.AdminTrashBinPanel })),
+);
+const AdminUserDossierDrawer = lazy(() =>
+  import('./admin/AdminUserDossierDrawer').then((m) => ({ default: m.AdminUserDossierDrawer })),
+);
+const AdminViewAsPanel = lazy(() =>
+  import('./admin/AdminViewAsPanel').then((m) => ({ default: m.AdminViewAsPanel })),
+);
+const AdminWalletSavingsPanel = lazy(() =>
+  import('./admin/AdminWalletSavingsPanel').then((m) => ({ default: m.AdminWalletSavingsPanel })),
+);
+const AdminWeeklyDigestPanel = lazy(() =>
+  import('./admin/AdminWeeklyDigestPanel').then((m) => ({ default: m.AdminWeeklyDigestPanel })),
+);
+const AdminArticlesPanel = lazy(() =>
+  import('./admin/AdminPlatformContentPanels').then((m) => ({ default: m.AdminArticlesPanel })),
+);
+const AdminPartsToolsPanel = lazy(() =>
+  import('./admin/AdminPlatformContentPanels').then((m) => ({ default: m.AdminPartsToolsPanel })),
+);
+const AdminNewsletterPanel = lazy(() =>
+  import('./admin/AdminPlatformContentPanels').then((m) => ({ default: m.AdminNewsletterPanel })),
+);
+const AdminEngagementAnalyticsPanel = lazy(() =>
+  import('./admin/AdminPlatformContentPanels').then((m) => ({
+    default: m.AdminEngagementAnalyticsPanel,
+  })),
+);
+const AdminHomepageBuilderPanel = lazy(() =>
+  import('./admin/AdminSiteControlSuite').then((m) => ({ default: m.AdminHomepageBuilderPanel })),
+);
+const AdminNavFooterBrandingPanel = lazy(() =>
+  import('./admin/AdminSiteControlSuite').then((m) => ({ default: m.AdminNavFooterBrandingPanel })),
+);
+const AdminFeatureFlagsRateLimitsPanel = lazy(() =>
+  import('./admin/AdminSiteControlSuite').then((m) => ({
+    default: m.AdminFeatureFlagsRateLimitsPanel,
+  })),
+);
+const AdminVerificationQueuePanel = lazy(() =>
+  import('./admin/AdminSiteControlSuite').then((m) => ({ default: m.AdminVerificationQueuePanel })),
+);
+const AdminDiagnosticTopicsPanel = lazy(() =>
+  import('./admin/AdminKnowledgeEditorsSuite').then((m) => ({
+    default: m.AdminDiagnosticTopicsPanel,
+  })),
+);
+const AdminObdOverridesPanel = lazy(() =>
+  import('./admin/AdminKnowledgeEditorsSuite').then((m) => ({ default: m.AdminObdOverridesPanel })),
+);
+const AdminIntervalOverridesPanel = lazy(() =>
+  import('./admin/AdminKnowledgeEditorsSuite').then((m) => ({
+    default: m.AdminIntervalOverridesPanel,
+  })),
+);
+const AdminFaqGlossaryPanel = lazy(() =>
+  import('./admin/AdminKnowledgeEditorsSuite').then((m) => ({ default: m.AdminFaqGlossaryPanel })),
+);
+const AdminRevisionsAndLinkerPanel = lazy(() =>
+  import('./admin/AdminKnowledgeEditorsSuite').then((m) => ({
+    default: m.AdminRevisionsAndLinkerPanel,
+  })),
+);
+const AdminRedirectsPanel = lazy(() =>
+  import('./admin/AdminSeoSafetyGrowthSuite').then((m) => ({ default: m.AdminRedirectsPanel })),
+);
+const AdminSeoOverridesPanel = lazy(() =>
+  import('./admin/AdminSeoSafetyGrowthSuite').then((m) => ({ default: m.AdminSeoOverridesPanel })),
+);
+const AdminBrokenLinkScannerPanel = lazy(() =>
+  import('./admin/AdminSeoSafetyGrowthSuite').then((m) => ({
+    default: m.AdminBrokenLinkScannerPanel,
+  })),
+);
+const AdminAnnouncementsPanel = lazy(() =>
+  import('./admin/AdminSeoSafetyGrowthSuite').then((m) => ({ default: m.AdminAnnouncementsPanel })),
+);
+const AdminPollsFeatureRequestsPanel = lazy(() =>
+  import('./admin/AdminSeoSafetyGrowthSuite').then((m) => ({
+    default: m.AdminPollsFeatureRequestsPanel,
+  })),
+);
+const AdminLeaderboardCampaignsPanel = lazy(() =>
+  import('./admin/AdminSeoSafetyGrowthSuite').then((m) => ({
+    default: m.AdminLeaderboardCampaignsPanel,
+  })),
+);
+const AdminAffiliateAdsPanel = lazy(() =>
+  import('./admin/AdminOpsMonetizationSuite').then((m) => ({ default: m.AdminAffiliateAdsPanel })),
+);
+const AdminQuotaWebhooksPanel = lazy(() =>
+  import('./admin/AdminOpsMonetizationSuite').then((m) => ({ default: m.AdminQuotaWebhooksPanel })),
+);
+const AdminSupportTicketsPanel = lazy(() =>
+  import('./admin/AdminOpsMonetizationSuite').then((m) => ({
+    default: m.AdminSupportTicketsPanel,
+  })),
+);
+const AdminLegalChangelogPanel = lazy(() =>
+  import('./admin/AdminOpsMonetizationSuite').then((m) => ({
+    default: m.AdminLegalChangelogPanel,
+  })),
+);
+const AdminFindReplacePanel = lazy(() =>
+  import('./admin/AdminOpsMonetizationSuite').then((m) => ({ default: m.AdminFindReplacePanel })),
+);
 import { MediaImage } from './MediaImage';
 import {
   parseGuideCollections,
@@ -223,6 +413,7 @@ type AdminSection =
   | 'collections'
   | 'bulk-actions'
   | 'reports'
+  | 'dm-moderation'
   | 'appeals'
   | 'escalation'
   | 'rule-tester'
@@ -241,7 +432,31 @@ type AdminSection =
   | 'vehicles'
   | 'problems'
   | 'guides'
-  | 'comments';
+  | 'comments'
+  | 'articles'
+  | 'parts-tools'
+  | 'newsletter'
+  | 'engagement-analytics'
+  | 'homepage-builder'
+  | 'nav-branding'
+  | 'feature-flags'
+  | 'verification-queue'
+  | 'diagnostic-editor'
+  | 'obd-editor'
+  | 'interval-editor'
+  | 'faq-glossary'
+  | 'revisions-linker'
+  | 'url-redirects'
+  | 'seo-overrides'
+  | 'link-scanner'
+  | 'targeted-announcements'
+  | 'polls-requests'
+  | 'lb-campaigns'
+  | 'affiliate-ads'
+  | 'quota-webhooks'
+  | 'support-inbox'
+  | 'legal-changelog'
+  | 'find-replace';
 
 interface AdminDashboardViewProps {
   vehicles: Vehicle[];
@@ -280,6 +495,76 @@ export function AdminDashboardView({
       setSection(initialFocus.section);
     }
   }, [initialFocus?.section, initialFocus?.nonce]);
+
+  const [platformConfig, setPlatformConfig] = useState<PlatformConfig>(
+    () => getCachedPlatformConfig() || DEFAULT_PLATFORM_CONFIG,
+  );
+  useEffect(() => {
+    void fetchPlatformConfig(true).then(setPlatformConfig).catch(() => {});
+  }, []);
+
+  const [navSearch, setNavSearch] = useState('');
+  const [pinnedSections, setPinnedSections] = useState<AdminSection[]>(() => {
+    const fallback: AdminSection[] = ['reports', 'approval-queue', 'guides', 'data-health'];
+    if (typeof window === 'undefined') return fallback;
+    try {
+      const raw = window.localStorage.getItem('wrenchit_admin_pinned_v1');
+      if (!raw) return fallback;
+      const parsed = JSON.parse(raw) as unknown;
+      return Array.isArray(parsed)
+        ? parsed.filter((id): id is AdminSection => typeof id === 'string')
+        : fallback;
+    } catch {
+      return fallback;
+    }
+  });
+  const [collapsedGroups, setCollapsedGroups] = useState<string[]>(() => {
+    if (typeof window === 'undefined') return [];
+    try {
+      const raw = window.localStorage.getItem('wrenchit_admin_collapsed_v1');
+      if (!raw) return [];
+      const parsed = JSON.parse(raw) as unknown;
+      return Array.isArray(parsed)
+        ? parsed.filter((g): g is string => typeof g === 'string')
+        : [];
+    } catch {
+      return [];
+    }
+  });
+  const [healthAlerts, setHealthAlerts] = useState<AdminHealthAlert[]>(() => getAdminHealthAlerts());
+
+  useEffect(() => {
+    return subscribeAdminHealthAlerts(() => {
+      setHealthAlerts(getAdminHealthAlerts());
+    });
+  }, []);
+
+  const togglePinnedSection = useCallback((id: AdminSection) => {
+    setPinnedSections((prev) => {
+      const next = prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id];
+      try {
+        window.localStorage.setItem('wrenchit_admin_pinned_v1', JSON.stringify(next));
+      } catch {
+        // ignore storage quota errors
+      }
+      return next;
+    });
+  }, []);
+
+  const toggleGroupCollapsed = useCallback((groupName: string) => {
+    setCollapsedGroups((prev) => {
+      const next = prev.includes(groupName)
+        ? prev.filter((g) => g !== groupName)
+        : [...prev, groupName];
+      try {
+        window.localStorage.setItem('wrenchit_admin_collapsed_v1', JSON.stringify(next));
+      } catch {
+        // ignore storage quota errors
+      }
+      return next;
+    });
+  }, []);
+
   const [loading, setLoading] = useState(false);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -413,6 +698,16 @@ export function AdminDashboardView({
   const firestoreAvatarUsers = useMemo(
     () => users.filter((u) => isMediaRef(u.photoUrl)),
     [users],
+  );
+
+  const brokenGuideMediaCount = useMemo(
+    () =>
+      guides.reduce(
+        (sum, g) =>
+          sum + g.photos.filter((p) => isLegacyLocalUploadUrl(p.url) || isMediaRef(p.url)).length,
+        0,
+      ),
+    [guides],
   );
 
   const loadAdminData = useCallback(async () => {
@@ -1167,6 +1462,9 @@ export function AdminDashboardView({
 
   const verifiedMechCount = users.filter((u) => u.isVerifiedMechanic).length;
   const openReportsCount = reports.filter((r) => r.status === 'open').length;
+  const openDmReportsCount = reports.filter(
+    (r) => r.status === 'open' && r.targetType === 'dm_message',
+  ).length;
   const openHelpCount = helpQuestions.filter((q) => q.status === 'open').length;
   const pendingCleanupCount = mediaCleanupQueue.length;
   const pendingApprovalCount = approvalQueue.filter((q) => q.status === 'pending').length;
@@ -1207,6 +1505,13 @@ export function AdminDashboardView({
           label: openReportsCount > 0 ? `Reports Queue (${openReportsCount})` : 'Reports Queue',
           icon: Flag,
           alert: openReportsCount > 0,
+        },
+        {
+          id: 'dm-moderation',
+          label:
+            openDmReportsCount > 0 ? `DMs & Blocks (${openDmReportsCount})` : 'DMs & Blocks',
+          icon: MessageSquare,
+          alert: openDmReportsCount > 0,
         },
         {
           id: 'appeals',
@@ -1260,6 +1565,8 @@ export function AdminDashboardView({
         { id: 'vehicles', label: 'Vehicles', icon: Car },
         { id: 'problems', label: 'Problems', icon: Wrench },
         { id: 'guides', label: 'Repair Guides', icon: BookOpen },
+        { id: 'articles', label: 'Learning Center', icon: GraduationCap },
+        { id: 'parts-tools', label: 'Parts & Tools', icon: Wrench },
         { id: 'collections', label: 'Guide Collections', icon: BookMarked },
         { id: 'bulk-actions', label: 'Bulk Manager', icon: CheckSquare },
         { id: 'comments', label: 'Q&A Comments', icon: MessageSquare },
@@ -1280,8 +1587,50 @@ export function AdminDashboardView({
           alert: viewAsRole.mode !== 'off',
         },
         { id: 'audit-log', label: 'Audit Log', icon: History },
+        { id: 'engagement-analytics', label: 'Engagement Analytics', icon: BarChart3 },
+        { id: 'newsletter', label: 'Newsletter Signups', icon: Mail },
         { id: 'data-health', label: 'Data Health & Sync', icon: Activity },
         { id: 'backups', label: 'Backups & Exports', icon: Download },
+      ],
+    },
+    {
+      group: 'Layout & Site',
+      items: [
+        { id: 'homepage-builder', label: 'Homepage Builder', icon: LayoutGrid },
+        { id: 'nav-branding', label: 'Nav, Branding & Gate', icon: Wrench },
+        { id: 'feature-flags', label: 'Flags, Limits & Safety', icon: SlidersHorizontal },
+        { id: 'verification-queue', label: 'Mechanic Verify & GDPR', icon: BadgeCheck },
+      ],
+    },
+    {
+      group: 'Knowledge Editors',
+      items: [
+        { id: 'diagnostic-editor', label: 'Diagnostic Topics', icon: Activity },
+        { id: 'obd-editor', label: 'OBD-II Dictionary', icon: Cpu },
+        { id: 'interval-editor', label: 'Maintenance Intervals', icon: CalendarClock },
+        { id: 'faq-glossary', label: 'FAQ & Glossary', icon: BookOpen },
+        { id: 'revisions-linker', label: 'Parts Linker & History', icon: Link2 },
+      ],
+    },
+    {
+      group: 'SEO & Growth',
+      items: [
+        { id: 'url-redirects', label: 'URL Redirects (301/302)', icon: ArrowRightLeft },
+        { id: 'seo-overrides', label: 'Meta & Sitemap Rules', icon: Globe },
+        { id: 'link-scanner', label: 'Broken Link Scanner', icon: Link2Off },
+        { id: 'targeted-announcements', label: 'Announcements & Popups', icon: Megaphone },
+        { id: 'polls-requests', label: 'Polls & Feature Board', icon: Vote },
+        { id: 'lb-campaigns', label: 'Scoring & Campaigns', icon: Trophy },
+      ],
+    },
+    {
+      group: 'Monetization & Ops',
+      items: [
+        { id: 'affiliate-ads', label: 'Affiliates & Ad Slots', icon: DollarSign },
+        { id: 'quota-webhooks', label: 'Quota & Webhooks', icon: Webhook },
+        { id: 'support-inbox', label: 'Support Ticket Inbox', icon: Inbox },
+        { id: 'legal-changelog', label: 'Legal & Changelog', icon: FileText },
+        { id: 'find-replace', label: 'Bulk Find & Replace', icon: Replace },
       ],
     },
   ];
@@ -1377,40 +1726,220 @@ export function AdminDashboardView({
         </div>
       )}
 
+      {(healthAlerts.length > 0 || brokenGuideMediaCount > 0) && (
+        <div className="bg-rose-500/10 border border-rose-500/35 rounded-2xl p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          <div className="flex items-start gap-3 min-w-0">
+            <AlertTriangle className="w-5 h-5 text-rose-400 shrink-0 mt-0.5" />
+            <div className="space-y-1 min-w-0">
+              <div className="text-sm font-semibold text-rose-200">
+                System Health &amp; Media Alerts
+              </div>
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-rose-100/85">
+                {brokenGuideMediaCount > 0 && (
+                  <span>
+                    {brokenGuideMediaCount} legacy/unmigrated guide{' '}
+                    {brokenGuideMediaCount === 1 ? 'photo ref' : 'photo refs'} detected
+                  </span>
+                )}
+                {healthAlerts.filter((a) => a.kind === 'quota').length > 0 && (
+                  <span>
+                    {healthAlerts.filter((a) => a.kind === 'quota').length} Firestore quota warning
+                    {healthAlerts.filter((a) => a.kind === 'quota').length === 1 ? '' : 's'}
+                  </span>
+                )}
+                {healthAlerts.filter((a) => a.kind === 'upload_failure').length > 0 && (
+                  <span>
+                    {healthAlerts.filter((a) => a.kind === 'upload_failure').length} failed media
+                    upload
+                    {healthAlerts.filter((a) => a.kind === 'upload_failure').length === 1 ? '' : 's'}
+                  </span>
+                )}
+              </div>
+              {healthAlerts[0] && (
+                <p className="text-[11px] text-rose-200/75 truncate">
+                  Latest: {healthAlerts[0].message}
+                </p>
+              )}
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => setSection('data-health')}
+              className="min-h-[38px] px-3.5 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 border border-rose-400/30 text-xs font-semibold text-rose-100 whitespace-nowrap transition-colors cursor-pointer"
+            >
+              Data Health &amp; Sync
+            </button>
+            {healthAlerts.length > 0 && (
+              <button
+                type="button"
+                onClick={() => clearAdminHealthAlerts()}
+                className="min-h-[38px] px-3.5 rounded-xl bg-[#0B0D10] hover:bg-white/10 border border-white/15 text-xs font-semibold text-slate-200 whitespace-nowrap transition-colors cursor-pointer"
+              >
+                Dismiss Alerts
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
       {/* Workspace Split: Sidebar Tabs + Main Console */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        <aside className="lg:col-span-3 min-w-0 max-w-full bg-[#131720] border border-white/10 rounded-2xl p-2 lg:p-3 flex lg:flex-col gap-1 lg:gap-4 overflow-x-auto">
-          {navGroups.map((group) => (
-            <div key={group.group} className="flex lg:flex-col gap-1 shrink-0">
-              <div className="hidden lg:block px-2.5 pb-0.5 text-[10px] font-bold uppercase tracking-wider text-slate-500">
-                {group.group}
+        <aside className="lg:col-span-3 min-w-0 max-w-full bg-[#131720] border border-white/10 rounded-2xl p-2 lg:p-3 flex lg:flex-col gap-2 lg:gap-3 overflow-x-auto lg:overflow-x-visible">
+          {/* Sidebar Search */}
+          <div className="relative hidden lg:block">
+            <Search className="w-3.5 h-3.5 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="text"
+              value={navSearch}
+              onChange={(e) => setNavSearch(e.target.value)}
+              placeholder="Filter admin tools..."
+              aria-label="Filter admin tools"
+              className="w-full min-h-[36px] pl-8 pr-8 rounded-xl bg-[#0B0D10] border border-white/10 text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-blue-500/60"
+            />
+            {navSearch && (
+              <button
+                type="button"
+                onClick={() => setNavSearch('')}
+                aria-label="Clear sidebar filter"
+                className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-slate-500 hover:text-white cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
+
+          {/* Pinned Favorites */}
+          {(() => {
+            const allItems = navGroups.flatMap((g) => g.items);
+            const normalizedSearch = navSearch.trim().toLowerCase();
+            const pinnedItems = !normalizedSearch
+              ? pinnedSections
+                  .map((id) => allItems.find((item) => item.id === id))
+                  .filter((item): item is (typeof allItems)[number] => Boolean(item))
+              : [];
+            if (pinnedItems.length === 0) return null;
+            return (
+              <div className="hidden lg:flex lg:flex-col gap-1 pb-2 border-b border-white/10">
+                <div className="px-2.5 pb-0.5 text-[10px] font-bold uppercase tracking-wider text-amber-400/90 flex items-center gap-1.5">
+                  <Pin className="w-3 h-3" />
+                  Pinned
+                </div>
+                {pinnedItems.map((tab) => {
+                  const Icon = tab.icon;
+                  const active = section === tab.id;
+                  return (
+                    <div key={`pin-${tab.id}`} className="group flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => setSection(tab.id)}
+                        className={`flex-1 min-w-0 min-h-[38px] px-3 rounded-xl flex items-center gap-2.5 text-xs sm:text-[13px] font-medium whitespace-nowrap transition-colors cursor-pointer ${
+                          active
+                            ? 'bg-blue-600 text-white'
+                            : tab.alert
+                              ? 'bg-amber-500/10 text-amber-200 hover:bg-amber-500/20'
+                              : 'text-slate-300 hover:bg-white/5 hover:text-white'
+                        }`}
+                      >
+                        <Icon className="w-4 h-4 shrink-0" />
+                        <span className="truncate">{tab.label}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => togglePinnedSection(tab.id)}
+                        title="Unpin"
+                        aria-label={`Unpin ${tab.label}`}
+                        className="p-1.5 rounded-lg text-amber-400 hover:bg-white/10 transition-colors cursor-pointer shrink-0"
+                      >
+                        <Pin className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  );
+                })}
               </div>
-              {group.items.map((tab) => {
-                const Icon = tab.icon;
-                const active = section === tab.id;
-                return (
-                  <button
-                    key={tab.id}
-                    type="button"
-                    onClick={() => setSection(tab.id)}
-                    className={`min-h-[40px] px-3 rounded-xl flex items-center gap-2.5 text-xs sm:text-[13px] font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
-                      active
-                        ? 'bg-blue-600 text-white'
-                        : tab.alert
-                          ? 'bg-amber-500/10 text-amber-200 hover:bg-amber-500/20'
-                          : 'text-slate-300 hover:bg-white/5 hover:text-white'
-                    }`}
-                  >
-                    <Icon className="w-4 h-4 shrink-0" />
-                    <span>{tab.label}</span>
-                  </button>
-                );
-              })}
-            </div>
-          ))}
+            );
+          })()}
+
+          {navGroups.map((group) => {
+            const normalizedSearch = navSearch.trim().toLowerCase();
+            const visibleItems = normalizedSearch
+              ? group.items.filter(
+                  (item) =>
+                    item.label.toLowerCase().includes(normalizedSearch) ||
+                    group.group.toLowerCase().includes(normalizedSearch),
+                )
+              : group.items;
+            if (visibleItems.length === 0) return null;
+            const containsActive = visibleItems.some((item) => item.id === section);
+            const isCollapsed =
+              !normalizedSearch && !containsActive && collapsedGroups.includes(group.group);
+
+            return (
+              <div key={group.group} className="flex lg:flex-col gap-1 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => toggleGroupCollapsed(group.group)}
+                  className="hidden lg:flex items-center justify-between w-full px-2.5 py-1 rounded-lg text-[10px] font-bold uppercase tracking-wider text-slate-500 hover:text-slate-300 hover:bg-white/5 transition-colors cursor-pointer"
+                >
+                  <span>{group.group}</span>
+                  {isCollapsed ? (
+                    <ChevronRight className="w-3.5 h-3.5" />
+                  ) : (
+                    <ChevronDown className="w-3.5 h-3.5" />
+                  )}
+                </button>
+                <div className={`flex lg:flex-col gap-1 ${isCollapsed ? 'lg:hidden' : ''}`}>
+                  {visibleItems.map((tab) => {
+                    const Icon = tab.icon;
+                    const active = section === tab.id;
+                    const pinned = pinnedSections.includes(tab.id);
+                    return (
+                      <div key={tab.id} className="group flex items-center gap-1 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => setSection(tab.id)}
+                          className={`flex-1 min-w-0 min-h-[40px] px-3 rounded-xl flex items-center gap-2.5 text-xs sm:text-[13px] font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                            active
+                              ? 'bg-blue-600 text-white'
+                              : tab.alert
+                                ? 'bg-amber-500/10 text-amber-200 hover:bg-amber-500/20'
+                                : 'text-slate-300 hover:bg-white/5 hover:text-white'
+                          }`}
+                        >
+                          <Icon className="w-4 h-4 shrink-0" />
+                          <span className="truncate">{tab.label}</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => togglePinnedSection(tab.id)}
+                          title={pinned ? 'Unpin' : 'Pin to top'}
+                          aria-label={pinned ? `Unpin ${tab.label}` : `Pin ${tab.label}`}
+                          className={`hidden lg:inline-flex p-1.5 rounded-lg transition-colors cursor-pointer shrink-0 ${
+                            pinned
+                              ? 'text-amber-400 hover:bg-white/10'
+                              : 'text-slate-600 opacity-0 group-hover:opacity-100 hover:text-slate-300 hover:bg-white/10'
+                          }`}
+                        >
+                          <Pin className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            );
+          })}
         </aside>
 
         <div className="lg:col-span-9 min-w-0 space-y-6">
+          <Suspense
+            fallback={
+              <div className="bg-[#131720] border border-white/10 rounded-2xl p-8 flex items-center justify-center gap-2.5 text-xs text-slate-400">
+                <RefreshCw className="w-4 h-4 animate-spin text-blue-400" />
+                <span>Loading admin panel...</span>
+              </div>
+            }
+          >
           {/* 1. OVERVIEW & SETTINGS */}
           {section === 'overview' && (
             <div className="space-y-6">
@@ -1455,12 +1984,31 @@ export function AdminDashboardView({
                     onClick={async () => {
                       setStatusMsg(null);
                       await seedStarterCatalogIfNeeded(firebaseUser.uid, true);
+                      await backfillGuideSummaries();
                       await Promise.all([onRefreshCatalog(), loadAdminData()]);
-                      setStatusMsg('Starter vehicles, problems, and sample repair guides synced to Firestore.');
+                      setStatusMsg('Starter vehicles, problems, sample repair guides, and summary index synced to Firestore.');
                     }}
                     className="min-h-[44px] px-4 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold transition-colors"
                   >
                     Sync Starter Catalog to Firestore
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      setStatusMsg(null);
+                      setErrorMsg(null);
+                      try {
+                        const result = await backfillGuideSummaries();
+                        await onRefreshCatalog();
+                        setStatusMsg(`Built lightweight card summaries for ${result.indexed} repair guide${result.indexed === 1 ? '' : 's'}.`);
+                      } catch (err) {
+                        setErrorMsg(err instanceof Error ? err.message : 'Failed to build guide summary index.');
+                      }
+                    }}
+                    className="min-h-[44px] px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold transition-colors cursor-pointer"
+                  >
+                    Rebuild Guide Summary Index
                   </button>
 
                   <button
@@ -2701,6 +3249,7 @@ export function AdminDashboardView({
           {/* 1D. DATA HEALTH, COUNTER SYNC & ORPHAN SCANNER */}
           {section === 'data-health' && (
             <AdminDataHealthPanel
+              adminUid={firebaseUser.uid}
               guides={guides}
               users={users}
               mediaCleanupQueue={mediaCleanupQueue}
@@ -2743,6 +3292,21 @@ export function AdminDashboardView({
             />
           )}
 
+          {section === 'articles' && (
+            <AdminArticlesPanel
+              adminUid={firebaseUser.uid}
+              adminName={profile?.username || 'Admin'}
+            />
+          )}
+
+          {section === 'parts-tools' && (
+            <AdminPartsToolsPanel adminUid={firebaseUser.uid} />
+          )}
+
+          {section === 'newsletter' && <AdminNewsletterPanel />}
+
+          {section === 'engagement-analytics' && <AdminEngagementAnalyticsPanel />}
+
           {/* 1H. CONTENT GAP FINDER & BULK CSV IMPORT */}
           {section === 'content-gaps' && (
             <AdminContentGapsPanel
@@ -2772,6 +3336,38 @@ export function AdminDashboardView({
               onOpenHelpTab={() => setSection('help-qa')}
               onOpenProblemsTab={() => setSection('problems')}
               onOpenVehiclesTab={() => setSection('vehicles')}
+              onStatus={(msg) => {
+                setErrorMsg(null);
+                setStatusMsg(msg);
+              }}
+              onError={(msg) => {
+                setStatusMsg(null);
+                setErrorMsg(msg);
+              }}
+            />
+          )}
+
+          {/* 1B-0. DM & BLOCK MODERATION */}
+          {section === 'dm-moderation' && (
+            <AdminDmModerationPanel
+              reports={reports}
+              users={users}
+              onResolveReport={async (report, nextStatus) => {
+                const reviewerLabel = profile?.username || 'Admin';
+                await updateReportStatus(report.id, nextStatus, firebaseUser.uid, reviewerLabel);
+                await recordAudit(
+                  nextStatus === 'resolved' ? 'report_resolve' : 'report_dismiss',
+                  'report',
+                  report.id,
+                  report.targetTitle,
+                  report.reason,
+                );
+                setStatusMsg(
+                  nextStatus === 'resolved' ? 'DM report resolved.' : 'DM report dismissed.',
+                );
+                await loadAdminData();
+              }}
+              onOpenUserDossier={(uid) => setDossierUserId(uid)}
               onStatus={(msg) => {
                 setErrorMsg(null);
                 setStatusMsg(msg);
@@ -4176,8 +4772,21 @@ export function AdminDashboardView({
                       <button
                         type="button"
                         onClick={async () => {
-                          await adminToggleVerifyGuide(g.id, !g.isVerifiedGuide);
-                          await onRefreshCatalog();
+                          setErrorMsg(null);
+                          setStatusMsg(null);
+                          try {
+                            await adminToggleVerifyGuide(g.id, !g.isVerifiedGuide);
+                            await onRefreshCatalog();
+                            setStatusMsg(
+                              `${!g.isVerifiedGuide ? 'Verified' : 'Unverified'} "${g.title}".`,
+                            );
+                          } catch (err) {
+                            setErrorMsg(
+                              err instanceof Error
+                                ? err.message
+                                : 'Failed to update verification status.',
+                            );
+                          }
                         }}
                         className={`min-h-[36px] px-3 rounded-lg border text-xs font-medium ${
                           g.isVerifiedGuide
@@ -4483,36 +5092,134 @@ export function AdminDashboardView({
               </div>
             </div>
           )}
+
+          {/* Full Admin Control Suite Panels */}
+          {section === 'homepage-builder' && (
+            <AdminHomepageBuilderPanel
+              config={platformConfig}
+              adminUid={firebaseUser.uid}
+              onConfigSaved={setPlatformConfig}
+            />
+          )}
+          {section === 'nav-branding' && (
+            <AdminNavFooterBrandingPanel
+              config={platformConfig}
+              adminUid={firebaseUser.uid}
+              onConfigSaved={setPlatformConfig}
+            />
+          )}
+          {section === 'feature-flags' && (
+            <AdminFeatureFlagsRateLimitsPanel
+              config={platformConfig}
+              adminUid={firebaseUser.uid}
+              onConfigSaved={setPlatformConfig}
+            />
+          )}
+          {section === 'verification-queue' && (
+            <AdminVerificationQueuePanel adminUid={firebaseUser.uid} users={users} />
+          )}
+          {section === 'diagnostic-editor' && (
+            <AdminDiagnosticTopicsPanel adminUid={firebaseUser.uid} />
+          )}
+          {section === 'obd-editor' && (
+            <AdminObdOverridesPanel adminUid={firebaseUser.uid} />
+          )}
+          {section === 'interval-editor' && (
+            <AdminIntervalOverridesPanel adminUid={firebaseUser.uid} />
+          )}
+          {section === 'faq-glossary' && (
+            <AdminFaqGlossaryPanel adminUid={firebaseUser.uid} />
+          )}
+          {section === 'revisions-linker' && (
+            <AdminRevisionsAndLinkerPanel guides={guides} onRefreshCatalog={onRefreshCatalog} />
+          )}
+          {section === 'url-redirects' && (
+            <AdminRedirectsPanel adminUid={firebaseUser.uid} />
+          )}
+          {section === 'seo-overrides' && (
+            <AdminSeoOverridesPanel
+              config={platformConfig}
+              adminUid={firebaseUser.uid}
+              onConfigSaved={setPlatformConfig}
+            />
+          )}
+          {section === 'link-scanner' && (
+            <AdminBrokenLinkScannerPanel guides={guides} articles={[]} partsTools={[]} />
+          )}
+          {section === 'targeted-announcements' && (
+            <AdminAnnouncementsPanel adminUid={firebaseUser.uid} />
+          )}
+          {section === 'polls-requests' && (
+            <AdminPollsFeatureRequestsPanel adminUid={firebaseUser.uid} />
+          )}
+          {section === 'lb-campaigns' && (
+            <AdminLeaderboardCampaignsPanel
+              config={platformConfig}
+              adminUid={firebaseUser.uid}
+              onConfigSaved={setPlatformConfig}
+            />
+          )}
+          {section === 'affiliate-ads' && (
+            <AdminAffiliateAdsPanel
+              config={platformConfig}
+              adminUid={firebaseUser.uid}
+              onConfigSaved={setPlatformConfig}
+            />
+          )}
+          {section === 'quota-webhooks' && (
+            <AdminQuotaWebhooksPanel adminUid={firebaseUser.uid} />
+          )}
+          {section === 'support-inbox' && <AdminSupportTicketsPanel />}
+          {section === 'legal-changelog' && (
+            <AdminLegalChangelogPanel
+              config={platformConfig}
+              adminUid={firebaseUser.uid}
+              onConfigSaved={setPlatformConfig}
+            />
+          )}
+          {section === 'find-replace' && (
+            <AdminFindReplacePanel
+              adminUid={firebaseUser.uid}
+              onRefreshCatalog={onRefreshCatalog}
+            />
+          )}
+          </Suspense>
         </div>
       </div>
 
       {/* Global Admin Quick Search (Ctrl+K / Cmd+K) */}
-      <AdminQuickSearchModal
-        open={quickSearchOpen}
-        onClose={() => setQuickSearchOpen(false)}
-        navItems={flatNavItems}
-        users={users}
-        privateUsers={privateUsers}
-        guides={guides}
-        vehicles={vehicles}
-        problems={problems}
-        helpQuestions={helpQuestions}
-        reports={reports}
-        onSelectTab={(tabId) => setSection(tabId as AdminSection)}
-        onSelectUser={(u) => {
-          setSection('users');
-          setDossierUserId(u.uid);
-        }}
-        onSelectGuide={(g) => onOpenGuide(g)}
-        onSelectVehicle={() => setSection('vehicles')}
-        onSelectProblem={() => setSection('problems')}
-        onSelectHelp={() => setSection('help-qa')}
-        onSelectReports={() => setSection('reports')}
-      />
+      {quickSearchOpen && (
+        <Suspense fallback={null}>
+          <AdminQuickSearchModal
+            open={quickSearchOpen}
+            onClose={() => setQuickSearchOpen(false)}
+            navItems={flatNavItems}
+            users={users}
+            privateUsers={privateUsers}
+            guides={guides}
+            vehicles={vehicles}
+            problems={problems}
+            helpQuestions={helpQuestions}
+            reports={reports}
+            onSelectTab={(tabId) => setSection(tabId as AdminSection)}
+            onSelectUser={(u) => {
+              setSection('users');
+              setDossierUserId(u.uid);
+            }}
+            onSelectGuide={(g) => onOpenGuide(g)}
+            onSelectVehicle={() => setSection('vehicles')}
+            onSelectProblem={() => setSection('problems')}
+            onSelectHelp={() => setSection('help-qa')}
+            onSelectReports={() => setSection('reports')}
+          />
+        </Suspense>
+      )}
 
       {/* User Dossier Slide-Over */}
-      <AdminUserDossierDrawer
-        user={dossierUser}
+      {dossierUser && (
+        <Suspense fallback={null}>
+          <AdminUserDossierDrawer
+            user={dossierUser}
         privateInfo={dossierUser ? privateUsers[dossierUser.uid] : undefined}
         roleLabel={
           dossierUser
@@ -4571,11 +5278,13 @@ export function AdminDashboardView({
           await recordAudit('user_restore', 'user', u.uid, u.username, 'Restored account');
           await loadAdminData();
         }}
-        onOpenBroadcastForUser={() => {
-          setDossierUserId(null);
-          setSection('broadcast');
-        }}
-      />
+            onOpenBroadcastForUser={() => {
+              setDossierUserId(null);
+              setSection('broadcast');
+            }}
+          />
+        </Suspense>
+      )}
     </div>
   );
 }
