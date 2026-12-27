@@ -27,6 +27,15 @@ interface PostGuideModalProps {
   initialVehicle?: Vehicle | null;
   initialProblem?: Problem | null;
   editingGuide?: RepairGuide | null;
+  initialDraft?: {
+    title: string;
+    summary: string;
+    difficulty: GuideDifficulty;
+    category: ProblemCategory;
+    tools: string[];
+    parts: string[];
+    steps: GuideStep[];
+  } | null;
   isAdmin?: boolean;
   onCreateProblem?: (
     vehicle: Vehicle,
@@ -77,6 +86,7 @@ export function PostGuideModal({
   initialVehicle,
   initialProblem,
   editingGuide,
+  initialDraft,
   isAdmin = false,
   onCreateProblem,
   onSubmitNew,
@@ -106,34 +116,36 @@ export function PostGuideModal({
   const [newProbTitle, setNewProbTitle] = useState('');
   const [newProbCodes, setNewProbCodes] = useState('');
   const [newProbSymptoms, setNewProbSymptoms] = useState('');
-  const [title, setTitle] = useState(editingGuide?.title || '');
-  const [summary, setSummary] = useState(editingGuide?.summary || '');
+  const [title, setTitle] = useState(editingGuide?.title || initialDraft?.title || '');
+  const [summary, setSummary] = useState(editingGuide?.summary || initialDraft?.summary || '');
   const [difficulty, setDifficulty] = useState<GuideDifficulty>(
-    editingGuide?.difficulty || 'Beginner',
+    editingGuide?.difficulty || initialDraft?.difficulty || 'Beginner',
   );
   const [estimatedTime, setEstimatedTime] = useState<EstimatedTime>(
     editingGuide?.estimatedTime || '30-60 mins',
   );
   const [category, setCategory] = useState<ProblemCategory>(
-    editingGuide?.category || initialProblem?.category || 'Engine',
+    editingGuide?.category || initialDraft?.category || initialProblem?.category || 'Engine',
   );
   const [isVerifiedGuide, setIsVerifiedGuide] = useState<boolean>(
     editingGuide?.isVerifiedGuide ?? false,
   );
 
-  const [tools, setTools] = useState<string[]>(editingGuide?.tools || []);
+  const [tools, setTools] = useState<string[]>(editingGuide?.tools || initialDraft?.tools || []);
   const [toolInput, setToolInput] = useState('');
 
-  const [parts, setParts] = useState<string[]>(editingGuide?.parts || []);
+  const [parts, setParts] = useState<string[]>(editingGuide?.parts || initialDraft?.parts || []);
   const [partInput, setPartInput] = useState('');
 
   const [steps, setSteps] = useState<GuideStep[]>(
     editingGuide?.steps.length
       ? editingGuide.steps
-      : [
-          { stepNumber: 1, title: '', instruction: '' },
-          { stepNumber: 2, title: '', instruction: '' },
-        ],
+      : initialDraft?.steps.length
+        ? initialDraft.steps
+        : [
+            { stepNumber: 1, title: '', instruction: '' },
+            { stepNumber: 2, title: '', instruction: '' },
+          ],
   );
 
   const [photos, setPhotos] = useState<GuidePhoto[]>(editingGuide?.photos || []);

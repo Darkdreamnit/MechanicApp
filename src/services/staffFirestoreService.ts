@@ -579,6 +579,51 @@ export async function adminToggleVerifyGuide(guideId: string, verified: boolean)
   }
 }
 
+export async function adminUpdateGuideAuthor(
+  guideId: string,
+  author: {
+    authorId: string;
+    authorName: string;
+    authorPhotoUrl?: string;
+    authorVerified?: boolean;
+  },
+): Promise<{
+  authorId: string;
+  authorName: string;
+  authorPhotoUrl: string;
+  authorVerified: boolean;
+}> {
+  const path = `guides/${guideId}`;
+  const cleanAuthorId = clampStr(author.authorId.trim(), 128);
+  const cleanAuthorName = clampStr(author.authorName.trim(), VALIDATION_LIMITS.usernameMax);
+  const cleanPhotoUrl = clampStr((author.authorPhotoUrl || '').trim(), VALIDATION_LIMITS.photoUrlMax);
+  const cleanVerified = Boolean(author.authorVerified);
+
+  if (!cleanAuthorId || !VALIDATION_LIMITS.idPattern.test(cleanAuthorId)) {
+    throw new Error('Invalid author account ID.');
+  }
+  if (!cleanAuthorName) {
+    throw new Error('Author name cannot be empty.');
+  }
+
+  try {
+    const patch = {
+      authorId: cleanAuthorId,
+      authorName: cleanAuthorName,
+      authorPhotoUrl: cleanPhotoUrl,
+      authorVerified: cleanVerified,
+    };
+    await updateDoc(doc(db, 'guides', guideId), {
+      ...patch,
+      updatedAt: serverTimestamp(),
+    });
+    void syncGuideSummaryFields(guideId, patch);
+    return patch;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
 export async function adminSaveSiteSettings(
   settings: {
     announcement: string;

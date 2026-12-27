@@ -16,7 +16,7 @@ export const PRIMARY_STARTER_HELP_QUESTION_ID = 'hq_audi_a4_p0556';
 
 export const ADMIN_AUTHOR_PROFILE: UserPublicProfile = {
   uid: 'admin_diyer_kevin',
-  username: 'Kevin',
+  username: 'Admin',
   photoUrl: '',
   bio: ADMIN_DIYER_BIO,
   accountType: 'DIYer',

@@ -18,7 +18,7 @@ export const EVERYDAY_STARTER_SENTINEL_VEHICLE_ID = 'veh_starter_2017_ford_explo
 
 export const ADMIN_AUTHOR_PROFILE: UserPublicProfile = {
   uid: 'admin_diyer_kevin',
-  username: 'Kevin',
+  username: 'Admin',
   photoUrl: '',
   bio: ADMIN_DIYER_BIO,
   accountType: 'DIYer',

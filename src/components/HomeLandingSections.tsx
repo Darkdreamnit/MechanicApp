@@ -22,6 +22,7 @@ import type { Article, HelpQuestion } from '../types/repair';
 import type { ActiveTab } from './Header';
 import type { AdSlot, HomepageSectionConfig } from '../types/adminControls';
 import { buildDiagnosticPath, buildTabPath } from '../utils/seoRouting';
+import { useThemeManager } from '../context/ThemeManagerContext';
 import { CommunityPollsAndRequestsSection, SponsorSlotCard } from './CommunityHubWidgets';
 
 interface HomeLandingSectionsProps {
@@ -61,6 +62,7 @@ export function HomeLandingSections({
   username,
   onRequireSignIn,
 }: HomeLandingSectionsProps) {
+  const { activeTheme, isManagedThemeActive } = useThemeManager();
   const [email, setEmail] = useState('');
   const [subBusy, setSubBusy] = useState(false);
   const [subSuccess, setSubSuccess] = useState<string | null>(null);
@@ -139,12 +141,49 @@ export function HomeLandingSections({
     }
   }
 
+  const themeSections = isManagedThemeActive ? activeTheme.homepage.sections : null;
+  const getThemeSection = (id: string) => themeSections?.find((s) => s.id === id);
+  const colClass = (cols: number | undefined, fallback: string) => {
+    if (!cols) return fallback;
+    if (cols === 1) return 'grid-cols-1';
+    if (cols === 2) return 'grid-cols-1 sm:grid-cols-2';
+    if (cols === 3) return 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3';
+    return 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-4';
+  };
+  const wrapSection = (id: string, node: React.ReactNode) => {
+    if (!node) return null;
+    const cfg = getThemeSection(id);
+    if (!cfg) return node;
+    const hasBg = Boolean(cfg.bgOverride?.trim());
+    return (
+      <div
+        key={id}
+        style={{
+          backgroundColor: hasBg ? cfg.bgOverride : undefined,
+          paddingTop: cfg.spacingYPx ? `${cfg.spacingYPx}px` : undefined,
+          paddingBottom: cfg.spacingYPx ? `${cfg.spacingYPx}px` : undefined,
+        }}
+        className={hasBg ? 'rounded-2xl px-4 sm:px-6 border border-white/10' : ''}
+      >
+        {node}
+      </div>
+    );
+  };
+
   const defaultOrder = ['quick_access', 'common_problems', 'learning_center', 'community', 'polls_requests', 'sponsor_slot', 'newsletter'];
-  const orderedIds = homepageSections && homepageSections.length > 0
-    ? [...homepageSections].sort((a, b) => a.order - b.order).filter((s) => s.enabled).map((s) => s.id)
-    : defaultOrder;
+  const orderedIds = themeSections && themeSections.length > 0
+    ? [...themeSections].sort((a, b) => a.order - b.order).filter((s) => s.enabled).map((s) => s.id)
+    : homepageSections && homepageSections.length > 0
+      ? [...homepageSections].sort((a, b) => a.order - b.order).filter((s) => s.enabled).map((s) => s.id)
+      : defaultOrder;
 
   const homeSponsor = sponsorSlots.find((s) => s.placement === 'home_sponsor' && s.enabled);
+
+  const quickCfg = getThemeSection('quick_access');
+  const problemsCfg = getThemeSection('common_problems');
+  const learningCfg = getThemeSection('learning_center');
+  const communityCfg = getThemeSection('community');
+  const newsletterCfg = getThemeSection('newsletter');
 
   const sectionNodes: Record<string, React.ReactNode> = {
     quick_access: (
@@ -152,15 +191,16 @@ export function HomeLandingSections({
         <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2">
           <div>
             <h2 className="text-xl sm:text-2xl font-bold text-white tracking-tight">
-              Quick Access Dashboard
+              {quickCfg?.heading?.trim() || 'Quick Access Dashboard'}
             </h2>
             <p className="text-sm text-slate-400 mt-1">
-              Jump directly to diagnostics, repair guides, maintenance logs, and tools.
+              {quickCfg?.description?.trim() ||
+                'Jump directly to diagnostics, repair guides, maintenance logs, and tools.'}
             </p>
           </div>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+        <div className={`grid ${colClass(quickCfg?.columns, 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3')} gap-4`}>
           {quickActions.map((card) => {
             const Icon = card.icon;
             return (
@@ -197,10 +237,11 @@ export function HomeLandingSections({
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
             <h2 className="text-xl sm:text-2xl font-bold text-white tracking-tight">
-              Common Vehicle Problems
+              {problemsCfg?.heading?.trim() || 'Common Vehicle Problems'}
             </h2>
             <p className="text-sm text-slate-400 mt-1">
-              Explore possible causes, warning signs, and safe diagnostic checks.
+              {problemsCfg?.description?.trim() ||
+                'Explore possible causes, warning signs, and safe diagnostic checks.'}
             </p>
           </div>
           <a
@@ -217,7 +258,7 @@ export function HomeLandingSections({
           </a>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className={`grid ${colClass(problemsCfg?.columns, 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-4')} gap-4`}>
           {DIAGNOSTIC_TOPICS.map((topic) => (
             <a
               key={topic.id}
@@ -260,10 +301,11 @@ export function HomeLandingSections({
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
             <h2 className="text-xl sm:text-2xl font-bold text-white tracking-tight">
-              Automotive Learning Center
+              {learningCfg?.heading?.trim() || 'Automotive Learning Center'}
             </h2>
             <p className="text-sm text-slate-400 mt-1">
-              Friendly explanations of car systems, tools, and smart maintenance habits.
+              {learningCfg?.description?.trim() ||
+                'Friendly explanations of car systems, tools, and smart maintenance habits.'}
             </p>
           </div>
           <button
@@ -336,10 +378,11 @@ export function HomeLandingSections({
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
             <h2 className="text-xl sm:text-2xl font-bold text-white tracking-tight">
-              Community Garage
+              {communityCfg?.heading?.trim() || 'Community Garage'}
             </h2>
             <p className="text-sm text-slate-400 mt-1">
-              Recent troubleshooting questions and answers from fellow car owners.
+              {communityCfg?.description?.trim() ||
+                'Recent troubleshooting questions and answers from fellow car owners.'}
             </p>
           </div>
           <button
@@ -420,11 +463,11 @@ export function HomeLandingSections({
             <span>Weekly Garage Notes</span>
           </div>
           <h2 className="text-xl sm:text-2xl font-bold text-white tracking-tight">
-            Practical Car Tips &amp; New Repair Guides
+            {newsletterCfg?.heading?.trim() || 'Practical Car Tips & New Repair Guides'}
           </h2>
           <p className="text-sm text-slate-400 leading-relaxed">
-            Sign up to receive seasonal maintenance reminders, beginner troubleshooting walkthroughs,
-            and newly published repair tutorials. No spam, ever.
+            {newsletterCfg?.description?.trim() ||
+              'Sign up to receive seasonal maintenance reminders, beginner troubleshooting walkthroughs, and newly published repair tutorials. No spam, ever.'}
           </p>
         </div>
 
@@ -464,7 +507,7 @@ export function HomeLandingSections({
 
   return (
     <div className="space-y-14 sm:space-y-16 pt-2">
-      {orderedIds.map((id) => sectionNodes[id] || null)}
+      {orderedIds.map((id) => wrapSection(id, sectionNodes[id] || null))}
     </div>
   );
 }

@@ -33,6 +33,7 @@ import {
   Lock,
   Megaphone,
   MessageSquare,
+  Palette,
   Pin,
   RefreshCw,
   Search,
@@ -76,9 +77,11 @@ import {
   createVehicle,
   deleteGuideComment,
   deleteRepairGuide,
+  fetchGuideById,
   mergeModeratorPermissions,
   normalizeBlockedTerms,
   normalizeDomainList,
+  restoreMissingCoilMisfireGuide,
   seedStarterCatalogIfNeeded,
 } from '../services/firestoreService';
 import {
@@ -137,6 +140,7 @@ import {
   adminSetAdminRole,
   adminSetModeratorRole,
   adminToggleVerifyGuide,
+  adminUpdateGuideAuthor,
   adminUpdateModeratorPermissions,
   adminUpdateProblem,
   adminUpdateUser,
@@ -263,6 +267,10 @@ const AdminWalletSavingsPanel = lazy(() =>
 const AdminWeeklyDigestPanel = lazy(() =>
   import('./admin/AdminWeeklyDigestPanel').then((m) => ({ default: m.AdminWeeklyDigestPanel })),
 );
+const RepairGuideWriterView = lazy(() =>
+  import('./RepairGuideWriterView').then((m) => ({ default: m.RepairGuideWriterView })),
+);
+import type { GuideWriterPublishPayload } from './RepairGuideWriterView';
 const AdminArticlesPanel = lazy(() =>
   import('./admin/AdminPlatformContentPanels').then((m) => ({ default: m.AdminArticlesPanel })),
 );
@@ -276,6 +284,9 @@ const AdminEngagementAnalyticsPanel = lazy(() =>
   import('./admin/AdminPlatformContentPanels').then((m) => ({
     default: m.AdminEngagementAnalyticsPanel,
   })),
+);
+const AdminThemeManagerPanel = lazy(() =>
+  import('./admin/AdminThemeManagerPanel').then((m) => ({ default: m.AdminThemeManagerPanel })),
 );
 const AdminHomepageBuilderPanel = lazy(() =>
   import('./admin/AdminSiteControlSuite').then((m) => ({ default: m.AdminHomepageBuilderPanel })),
@@ -432,11 +443,13 @@ type AdminSection =
   | 'vehicles'
   | 'problems'
   | 'guides'
+  | 'guide-writer'
   | 'comments'
   | 'articles'
   | 'parts-tools'
   | 'newsletter'
   | 'engagement-analytics'
+  | 'theme-manager'
   | 'homepage-builder'
   | 'nav-branding'
   | 'feature-flags'
@@ -470,7 +483,9 @@ interface AdminDashboardViewProps {
   onOpenModeratorTools?: () => void;
   viewAsRole?: ViewAsRoleState;
   onSetViewAsRole?: (next: ViewAsRoleState) => void;
-  initialFocus?: { section: 'signup-alerts'; nonce: number } | null;
+  initialFocus?: { section: 'signup-alerts' | 'theme-manager'; nonce: number } | null;
+  onNavigatePath?: (path: string) => void;
+  onPublishGuideDraft?: (payload: GuideWriterPublishPayload) => void;
 }
 
 export function AdminDashboardView({
@@ -486,9 +501,14 @@ export function AdminDashboardView({
   viewAsRole = { mode: 'off' },
   onSetViewAsRole,
   initialFocus = null,
+  onNavigatePath,
+  onPublishGuideDraft,
 }: AdminDashboardViewProps) {
   const { firebaseUser, profile, isAdmin } = useAuth();
   const [section, setSection] = useState<AdminSection>('overview');
+  const [confirmDeleteGuideId, setConfirmDeleteGuideId] = useState<string | null>(null);
+  const [aiEditingGuide, setAiEditingGuide] = useState<RepairGuide | null>(null);
+  const [loadingAiEditGuideId, setLoadingAiEditGuideId] = useState<string | null>(null);
 
   useEffect(() => {
     if (initialFocus?.section) {
@@ -603,6 +623,10 @@ export function AdminDashboardView({
   const [guideSearch, setGuideSearch] = useState('');
   const [commentSearch, setCommentSearch] = useState('');
   const [selectedGuideIds, setSelectedGuideIds] = useState<string[]>([]);
+  const [editingAuthorGuideId, setEditingAuthorGuideId] = useState<string | null>(null);
+  const [editingAuthorName, setEditingAuthorName] = useState('');
+  const [editingAuthorPhoto, setEditingAuthorPhoto] = useState('');
+  const [savingAuthorGuideId, setSavingAuthorGuideId] = useState<string | null>(null);
   const [selectedCommentIds, setSelectedCommentIds] = useState<string[]>([]);
   const [bulkBusy, setBulkBusy] = useState(false);
 
@@ -1565,6 +1589,7 @@ export function AdminDashboardView({
         { id: 'vehicles', label: 'Vehicles', icon: Car },
         { id: 'problems', label: 'Problems', icon: Wrench },
         { id: 'guides', label: 'Repair Guides', icon: BookOpen },
+        { id: 'guide-writer', label: 'AI Guide Writer', icon: Sparkles },
         { id: 'articles', label: 'Learning Center', icon: GraduationCap },
         { id: 'parts-tools', label: 'Parts & Tools', icon: Wrench },
         { id: 'collections', label: 'Guide Collections', icon: BookMarked },
@@ -1592,6 +1617,10 @@ export function AdminDashboardView({
         { id: 'data-health', label: 'Data Health & Sync', icon: Activity },
         { id: 'backups', label: 'Backups & Exports', icon: Download },
       ],
+    },
+    {
+      group: 'Website Design',
+      items: [{ id: 'theme-manager', label: 'Theme Manager', icon: Palette }],
     },
     {
       group: 'Layout & Site',
@@ -1986,11 +2015,35 @@ export function AdminDashboardView({
                       await seedStarterCatalogIfNeeded(firebaseUser.uid, true);
                       await backfillGuideSummaries();
                       await Promise.all([onRefreshCatalog(), loadAdminData()]);
-                      setStatusMsg('Starter vehicles, problems, sample repair guides, and summary index synced to Firestore.');
+                      setStatusMsg('Added any missing starter items and rebuilt the summary index without deleting or overwriting existing guides.');
                     }}
-                    className="min-h-[44px] px-4 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold transition-colors"
+                    className="min-h-[44px] px-4 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold transition-colors cursor-pointer"
                   >
-                    Sync Starter Catalog to Firestore
+                    Add Missing Starter Items (No Deletes)
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      setStatusMsg(null);
+                      setErrorMsg(null);
+                      try {
+                        const result = await restoreMissingCoilMisfireGuide(firebaseUser.uid);
+                        await Promise.all([onRefreshCatalog(), loadAdminData()]);
+                        setStatusMsg(
+                          result === 'restored'
+                            ? 'Restored the 2.0T Ignition Coil Pack (P0300 / P0301) guide to Firestore and its summary index.'
+                            : result === 'indexed'
+                              ? 'The 2.0T Ignition Coil Pack (P0300 / P0301) guide was still in Firestore; rebuilt its missing summary entry.'
+                              : 'The 2.0T Ignition Coil Pack (P0300 / P0301) guide is already present and indexed in Firestore.',
+                        );
+                      } catch (err) {
+                        setErrorMsg(err instanceof Error ? err.message : 'Failed to restore coil misfire guide.');
+                      }
+                    }}
+                    className="min-h-[44px] px-4 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/30 text-amber-200 text-xs font-semibold transition-colors cursor-pointer"
+                  >
+                    Restore P0300 Coil Guide
                   </button>
 
                   <button
@@ -4723,110 +4776,282 @@ export function AdminDashboardView({
               </div>
 
               <div className="divide-y divide-white/10">
-                {filteredGuides.map((g) => (
-                  <div
-                    key={g.id}
-                    className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
-                  >
-                    <div className="flex items-start gap-3 min-w-0">
-                      <input
-                        type="checkbox"
-                        checked={selectedGuideIds.includes(g.id)}
-                        onChange={() =>
-                          setSelectedGuideIds((prev) =>
-                            prev.includes(g.id)
-                              ? prev.filter((id) => id !== g.id)
-                              : [...prev, g.id],
-                          )
-                        }
-                        aria-label={`Select guide ${g.title}`}
-                        className="w-4 h-4 mt-1 accent-[#F97316] shrink-0"
-                      />
-                      <div className="min-w-0 space-y-0.5">
-                        <div className="text-xs text-slate-400">
-                          {g.vehicleLabel} · by {g.authorName} ·{' '}
-                          <span className="tabular-nums">
-                            {g.averageRating.toFixed(1)}★ ({g.helpfulCount} helpful)
-                          </span>
+                {filteredGuides.map((g) => {
+                  const isEditingAuthor = editingAuthorGuideId === g.id;
+                  const isSavingAuthor = savingAuthorGuideId === g.id;
+                  return (
+                  <div key={g.id} className="p-4 space-y-3">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <div className="flex items-start gap-3 min-w-0">
+                        <input
+                          type="checkbox"
+                          checked={selectedGuideIds.includes(g.id)}
+                          onChange={() =>
+                            setSelectedGuideIds((prev) =>
+                              prev.includes(g.id)
+                                ? prev.filter((id) => id !== g.id)
+                                : [...prev, g.id],
+                            )
+                          }
+                          aria-label={`Select guide ${g.title}`}
+                          className="w-4 h-4 mt-1 accent-[#F97316] shrink-0"
+                        />
+                        <div className="min-w-0 space-y-0.5">
+                          <div className="text-xs text-slate-400">
+                            {g.vehicleLabel} · by {g.authorName} ·{' '}
+                            <span className="tabular-nums">
+                              {g.averageRating.toFixed(1)}★ ({g.helpfulCount} helpful)
+                            </span>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => onOpenGuide(g)}
+                            className="text-sm font-semibold text-white hover:text-[#F97316] text-left"
+                          >
+                            {g.title}
+                          </button>
                         </div>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2 shrink-0">
                         <button
                           type="button"
-                          onClick={() => onOpenGuide(g)}
-                          className="text-sm font-semibold text-white hover:text-[#F97316] text-left"
+                          onClick={() => {
+                            if (isEditingAuthor) {
+                              setEditingAuthorGuideId(null);
+                            } else {
+                              setEditingAuthorGuideId(g.id);
+                              setEditingAuthorName(g.authorName);
+                              setEditingAuthorPhoto(g.authorPhotoUrl || '');
+                            }
+                          }}
+                          className={`inline-flex items-center gap-1.5 min-h-[36px] px-3 rounded-lg border text-xs font-medium ${
+                            isEditingAuthor
+                              ? 'bg-[#F97316]/15 border-[#F97316]/40 text-[#FDBA74]'
+                              : 'bg-[#1D2432] border-transparent hover:bg-[#273145] text-slate-200'
+                          }`}
                         >
-                          {g.title}
+                          <Shield className="w-3.5 h-3.5" />
+                          Author
                         </button>
+
+                        <button
+                          type="button"
+                          onClick={() => onEditGuide(g)}
+                          className="inline-flex items-center gap-1.5 min-h-[36px] px-3 rounded-lg bg-[#1D2432] hover:bg-[#273145] text-xs font-medium text-blue-300 cursor-pointer"
+                        >
+                          <Edit3 className="w-3.5 h-3.5" />
+                          Edit
+                        </button>
+
+                        <button
+                          type="button"
+                          disabled={loadingAiEditGuideId === g.id}
+                          onClick={async () => {
+                            setErrorMsg(null);
+                            setStatusMsg(null);
+                            setLoadingAiEditGuideId(g.id);
+                            try {
+                              const liveGuide = await fetchGuideById(g.id);
+                              if (!liveGuide) {
+                                setErrorMsg(
+                                  `Could not load live Firestore document for "${g.title}" (${g.id}).`,
+                                );
+                                return;
+                              }
+                              setAiEditingGuide(liveGuide);
+                              setSection('guide-writer');
+                            } catch (err) {
+                              setErrorMsg(
+                                err instanceof Error
+                                  ? err.message
+                                  : `Failed to open "${g.title}" in AI Editor.`,
+                              );
+                            } finally {
+                              setLoadingAiEditGuideId(null);
+                            }
+                          }}
+                          className="inline-flex items-center gap-1.5 min-h-[36px] px-3 rounded-lg bg-[#F97316]/15 hover:bg-[#F97316]/25 border border-[#F97316]/40 disabled:opacity-60 text-xs font-medium text-[#FDBA74] cursor-pointer"
+                        >
+                          <Sparkles className="w-3.5 h-3.5" />
+                          {loadingAiEditGuideId === g.id ? 'Loading...' : 'AI Edit'}
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            setErrorMsg(null);
+                            setStatusMsg(null);
+                            try {
+                              await adminToggleVerifyGuide(g.id, !g.isVerifiedGuide);
+                              await onRefreshCatalog();
+                              setStatusMsg(
+                                `${!g.isVerifiedGuide ? 'Verified' : 'Unverified'} "${g.title}".`,
+                              );
+                            } catch (err) {
+                              setErrorMsg(
+                                err instanceof Error
+                                  ? err.message
+                                  : 'Failed to update verification status.',
+                              );
+                            }
+                          }}
+                          className={`min-h-[36px] px-3 rounded-lg border text-xs font-medium ${
+                            g.isVerifiedGuide
+                              ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
+                              : 'bg-[#0B0D10] border-white/10 text-slate-300'
+                          }`}
+                        >
+                          {g.isVerifiedGuide ? 'Verified Fix' : 'Mark Verified'}
+                        </button>
+
+                        {confirmDeleteGuideId === g.id ? (
+                          <div className="inline-flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                await archiveToTrash({
+                                  itemType: 'guide',
+                                  itemId: g.id,
+                                  itemTitle: g.title,
+                                  parentId: g.problemId,
+                                  snapshot: g,
+                                  deletedBy: firebaseUser.uid,
+                                  deletedByName: profile?.username || 'Admin',
+                                  reason: 'Confirmed deletion from Repair Guides tab',
+                                });
+                                await deleteRepairGuide(g, {
+                                  deletedByUid: firebaseUser.uid,
+                                  deletedByName: profile?.username || 'Admin',
+                                  queueOnFailure: true,
+                                });
+                                await recordAudit('guide_delete', 'guide', g.id, g.title, 'Moved to 30-day Trash Bin');
+                                setSelectedGuideIds((prev) => prev.filter((id) => id !== g.id));
+                                setConfirmDeleteGuideId(null);
+                                setStatusMsg(`Moved "${g.title}" to 30-day Trash Bin.`);
+                                await Promise.all([onRefreshCatalog(), loadAdminData()]);
+                              }}
+                              className="min-h-[36px] px-3 rounded-lg bg-red-600 hover:bg-red-500 text-xs font-semibold text-white cursor-pointer"
+                            >
+                              Confirm Delete
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteGuideId(null)}
+                              className="min-h-[36px] px-2.5 rounded-lg bg-white/10 hover:bg-white/15 text-xs text-slate-200 cursor-pointer"
+                            >
+                              Cancel
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteGuideId(g.id)}
+                            className="min-h-[36px] px-3 rounded-lg bg-red-500/10 hover:bg-red-500/20 text-xs text-red-300 cursor-pointer"
+                          >
+                            Delete
+                          </button>
+                        )}
                       </div>
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-2 shrink-0">
-                      <button
-                        type="button"
-                        onClick={() => onEditGuide(g)}
-                        className="inline-flex items-center gap-1.5 min-h-[36px] px-3 rounded-lg bg-[#1D2432] hover:bg-[#273145] text-xs font-medium text-blue-300"
-                      >
-                        <Edit3 className="w-3.5 h-3.5" />
-                        Edit
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          setErrorMsg(null);
-                          setStatusMsg(null);
-                          try {
-                            await adminToggleVerifyGuide(g.id, !g.isVerifiedGuide);
-                            await onRefreshCatalog();
-                            setStatusMsg(
-                              `${!g.isVerifiedGuide ? 'Verified' : 'Unverified'} "${g.title}".`,
-                            );
-                          } catch (err) {
-                            setErrorMsg(
-                              err instanceof Error
-                                ? err.message
-                                : 'Failed to update verification status.',
-                            );
-                          }
-                        }}
-                        className={`min-h-[36px] px-3 rounded-lg border text-xs font-medium ${
-                          g.isVerifiedGuide
-                            ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
-                            : 'bg-[#0B0D10] border-white/10 text-slate-300'
-                        }`}
-                      >
-                        {g.isVerifiedGuide ? 'Verified Fix' : 'Mark Verified'}
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          await archiveToTrash({
-                            itemType: 'guide',
-                            itemId: g.id,
-                            itemTitle: g.title,
-                            parentId: g.problemId,
-                            snapshot: g,
-                            deletedBy: firebaseUser.uid,
-                            deletedByName: profile?.username || 'Admin',
-                            reason: 'Deleted from Repair Guides tab',
-                          });
-                          await deleteRepairGuide(g, {
-                            deletedByUid: firebaseUser.uid,
-                            deletedByName: profile?.username || 'Admin',
-                            queueOnFailure: true,
-                          });
-                          await recordAudit('guide_delete', 'guide', g.id, g.title, 'Moved to 30-day Trash Bin');
-                          setSelectedGuideIds((prev) => prev.filter((id) => id !== g.id));
-                          setStatusMsg(`Moved "${g.title}" to 30-day Trash Bin.`);
-                          await Promise.all([onRefreshCatalog(), loadAdminData()]);
-                        }}
-                        className="min-h-[36px] px-3 rounded-lg bg-red-500/10 text-xs text-red-300"
-                      >
-                        Delete
-                      </button>
-                    </div>
+                    {isEditingAuthor && (
+                      <div className="bg-[#0B0D10] border border-white/10 rounded-xl p-3 flex flex-col sm:flex-row sm:items-center gap-2.5">
+                        <input
+                          type="text"
+                          value={editingAuthorName}
+                          onChange={(e) => setEditingAuthorName(e.target.value)}
+                          maxLength={50}
+                          placeholder="Author display name (e.g. Admin)"
+                          className="flex-1 min-h-[36px] px-3 rounded-lg bg-[#131720] border border-white/10 text-xs text-white"
+                        />
+                        <button
+                          type="button"
+                          disabled={isSavingAuthor}
+                          onClick={async () => {
+                            setErrorMsg(null);
+                            setStatusMsg(null);
+                            setSavingAuthorGuideId(g.id);
+                            try {
+                              await adminUpdateGuideAuthor(g.id, {
+                                authorId: firebaseUser.uid,
+                                authorName: 'Admin',
+                                authorPhotoUrl: '',
+                                authorVerified: false,
+                              });
+                              await recordAudit(
+                                'guide_author_update',
+                                'guide',
+                                g.id,
+                                g.title,
+                                `Changed author from "${g.authorName}" to "Admin"`,
+                              );
+                              await onRefreshCatalog();
+                              setEditingAuthorGuideId(null);
+                              setStatusMsg(`Updated author of "${g.title}" to Admin.`);
+                            } catch (err) {
+                              setErrorMsg(
+                                err instanceof Error ? err.message : 'Failed to update guide author.',
+                              );
+                            } finally {
+                              setSavingAuthorGuideId(null);
+                            }
+                          }}
+                          className="min-h-[36px] px-3 rounded-lg bg-[#F97316] hover:bg-[#EA580C] disabled:opacity-50 text-xs font-semibold text-white shrink-0"
+                        >
+                          {isSavingAuthor ? 'Saving...' : 'Set as Admin'}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={isSavingAuthor || !editingAuthorName.trim()}
+                          onClick={async () => {
+                            const cleanName = editingAuthorName.trim();
+                            if (!cleanName) return;
+                            setErrorMsg(null);
+                            setStatusMsg(null);
+                            setSavingAuthorGuideId(g.id);
+                            try {
+                              await adminUpdateGuideAuthor(g.id, {
+                                authorId: g.authorId || firebaseUser.uid,
+                                authorName: cleanName,
+                                authorPhotoUrl: cleanName === 'Admin' ? '' : editingAuthorPhoto,
+                                authorVerified: g.authorVerified,
+                              });
+                              await recordAudit(
+                                'guide_author_update',
+                                'guide',
+                                g.id,
+                                g.title,
+                                `Changed author from "${g.authorName}" to "${cleanName}"`,
+                              );
+                              await onRefreshCatalog();
+                              setEditingAuthorGuideId(null);
+                              setStatusMsg(`Updated author of "${g.title}" to ${cleanName}.`);
+                            } catch (err) {
+                              setErrorMsg(
+                                err instanceof Error ? err.message : 'Failed to update guide author.',
+                              );
+                            } finally {
+                              setSavingAuthorGuideId(null);
+                            }
+                          }}
+                          className="min-h-[36px] px-3 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-xs font-semibold text-white shrink-0"
+                        >
+                          Save Name
+                        </button>
+                        <button
+                          type="button"
+                          disabled={isSavingAuthor}
+                          onClick={() => setEditingAuthorGuideId(null)}
+                          className="min-h-[36px] px-3 rounded-lg border border-white/10 text-xs text-slate-300 hover:text-white shrink-0"
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    )}
                   </div>
-                ))}
+                  );
+                })}
               </div>
             </div>
           )}
@@ -5094,6 +5319,14 @@ export function AdminDashboardView({
           )}
 
           {/* Full Admin Control Suite Panels */}
+          {section === 'theme-manager' && firebaseUser && (
+            <AdminThemeManagerPanel
+              adminUid={firebaseUser.uid}
+              adminName={profile?.username || 'Admin'}
+              sampleGuides={guides}
+              onPreviewLiveSite={() => onNavigatePath?.('/')}
+            />
+          )}
           {section === 'homepage-builder' && (
             <AdminHomepageBuilderPanel
               config={platformConfig}
@@ -5181,6 +5414,27 @@ export function AdminDashboardView({
             <AdminFindReplacePanel
               adminUid={firebaseUser.uid}
               onRefreshCatalog={onRefreshCatalog}
+            />
+          )}
+          {section === 'guide-writer' && (
+            <RepairGuideWriterView
+              onNavigatePath={onNavigatePath}
+              onPublishToCommunity={onPublishGuideDraft}
+              editingGuide={aiEditingGuide}
+              loadingExistingGuide={Boolean(loadingAiEditGuideId)}
+              onExitEditMode={() => {
+                setAiEditingGuide(null);
+                setSection('guides');
+              }}
+              onSwitchToCreateMode={() => {
+                setAiEditingGuide(null);
+              }}
+              onSavedExistingGuide={async (guideId, updatedFields) => {
+                await Promise.all([onRefreshCatalog(), loadAdminData()]);
+                setStatusMsg(
+                  `Updated guide ${guideId} (${updatedFields.join(', ')}) without overwriting unedited fields or images.`,
+                );
+              }}
             />
           )}
           </Suspense>

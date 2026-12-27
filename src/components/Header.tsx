@@ -19,6 +19,8 @@ import {
   Wrench,
 } from 'lucide-react';
 import { type AppNotification } from '../types/repair';
+import { useThemeManager } from '../context/ThemeManagerContext';
+import { isSafeAssetUrl } from '../utils/themeEngine';
 import { NotificationsBell } from './NotificationsBell';
 
 export type ActiveTab =
@@ -87,8 +89,15 @@ export function Header({
   themeMode = 'dark',
   onToggleTheme,
 }: HeaderProps) {
+  const { activeTheme, isManagedThemeActive } = useThemeManager();
   const [openMenu, setOpenMenu] = useState<DropdownKey>(null);
   const navRef = useRef<HTMLDivElement | null>(null);
+  const managedHeader = isManagedThemeActive ? activeTheme.header : null;
+  const rawLogoUrl = (activeTheme.assets.logoUrl || '').trim();
+  const safeLogoUrl =
+    isManagedThemeActive && rawLogoUrl && isSafeAssetUrl(rawLogoUrl)
+      ? rawLogoUrl
+      : '';
 
   useEffect(() => {
     if (!openMenu) return;
@@ -291,43 +300,141 @@ export function Header({
     );
   };
 
+  const orderedNavItems = managedHeader
+    ? [...managedHeader.navItems].sort((a, b) => a.order - b.order).filter((item) => item.visible)
+    : [
+        { id: 'lookup' as const, label: 'Home', visible: true, order: 0 },
+        { id: 'learn' as const, label: 'Guides', visible: true, order: 1 },
+        { id: 'diagnostics' as const, label: 'Diagnostics', visible: true, order: 2 },
+        { id: 'garage' as const, label: 'My Garage', visible: true, order: 3 },
+        { id: 'community' as const, label: 'Community', visible: true, order: 4 },
+      ];
+
+  const navAlignClass =
+    managedHeader?.navAlignment === 'left'
+      ? 'mr-auto'
+      : managedHeader?.navAlignment === 'right'
+        ? 'ml-auto'
+        : '';
+
+  const wordmarkText = managedHeader?.brandWordmark?.trim() || 'WrenchItGuide';
+  const showSearch = onOpenSearch && (managedHeader ? managedHeader.showSearchButton : true);
+  const showThemeBtn = onToggleTheme && (managedHeader ? managedHeader.showThemeToggle : true);
+  const isSticky = managedHeader ? managedHeader.sticky : true;
+  const primaryBtnClass =
+    managedHeader?.authBtnStyle === 'outline'
+      ? 'bg-transparent border border-[#F97316] text-[#F97316] hover:bg-orange-500/10'
+      : 'bg-[#F97316] hover:bg-[#EA580C] text-slate-950';
+
+  const renderBrandButton = () => (
+    <button
+      type="button"
+      onClick={() => go('lookup')}
+      className="inline-flex items-center gap-2 text-lg md:text-xl font-bold tracking-tight text-white whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded-md px-1"
+    >
+      {safeLogoUrl && (
+        <img
+          src={safeLogoUrl}
+          alt={wordmarkText}
+          referrerPolicy="no-referrer"
+          style={{
+            height: `${Math.max(20, Math.min(48, managedHeader?.logoSizePx || 28))}px`,
+          }}
+          className="w-auto object-contain shrink-0"
+        />
+      )}
+      {(!managedHeader || managedHeader.showBrandText || !safeLogoUrl) && (
+        <span>
+          {wordmarkText === 'WrenchItGuide' ? (
+            <>
+              Wrench<span className="text-[#F97316]">It</span>Guide
+            </>
+          ) : (
+            wordmarkText
+          )}
+        </span>
+      )}
+    </button>
+  );
+
   return (
     <header
       ref={navRef}
-      className="sticky top-0 z-30 h-[56px] md:h-16 bg-[#0B0D10]/95 backdrop-blur-md border-b border-white/10 print:hidden"
+      data-wig-header="true"
+      style={
+        managedHeader
+          ? {
+              height: `${Math.max(48, Math.min(96, managedHeader.heightPx))}px`,
+            }
+          : undefined
+      }
+      className={`${isSticky ? 'sticky top-0' : 'relative'} z-30 h-[56px] md:h-16 bg-[#0B0D10]/95 backdrop-blur-md border-b border-white/10 print:hidden`}
     >
       <div className="max-w-7xl mx-auto h-full px-3 sm:px-4 md:px-6 flex items-center justify-between gap-4 md:gap-8">
         {/* Zone 1: Brand wordmark */}
-        <button
-          type="button"
-          onClick={() => go('lookup')}
-          className="text-lg md:text-xl font-bold tracking-tight text-white whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded-md px-1"
-        >
-          Wrench<span className="text-[#F97316]">It</span>Guide
-        </button>
+        {managedHeader?.logoPosition === 'center' ? (
+          <div className="lg:hidden">{renderBrandButton()}</div>
+        ) : (
+          renderBrandButton()
+        )}
 
         {/* Zone 2: Single-row grouped navigation dropdowns */}
-        <nav className="hidden lg:flex items-center gap-6" aria-label="Primary navigation">
-          <button
-            type="button"
-            onClick={() => go('lookup')}
-            className={`min-h-[44px] px-1 text-sm font-medium whitespace-nowrap shrink-0 border-b-2 transition-colors cursor-pointer ${
-              activeTab === 'lookup'
-                ? 'text-white border-[#F97316]'
-                : 'text-slate-400 border-transparent hover:text-white hover:border-white/25'
-            }`}
-          >
-            Home
-          </button>
-          {renderDropdown('learn', 'Guides', learnItems)}
-          {renderDropdown('diagnostics', 'Diagnostics', diagnosticItems)}
-          {renderDropdown('garage', 'My Garage', garageItems)}
-          {renderDropdown('community', 'Community', communityItems)}
+        <nav
+          style={
+            managedHeader
+              ? { gap: `${Math.max(8, Math.min(44, managedHeader.navSpacingPx))}px` }
+              : undefined
+          }
+          className={`hidden lg:flex items-center gap-6 ${navAlignClass}`}
+          aria-label="Primary navigation"
+        >
+          {orderedNavItems.map((item) => {
+            if (item.id === 'lookup') {
+              return (
+                <button
+                  key="lookup"
+                  type="button"
+                  onClick={() => go('lookup')}
+                  className={`min-h-[44px] px-1 text-sm font-medium whitespace-nowrap shrink-0 border-b-2 transition-colors cursor-pointer ${
+                    activeTab === 'lookup'
+                      ? 'text-white border-[#F97316]'
+                      : 'text-slate-400 border-transparent hover:text-white hover:border-white/25'
+                  }`}
+                >
+                  {item.label}
+                </button>
+              );
+            }
+            if (item.id === 'learn') {
+              return <React.Fragment key="learn">{renderDropdown('learn', item.label, learnItems)}</React.Fragment>;
+            }
+            if (item.id === 'diagnostics') {
+              return (
+                <React.Fragment key="diagnostics">
+                  {renderDropdown('diagnostics', item.label, diagnosticItems)}
+                </React.Fragment>
+              );
+            }
+            if (item.id === 'garage') {
+              return <React.Fragment key="garage">{renderDropdown('garage', item.label, garageItems)}</React.Fragment>;
+            }
+            return (
+              <React.Fragment key="community">
+                {renderDropdown('community', item.label, communityItems)}
+              </React.Fragment>
+            );
+          })}
         </nav>
+
+        {managedHeader?.logoPosition === 'center' && (
+          <div className="hidden lg:flex absolute left-1/2 -translate-x-1/2 pointer-events-auto">
+            {renderBrandButton()}
+          </div>
+        )}
 
         {/* Zone 3: Global Search, Theme, Notifications & Account/Action */}
         <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-          {onOpenSearch && (
+          {showSearch && (
             <button
               type="button"
               onClick={onOpenSearch}
@@ -340,7 +447,7 @@ export function Header({
             </button>
           )}
 
-          {onToggleTheme && (
+          {showThemeBtn && (
             <button
               type="button"
               onClick={onToggleTheme}
@@ -380,7 +487,7 @@ export function Header({
             <button
               type="button"
               onClick={onPrimaryAction}
-              className="inline-flex items-center gap-1.5 min-h-[40px] px-3.5 py-2 rounded-xl bg-[#F97316] hover:bg-[#EA580C] text-slate-950 font-semibold text-xs sm:text-sm whitespace-nowrap shrink-0 transition-colors cursor-pointer"
+              className={`inline-flex items-center gap-1.5 min-h-[40px] px-3.5 py-2 rounded-xl font-semibold text-xs sm:text-sm whitespace-nowrap shrink-0 transition-colors cursor-pointer ${primaryBtnClass}`}
             >
               <span>Sign In</span>
             </button>
@@ -390,7 +497,7 @@ export function Header({
             <button
               type="button"
               onClick={onPrimaryAction}
-              className="hidden sm:inline-flex items-center gap-1.5 min-h-[40px] px-3.5 py-2 rounded-xl bg-[#F97316] hover:bg-[#EA580C] text-slate-950 font-semibold text-xs sm:text-sm whitespace-nowrap shrink-0 transition-colors cursor-pointer"
+              className={`hidden sm:inline-flex items-center gap-1.5 min-h-[40px] px-3.5 py-2 rounded-xl font-semibold text-xs sm:text-sm whitespace-nowrap shrink-0 transition-colors cursor-pointer ${primaryBtnClass}`}
             >
               <Wrench className="w-4 h-4 shrink-0" />
               <span>Post Fix</span>

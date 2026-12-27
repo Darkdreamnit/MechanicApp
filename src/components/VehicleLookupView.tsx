@@ -20,6 +20,8 @@ import {
   X,
 } from 'lucide-react';
 import { HERO_IMAGE_PATH } from '../data/catalogConstants';
+import { useThemeManager } from '../context/ThemeManagerContext';
+import { isSafeAssetUrl } from '../utils/themeEngine';
 import { DuplicateVehicleError } from '../services/firestoreService';
 import {
   type GarageCar,
@@ -117,6 +119,7 @@ export function VehicleLookupView({
   allowCommunityVehicles,
   siteSettings,
 }: VehicleLookupViewProps) {
+  const { activeTheme, isManagedThemeActive } = useThemeManager();
   const [searchQuery, setSearchQuery] = useState('');
   const [filterYear, setFilterYear] = useState<string>('');
   const [filterMake, setFilterMake] = useState<string>('');
@@ -467,13 +470,32 @@ export function VehicleLookupView({
     setFilterEngine('');
   }
 
+  const managedHero = isManagedThemeActive ? activeTheme.homepage : null;
+  const heroVisible = managedHero ? managedHero.heroEnabled : true;
+  const heroBgSrc =
+    (managedHero?.heroImageUrl && isSafeAssetUrl(managedHero.heroImageUrl)
+      ? managedHero.heroImageUrl
+      : '') ||
+    (isManagedThemeActive && isSafeAssetUrl(activeTheme.assets.heroBgUrl)
+      ? activeTheme.assets.heroBgUrl
+      : '') ||
+    siteSettings?.heroImageUrl?.trim() ||
+    HERO_IMAGE_PATH;
+  const heroCenter = managedHero?.heroAlign === 'center';
+  const heroOverlayPct =
+    managedHero && typeof managedHero.heroOverlayOpacity === 'number'
+      ? Math.max(0.2, Math.min(0.95, managedHero.heroOverlayOpacity))
+      : null;
+  const showHeroStats = managedHero ? managedHero.showHeroStats : true;
+
   return (
     <div className="space-y-6 pb-8">
       {/* Hero & Search Bay */}
+      {heroVisible && (
       <section className="relative overflow-hidden rounded-2xl border border-white/10 bg-[#131720]">
         {!heroImgFailed ? (
           <img
-            src={siteSettings?.heroImageUrl?.trim() || HERO_IMAGE_PATH}
+            src={heroBgSrc}
             alt="Automotive technician inspecting a sedan under shop bay lighting"
             referrerPolicy="no-referrer"
             fetchPriority="high"
@@ -484,20 +506,33 @@ export function VehicleLookupView({
         ) : (
           <div className="absolute inset-0 bg-gradient-to-br from-[#161E2E] via-[#0F141D] to-[#0B0D10]" />
         )}
-        <div className="absolute inset-0 bg-gradient-to-t from-[#0B0D10] via-[#0B0D10]/80 to-[#0B0D10]/55" />
+        <div
+          style={
+            heroOverlayPct !== null
+              ? {
+                  background: `linear-gradient(to top, rgba(11,13,16,${Math.min(1, heroOverlayPct + 0.15)}), rgba(11,13,16,${heroOverlayPct}), rgba(11,13,16,${Math.max(0.15, heroOverlayPct - 0.2)}))`,
+                }
+              : undefined
+          }
+          className="absolute inset-0 bg-gradient-to-t from-[#0B0D10] via-[#0B0D10]/80 to-[#0B0D10]/55"
+        />
 
-        <div className="relative z-10 p-5 sm:p-8 lg:p-10 space-y-6">
-          <div className="max-w-3xl space-y-3">
+        <div className={`relative z-10 p-5 sm:p-8 lg:p-10 space-y-6 ${heroCenter ? 'flex flex-col items-center text-center' : ''}`}>
+          <div className={`max-w-3xl space-y-3 ${heroCenter ? 'mx-auto flex flex-col items-center' : ''}`}>
             <h1 className="text-2xl min-[380px]:text-3xl sm:text-4xl lg:text-5xl font-bold tracking-tight text-white leading-[1.1]">
-              {siteSettings?.heroHeadline?.trim() || 'Your Guide to Smarter Car Repairs.'}
+              {managedHero?.heroHeadline?.trim() ||
+                siteSettings?.heroHeadline?.trim() ||
+                'Your Guide to Smarter Car Repairs.'}
             </h1>
             <p className="text-sm sm:text-base text-slate-300 leading-relaxed max-w-2xl">
-              {siteSettings?.heroSubtitle?.trim() ||
+              {managedHero?.heroSubtitle?.trim() ||
+                siteSettings?.heroSubtitle?.trim() ||
                 'Diagnose problems, learn how to make repairs, and keep your vehicle running smoothly with practical automotive guides and tools.'}
             </p>
 
             {/* Site-Wide DIY Wallet Savings & Needs Help Strip */}
-            <div className="pt-1 flex flex-wrap items-center gap-x-4 gap-y-2 text-xs sm:text-sm text-slate-300 tabular-nums">
+            {showHeroStats && (
+            <div className={`pt-1 flex flex-wrap items-center gap-x-4 gap-y-2 text-xs sm:text-sm text-slate-300 tabular-nums ${heroCenter ? 'justify-center' : ''}`}>
               {siteSettings?.showWalletSavings !== false && (
                 <>
                   <span className="inline-flex items-center gap-1.5 font-semibold text-emerald-400">
@@ -525,10 +560,11 @@ export function VehicleLookupView({
                 <ArrowRight className="w-3.5 h-3.5" />
               </button>
             </div>
+            )}
           </div>
 
           {/* Unified Smart Search Bar + Collapsible Filters Toggle */}
-          <div className="space-y-3 max-w-4xl">
+          <div className={`space-y-3 max-w-4xl w-full ${heroCenter ? 'mx-auto' : ''}`}>
             <div className="flex flex-wrap sm:flex-nowrap gap-2">
               <div className="relative flex-1 min-w-[200px]">
                 <Search className="w-5 h-5 text-slate-400 absolute left-3.5 sm:left-4 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -539,6 +575,11 @@ export function VehicleLookupView({
                     setSearchQuery(e.target.value);
                     if (e.target.value.trim()) setWorkspaceUnlocked(true);
                   }}
+                  style={
+                    managedHero?.heroSearchRadiusPx !== undefined
+                      ? { borderRadius: `${managedHero.heroSearchRadiusPx}px` }
+                      : undefined
+                  }
                   placeholder="Search year, make, model, OBD2 code (P0300), or symptom..."
                   className="w-full min-h-[50px] pl-11 sm:pl-12 pr-4 rounded-xl bg-[#0B0D10]/90 border border-white/15 text-sm sm:text-base text-white placeholder:text-slate-400 focus:outline-none focus:border-blue-500"
                 />
@@ -743,6 +784,7 @@ export function VehicleLookupView({
           </div>
         </div>
       </section>
+      )}
 
       {/* Start Here Quick-Start Cards (shown for new visitors before they pick a car) */}
       {showStartHere ? (

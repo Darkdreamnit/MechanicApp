@@ -5,6 +5,7 @@ import http from 'http';
 import path from 'path';
 import net from 'net';
 import { createServer as createViteServer } from 'vite';
+import { registerGuideWriterRoutes } from './serverGuideWriter.ts';
 
 const MAX_LEGACY_UPLOAD_BYTES = 5 * 1024 * 1024;
 const UPSTREAM_TIMEOUT_MS = 8000;
@@ -1057,6 +1058,28 @@ async function startServer() {
     res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
     next();
   });
+  // Restrict AI Repair Guide Writer endpoints to verified administrators before the global 64kb JSON parser.
+  const requireAdmin: express.RequestHandler = async (req, res, next) => {
+    try {
+      const authHeader = req.headers.authorization || '';
+      const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+      const verified = await verifyFirebaseToken(token);
+      if (!verified) {
+        res.status(401).json({ error: 'Authentication required.' });
+        return;
+      }
+      const admin = await isFirebaseAdmin(token, verified);
+      if (!admin) {
+        res.status(403).json({ error: 'Verified administrator access required.' });
+        return;
+      }
+      next();
+    } catch {
+      res.status(500).json({ error: 'Unable to verify administrator access.' });
+    }
+  };
+  registerGuideWriterRoutes(app, requireAdmin);
+
   app.use(express.json({ limit: '64kb' }));
 
   // Serve legacy uploaded repair guide images safely

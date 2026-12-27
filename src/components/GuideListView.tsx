@@ -152,7 +152,7 @@ export function GuideListView({
             onClick={() =>
               onOpenPostFix(selectedVehicle || undefined, selectedProblem || undefined)
             }
-            className="inline-flex items-center justify-center gap-2 min-h-[44px] px-4 rounded-xl bg-[#F97316] hover:bg-[#EA580C] text-slate-950 font-semibold text-sm whitespace-nowrap shrink-0 transition-colors"
+            className="inline-flex items-center justify-center gap-2 min-h-[44px] px-4 rounded-xl bg-[#F97316] hover:bg-[#EA580C] text-slate-950 font-semibold text-sm whitespace-nowrap shrink-0 transition-colors cursor-pointer"
           >
             <Wrench className="w-4 h-4" />
             Post Your Fix

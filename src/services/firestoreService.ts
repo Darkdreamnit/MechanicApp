@@ -351,7 +351,6 @@ export async function backfillGuideSummaries(): Promise<{ indexed: number }> {
   let batchOps = 0;
 
   for (const d of snap.docs) {
-    if (REMOVED_GUIDE_ID_SET.has(d.id)) continue;
     const guide = mapGuide(d.id, d.data() as Record<string, unknown>);
     const payload = buildGuideSummaryPayload(
       {
@@ -869,6 +868,10 @@ export async function updateOwnUserProfile(
         let changes = 0;
         authoredSnap.docs.forEach((d) => {
           const gd = d.data() as Record<string, unknown>;
+          // Preserve guides explicitly attributed to "Admin" when the user updates their personal profile name
+          if (String(gd.authorName || '').trim() === 'Admin') {
+            return;
+          }
           if (gd.authorName !== cleanUsername || gd.authorPhotoUrl !== cleanPhotoUrl) {
             batch.update(doc(db, 'guides', d.id), {
               authorName: cleanUsername,
@@ -901,141 +904,9 @@ const REMOVED_GUIDE_ID_SET = new Set<string>(REMOVED_STARTER_GUIDE_IDS);
 const REMOVED_HELP_QUESTION_ID_SET = new Set<string>(REMOVED_STARTER_HELP_QUESTION_IDS);
 
 async function cleanupRemovedStarterDataAndResetStats(): Promise<boolean> {
-  const { STARTER_GUIDES } = await loadSeedCatalog();
-  const [
-    removedVehSnaps,
-    removedProbSnaps,
-    removedGuideSnaps,
-    removedHqSnaps,
-    keptGuideSnaps,
-    legacyMechSnap,
-    walletSnap,
-  ] = await Promise.all([
-    Promise.all(REMOVED_STARTER_VEHICLE_IDS.map((id) => getDoc(doc(db, 'vehicles', id)))),
-    Promise.all(REMOVED_STARTER_PROBLEM_IDS.map((id) => getDoc(doc(db, 'problems', id)))),
-    Promise.all(REMOVED_STARTER_GUIDE_IDS.map((id) => getDoc(doc(db, 'guides', id)))),
-    Promise.all(REMOVED_STARTER_HELP_QUESTION_IDS.map((id) => getDoc(doc(db, 'help_questions', id)))),
-    Promise.all(STARTER_GUIDES.map((g) => getDoc(doc(db, 'guides', g.id)))),
-    getDoc(doc(db, 'users', LEGACY_SEED_AUTHOR_ID)),
-    getDocs(query(collection(db, 'wallet_savings'), limit(500))),
-  ]);
-
-  const batch = writeBatch(db);
-  let opCount = 0;
-
-  removedVehSnaps.forEach((snap) => {
-    if (snap.exists()) {
-      batch.delete(doc(db, 'vehicles', snap.id));
-      opCount += 1;
-    }
-  });
-  removedProbSnaps.forEach((snap) => {
-    if (snap.exists()) {
-      batch.delete(doc(db, 'problems', snap.id));
-      opCount += 1;
-    }
-  });
-  removedGuideSnaps.forEach((snap) => {
-    if (snap.exists()) {
-      batch.delete(doc(db, 'guides', snap.id));
-      opCount += 1;
-    }
-  });
-  removedHqSnaps.forEach((snap) => {
-    if (snap.exists()) {
-      batch.delete(doc(db, 'help_questions', snap.id));
-      opCount += 1;
-    }
-  });
-
-  walletSnap.docs.forEach((d) => {
-    const data = d.data() as Record<string, unknown>;
-    const uid = String(data.userId || '');
-    const gid = String(data.guideId || '');
-    if (uid.startsWith('seed_') || REMOVED_GUIDE_ID_SET.has(gid)) {
-      batch.delete(doc(db, 'wallet_savings', d.id));
-      opCount += 1;
-    }
-  });
-
-  if (legacyMechSnap.exists()) {
-    batch.delete(doc(db, 'users', LEGACY_SEED_AUTHOR_ID));
-    opCount += 1;
-  }
-
-  for (let i = 0; i < STARTER_GUIDES.length; i += 1) {
-    const g = STARTER_GUIDES[i];
-    const snap = keptGuideSnaps[i];
-    if (!snap.exists()) continue;
-
-    const [votesSnap, commentsSnap] = await Promise.all([
-      getDocs(query(collection(db, 'guide_votes'), where('guideId', '==', g.id), limit(500))),
-      getDocs(query(collection(db, 'guide_comments'), where('guideId', '==', g.id), limit(500))),
-    ]);
-
-    let ratingSum = 0;
-    let ratingCount = 0;
-    let helpfulCount = 0;
-    for (const vDoc of votesSnap.docs) {
-      const v = vDoc.data() as Record<string, unknown>;
-      const voterId = String(v.voterId || '');
-      if (voterId.startsWith('seed_')) continue;
-      const stars = Number(v.stars || 0);
-      if (stars > 0) {
-        ratingSum += stars;
-        ratingCount += 1;
-      }
-      if (Boolean(v.helpful)) {
-        helpfulCount += 1;
-      }
-    }
-    const averageRating = ratingCount > 0 ? Number((ratingSum / ratingCount).toFixed(2)) : 0;
-
-    let commentCount = 0;
-    for (const cDoc of commentsSnap.docs) {
-      const c = cDoc.data() as Record<string, unknown>;
-      const authorId = String(c.authorId || '');
-      if (!authorId.startsWith('seed_')) {
-        commentCount += 1;
-      }
-    }
-
-    const existingData = snap.data() as Record<string, unknown>;
-    const rawPhotos = Array.isArray(existingData.photos) ? existingData.photos : [];
-    const cleanedPhotos = rawPhotos
-      .map((p: unknown) => ({
-        url: String((p as Record<string, unknown>)?.url || ''),
-        caption: String((p as Record<string, unknown>)?.caption || ''),
-      }))
-      .filter((p) => Boolean(p.url) && !isLegacySamplePhotoUrl(p.url));
-
-    batch.update(doc(db, 'guides', g.id), {
-      photos: cleanedPhotos,
-      authorReputation: 0,
-      ratingSum,
-      ratingCount,
-      averageRating,
-      helpfulCount,
-      commentCount,
-      updatedAt: serverTimestamp(),
-    });
-    opCount += 1;
-  }
-
-  if (opCount > 0) {
-    await batch.commit();
-  }
-
-  try {
-    if (typeof window !== 'undefined') {
-      window.localStorage.setItem(AUDI_ONLY_RESET_FLAG, '1');
-      window.localStorage.setItem('torquebay_sample_photos_cleared_v1', '1');
-    }
-  } catch {
-    // Ignore storage errors
-  }
-
-  return opCount > 0;
+  // Never automatically delete or reset any posted or starter guides, problems,
+  // vehicles, photos, ratings, or community data without explicit admin approval.
+  return false;
 }
 
 async function migrateStarterAuthorToAdmin(adminUid: string): Promise<boolean> {
@@ -1088,38 +959,42 @@ async function migrateStarterAuthorToAdmin(adminUid: string): Promise<boolean> {
 
   let adminGuideCount = 0;
   for (const d of guidesSnap.docs) {
-    if (REMOVED_GUIDE_ID_SET.has(d.id)) continue;
     const data = d.data() as Record<string, unknown>;
     const authorId = String(data.authorId || '');
     const authorName = String(data.authorName || '');
     const isLegacyAuthor =
       authorId === LEGACY_SEED_AUTHOR_ID ||
       authorId === ADMIN_AUTHOR_PROFILE.uid ||
-      authorName === 'Arthur_ASE_Master';
+      authorName === 'Arthur_ASE_Master' ||
+      authorName === 'Kevin';
 
     if (isLegacyAuthor) {
+      const nextAuthorName = authorName === 'Kevin' ? 'Admin' : adminUsername;
+      const nextAuthorPhoto = nextAuthorName === 'Admin' ? '' : adminPhotoUrl;
       batch.update(doc(db, 'guides', d.id), {
         authorId: adminUid,
-        authorName: adminUsername,
-        authorPhotoUrl: adminPhotoUrl,
+        authorName: nextAuthorName,
+        authorPhotoUrl: nextAuthorPhoto,
         authorVerified: targetVerified,
         updatedAt: serverTimestamp(),
       });
       opCount += 1;
       adminGuideCount += 1;
     } else if (authorId === adminUid) {
-      if (
-        data.authorName !== adminUsername ||
-        data.authorPhotoUrl !== adminPhotoUrl ||
-        Boolean(data.authorVerified) !== targetVerified
-      ) {
-        batch.update(doc(db, 'guides', d.id), {
-          authorName: adminUsername,
-          authorPhotoUrl: adminPhotoUrl,
-          authorVerified: targetVerified,
-          updatedAt: serverTimestamp(),
-        });
-        opCount += 1;
+      if (authorName.trim() !== 'Admin') {
+        if (
+          data.authorName !== adminUsername ||
+          data.authorPhotoUrl !== adminPhotoUrl ||
+          Boolean(data.authorVerified) !== targetVerified
+        ) {
+          batch.update(doc(db, 'guides', d.id), {
+            authorName: adminUsername,
+            authorPhotoUrl: adminPhotoUrl,
+            authorVerified: targetVerified,
+            updatedAt: serverTimestamp(),
+          });
+          opCount += 1;
+        }
       }
       adminGuideCount += 1;
     }
@@ -1134,7 +1009,6 @@ async function migrateStarterAuthorToAdmin(adminUid: string): Promise<boolean> {
   }
 
   for (const d of problemsSnap.docs) {
-    if (REMOVED_PROBLEM_ID_SET.has(d.id)) continue;
     const data = d.data() as Record<string, unknown>;
     const createdBy = String(data.createdBy || '');
     const createdByName = String(data.createdByName || '');
@@ -1153,7 +1027,6 @@ async function migrateStarterAuthorToAdmin(adminUid: string): Promise<boolean> {
   }
 
   for (const d of vehiclesSnap.docs) {
-    if (REMOVED_VEHICLE_ID_SET.has(d.id)) continue;
     const data = d.data() as Record<string, unknown>;
     const createdBy = String(data.createdBy || '');
     if (createdBy === LEGACY_SEED_AUTHOR_ID || createdBy === ADMIN_AUTHOR_PROFILE.uid) {
@@ -1163,11 +1036,6 @@ async function migrateStarterAuthorToAdmin(adminUid: string): Promise<boolean> {
       });
       opCount += 1;
     }
-  }
-
-  if (legacyUserSnap.exists()) {
-    batch.delete(doc(db, 'users', LEGACY_SEED_AUTHOR_ID));
-    opCount += 1;
   }
 
   if (opCount > 0) {
@@ -1188,6 +1056,132 @@ async function migrateStarterAuthorToAdmin(adminUid: string): Promise<boolean> {
 // ---------------------------------------------------------------------------
 // Seed Starter Catalog (idempotent, guarded by meta/seed sentinel)
 // ---------------------------------------------------------------------------
+export async function restoreMissingCoilMisfireGuide(
+  adminUid: string,
+): Promise<'restored' | 'indexed' | 'already_present'> {
+  const COIL_PROBLEM_ID = 'prob_audi_a4_coil_misfire';
+  const COIL_GUIDE_ID = 'guide_audi_a4_coils_1';
+  const { STARTER_VEHICLES, STARTER_PROBLEMS, STARTER_GUIDES } = await loadSeedCatalog();
+  const mainVeh = STARTER_VEHICLES.find((v) => v.id === MAIN_VEHICLE_ID);
+  const coilProb = STARTER_PROBLEMS.find((p) => p.id === COIL_PROBLEM_ID);
+  const coilGuide = STARTER_GUIDES.find((g) => g.id === COIL_GUIDE_ID);
+  if (!mainVeh || !coilProb || !coilGuide) {
+    throw new Error('Coil misfire starter guide definition not found.');
+  }
+
+  const [vehSnap, probSnap, guideSnap, summarySnap] = await Promise.all([
+    getDoc(doc(db, 'vehicles', mainVeh.id)),
+    getDoc(doc(db, 'problems', coilProb.id)),
+    getDoc(doc(db, 'guides', coilGuide.id)),
+    getDoc(doc(db, 'guide_summaries', coilGuide.id)).catch(() => null),
+  ]);
+
+  if (!vehSnap.exists()) {
+    await setDoc(doc(db, 'vehicles', mainVeh.id), {
+      id: mainVeh.id,
+      year: mainVeh.year,
+      make: mainVeh.make,
+      model: mainVeh.model,
+      engine: mainVeh.engine,
+      trim: mainVeh.trim,
+      bodyStyle: mainVeh.bodyStyle,
+      problemCount: mainVeh.problemCount,
+      guideCount: mainVeh.guideCount,
+      createdBy: adminUid,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+  }
+
+  if (!probSnap.exists()) {
+    await setDoc(doc(db, 'problems', coilProb.id), {
+      id: coilProb.id,
+      vehicleId: coilProb.vehicleId,
+      category: coilProb.category,
+      title: coilProb.title,
+      symptoms: coilProb.symptoms,
+      ...(coilProb.symptomTags ? { symptomTags: coilProb.symptomTags } : {}),
+      dtcCodes: coilProb.dtcCodes,
+      severity: coilProb.severity,
+      fixCount: Math.max(1, coilProb.fixCount),
+      createdBy: adminUid,
+      createdByName: 'Admin',
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+  }
+
+  if (!guideSnap.exists()) {
+    const batch = writeBatch(db);
+    batch.set(doc(db, 'guides', coilGuide.id), {
+      id: coilGuide.id,
+      vehicleId: coilGuide.vehicleId,
+      problemId: coilGuide.problemId,
+      vehicleLabel: coilGuide.vehicleLabel,
+      problemTitle: coilGuide.problemTitle,
+      category: coilGuide.category,
+      authorId: adminUid,
+      authorName: 'Admin',
+      authorPhotoUrl: '',
+      authorReputation: 0,
+      authorVerified: false,
+      title: coilGuide.title,
+      summary: coilGuide.summary,
+      difficulty: coilGuide.difficulty,
+      estimatedTime: coilGuide.estimatedTime,
+      tools: coilGuide.tools,
+      parts: coilGuide.parts,
+      steps: coilGuide.steps,
+      photos: coilGuide.photos,
+      ratingSum: 0,
+      ratingCount: 0,
+      averageRating: 0,
+      helpfulCount: 0,
+      commentCount: 0,
+      isVerifiedGuide: true,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    batch.set(
+      doc(db, 'guide_summaries', coilGuide.id),
+      buildGuideSummaryPayload(
+        {
+          ...coilGuide,
+          authorId: adminUid,
+          authorName: 'Admin',
+          authorPhotoUrl: '',
+          authorReputation: 0,
+          authorVerified: false,
+          stepCount: coilGuide.steps.length,
+          photoCount: coilGuide.photos.length,
+        },
+        { createdAt: serverTimestamp(), updatedAt: serverTimestamp() },
+      ),
+    );
+    await batch.commit();
+    return 'restored';
+  }
+
+  // Guide already exists in Firestore: NEVER overwrite its content. Only ensure its summary index exists.
+  if (!summarySnap || !summarySnap.exists()) {
+    const existing = mapGuide(guideSnap.id, guideSnap.data() as Record<string, unknown>);
+    await setDoc(
+      doc(db, 'guide_summaries', coilGuide.id),
+      buildGuideSummaryPayload(
+        {
+          ...existing,
+          stepCount: existing.steps.length,
+          photoCount: existing.photos.length,
+        },
+        { createdAt: serverTimestamp(), updatedAt: serverTimestamp() },
+      ),
+    );
+    return 'indexed';
+  }
+
+  return 'already_present';
+}
+
 export async function seedStarterCatalogIfNeeded(adminUid: string, force = false): Promise<boolean> {
   let currentPath = 'meta/seed';
   try {
@@ -1207,27 +1201,20 @@ export async function seedStarterCatalogIfNeeded(adminUid: string, force = false
       hqSnap.exists() &&
       !force
     ) {
-      let alreadyReset = false;
       let authorMigrated = false;
       try {
-        alreadyReset =
-          typeof window !== 'undefined' &&
-          window.localStorage.getItem(AUDI_ONLY_RESET_FLAG) === '1';
         authorMigrated =
           typeof window !== 'undefined' &&
           window.localStorage.getItem(ADMIN_DIYER_AUTHOR_MIGRATION_FLAG) === '1';
       } catch {
-        alreadyReset = false;
         authorMigrated = false;
-      }
-      if (alreadyReset && authorMigrated) {
-        return false;
       }
 
       currentPath = 'guides';
       let changed = false;
-      if (!alreadyReset) {
-        changed = (await cleanupRemovedStarterDataAndResetStats()) || changed;
+      const coilStatus = await restoreMissingCoilMisfireGuide(adminUid);
+      if (coilStatus !== 'already_present') {
+        changed = true;
       }
       if (!authorMigrated) {
         changed = (await migrateStarterAuthorToAdmin(adminUid)) || changed;
@@ -1242,13 +1229,13 @@ export async function seedStarterCatalogIfNeeded(adminUid: string, force = false
       STARTER_HELP_QUESTIONS,
     } = await loadSeedCatalog();
 
-    const [adminUserSnap, legacyMechSnap, vehicleSnaps, problemSnaps, guideSnaps, helpQuestionSnaps] =
+    const [adminUserSnap, vehicleSnaps, problemSnaps, guideSnaps, summarySnaps, helpQuestionSnaps] =
       await Promise.all([
         getDoc(doc(db, 'users', adminUid)),
-        getDoc(doc(db, 'users', LEGACY_SEED_AUTHOR_ID)),
         Promise.all(STARTER_VEHICLES.map((v) => getDoc(doc(db, 'vehicles', v.id)))),
         Promise.all(STARTER_PROBLEMS.map((p) => getDoc(doc(db, 'problems', p.id)))),
         Promise.all(STARTER_GUIDES.map((g) => getDoc(doc(db, 'guides', g.id)))),
+        Promise.all(STARTER_GUIDES.map((g) => getDoc(doc(db, 'guide_summaries', g.id)).catch(() => null))),
         Promise.all(STARTER_HELP_QUESTIONS.map((q) => getDoc(doc(db, 'help_questions', q.id)))),
       ]);
 
@@ -1267,15 +1254,10 @@ export async function seedStarterCatalogIfNeeded(adminUid: string, force = false
 
     let wroteAny = false;
 
-    // Batch 1: Remove legacy seed mechanic profile + sync starter vehicles
+    // Batch 1: Add missing starter vehicles only (never delete or overwrite existing records)
     currentPath = 'vehicles';
     const batchVehicles = writeBatch(db);
     let batchVehiclesCount = 0;
-
-    if (legacyMechSnap.exists()) {
-      batchVehicles.delete(doc(db, 'users', LEGACY_SEED_AUTHOR_ID));
-      batchVehiclesCount += 1;
-    }
 
     STARTER_VEHICLES.forEach((v, idx) => {
       const snap = vehicleSnaps[idx];
@@ -1293,18 +1275,6 @@ export async function seedStarterCatalogIfNeeded(adminUid: string, force = false
           guideCount: v.guideCount,
           createdBy: adminUid,
           createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        });
-        batchVehiclesCount += 1;
-      } else if (force) {
-        batchVehicles.update(ref, {
-          year: v.year,
-          make: v.make,
-          model: v.model,
-          engine: v.engine,
-          trim: v.trim,
-          bodyStyle: v.bodyStyle,
-          createdBy: adminUid,
           updatedAt: serverTimestamp(),
         });
         batchVehiclesCount += 1;
@@ -1341,19 +1311,6 @@ export async function seedStarterCatalogIfNeeded(adminUid: string, force = false
           updatedAt: serverTimestamp(),
         });
         batchProblemsCount += 1;
-      } else if (force) {
-        batchProblems.update(ref, {
-          category: p.category,
-          title: p.title,
-          symptoms: p.symptoms,
-          ...(p.symptomTags ? { symptomTags: p.symptomTags } : {}),
-          dtcCodes: p.dtcCodes,
-          severity: p.severity,
-          createdBy: adminUid,
-          createdByName: adminName,
-          updatedAt: serverTimestamp(),
-        });
-        batchProblemsCount += 1;
       }
     });
 
@@ -1369,8 +1326,12 @@ export async function seedStarterCatalogIfNeeded(adminUid: string, force = false
 
     STARTER_GUIDES.forEach((g, idx) => {
       const snap = guideSnaps[idx];
+      const summarySnap = summarySnaps[idx];
       const ref = doc(db, 'guides', g.id);
       if (!snap.exists()) {
+        const useAdminLabel = g.authorName === 'Admin';
+        const resolvedAuthorName = useAdminLabel ? 'Admin' : adminName;
+        const resolvedAuthorPhoto = useAdminLabel ? '' : adminPhoto;
         batchGuides.set(ref, {
           id: g.id,
           vehicleId: g.vehicleId,
@@ -1379,8 +1340,8 @@ export async function seedStarterCatalogIfNeeded(adminUid: string, force = false
           problemTitle: g.problemTitle,
           category: g.category,
           authorId: adminUid,
-          authorName: adminName,
-          authorPhotoUrl: adminPhoto,
+          authorName: resolvedAuthorName,
+          authorPhotoUrl: resolvedAuthorPhoto,
           authorReputation: g.authorReputation,
           authorVerified: false,
           title: g.title,
@@ -1400,36 +1361,36 @@ export async function seedStarterCatalogIfNeeded(adminUid: string, force = false
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         });
-        batchGuidesCount += 1;
-      } else if (force) {
-        const existingData = snap.data() as Record<string, unknown>;
-        const existingPhotos = Array.isArray(existingData.photos)
-          ? existingData.photos
-              .map((p: unknown) => ({
-                url: String((p as Record<string, unknown>)?.url || ''),
-                caption: String((p as Record<string, unknown>)?.caption || ''),
-              }))
-              .filter((p) => Boolean(p.url) && !isLegacySamplePhotoUrl(p.url))
-          : [];
-
-        batchGuides.update(ref, {
-          vehicleLabel: g.vehicleLabel,
-          problemTitle: g.problemTitle,
-          category: g.category,
-          authorId: adminUid,
-          authorName: adminName,
-          authorPhotoUrl: adminPhoto,
-          authorVerified: false,
-          title: g.title,
-          summary: g.summary,
-          difficulty: g.difficulty,
-          estimatedTime: g.estimatedTime,
-          tools: g.tools,
-          parts: g.parts,
-          steps: g.steps,
-          photos: existingPhotos.length > 0 ? existingPhotos : g.photos,
-          updatedAt: serverTimestamp(),
-        });
+        batchGuides.set(
+          doc(db, 'guide_summaries', g.id),
+          buildGuideSummaryPayload(
+            {
+              ...g,
+              authorId: adminUid,
+              authorName: resolvedAuthorName,
+              authorPhotoUrl: resolvedAuthorPhoto,
+              authorVerified: false,
+              stepCount: g.steps.length,
+              photoCount: g.photos.length,
+            },
+            { createdAt: serverTimestamp(), updatedAt: serverTimestamp() },
+          ),
+        );
+        batchGuidesCount += 2;
+      } else if (!summarySnap || !summarySnap.exists()) {
+        // Existing guide is preserved untouched; only create its missing card summary.
+        const existing = mapGuide(snap.id, snap.data() as Record<string, unknown>);
+        batchGuides.set(
+          doc(db, 'guide_summaries', g.id),
+          buildGuideSummaryPayload(
+            {
+              ...existing,
+              stepCount: existing.steps.length,
+              photoCount: existing.photos.length,
+            },
+            { createdAt: serverTimestamp(), updatedAt: serverTimestamp() },
+          ),
+        );
         batchGuidesCount += 1;
       }
     });
@@ -1897,6 +1858,129 @@ export async function fetchSiteSettings(): Promise<SiteSettings | null> {
   }
 }
 
+let cachedAdminOwnerUid: string | null = null;
+
+function isLegacyOrPlaceholderAuthorId(uid: string): boolean {
+  const clean = String(uid || '').trim();
+  return !clean || clean === LEGACY_SEED_AUTHOR_ID || clean === ADMIN_AUTHOR_PROFILE.uid;
+}
+
+export function isAdminOrTrailRiderAuthor(
+  authorId: string,
+  authorName: string,
+  adminOwnerUid: string | null,
+  resolvedUsername?: string,
+): boolean {
+  const cleanId = String(authorId || '').trim();
+  const cleanName = String(authorName || '').trim().toLowerCase();
+  const cleanResolved = String(resolvedUsername || '').trim().toLowerCase();
+  return Boolean(
+    (adminOwnerUid && cleanId === adminOwnerUid) ||
+      cleanId === LEGACY_SEED_AUTHOR_ID ||
+      cleanId === ADMIN_AUTHOR_PROFILE.uid ||
+      cleanName === 'admin' ||
+      cleanName === 'trail rider' ||
+      cleanName === 'kevin' ||
+      cleanName === 'arthur_ase_master' ||
+      cleanResolved === 'trail rider' ||
+      cleanResolved === 'admin',
+  );
+}
+
+async function enrichGuidesWithSharedAuthorRep(
+  guides: RepairGuide[],
+  seedOwnerUid?: string | null,
+): Promise<RepairGuide[]> {
+  if (guides.length === 0) return guides;
+
+  let resolvedAdminUid =
+    seedOwnerUid && !isLegacyOrPlaceholderAuthorId(seedOwnerUid)
+      ? seedOwnerUid.trim()
+      : cachedAdminOwnerUid;
+
+  if (!resolvedAdminUid) {
+    const inferred = guides.find(
+      (g) =>
+        !isLegacyOrPlaceholderAuthorId(g.authorId) &&
+        ['admin', 'trail rider', 'kevin', 'arthur_ase_master'].includes(
+          String(g.authorName || '').trim().toLowerCase(),
+        ),
+    );
+    if (inferred) {
+      resolvedAdminUid = inferred.authorId.trim();
+    }
+  }
+
+  if (resolvedAdminUid) {
+    cachedAdminOwnerUid = resolvedAdminUid;
+  }
+
+  const authorIdsToFetch = new Set<string>();
+  if (resolvedAdminUid) authorIdsToFetch.add(resolvedAdminUid);
+  for (const g of guides) {
+    if (!isLegacyOrPlaceholderAuthorId(g.authorId)) {
+      authorIdsToFetch.add(g.authorId.trim());
+    }
+    if (authorIdsToFetch.size >= 25) break;
+  }
+
+  const profileMap = new Map<string, { username: string; reputationScore: number }>();
+  await Promise.all(
+    Array.from(authorIdsToFetch).map(async (uid) => {
+      try {
+        const snap = await getDoc(doc(db, 'users', uid));
+        if (snap.exists()) {
+          const d = snap.data() as Record<string, unknown>;
+          profileMap.set(uid, {
+            username: String(d.username || ''),
+            reputationScore: Math.max(0, Math.round(Number(d.reputationScore || 0))),
+          });
+        }
+      } catch {
+        // Non-fatal: fall back to guide's snapshotted authorReputation
+      }
+    }),
+  );
+
+  // If admin UID still wasn't known, match by resolved profile username ("Trail Rider" / "Admin")
+  if (!resolvedAdminUid) {
+    for (const [uid, info] of profileMap.entries()) {
+      const uname = info.username.trim().toLowerCase();
+      if (uname === 'trail rider' || uname === 'admin') {
+        resolvedAdminUid = uid;
+        cachedAdminOwnerUid = uid;
+        break;
+      }
+    }
+  }
+
+  const adminProfile = resolvedAdminUid ? profileMap.get(resolvedAdminUid) : undefined;
+
+  return guides.map((g) => {
+    const profile = profileMap.get(g.authorId.trim());
+    if (isAdminOrTrailRiderAuthor(g.authorId, g.authorName, resolvedAdminUid, profile?.username)) {
+      return {
+        ...g,
+        authorId: resolvedAdminUid || g.authorId,
+        authorName: 'Admin',
+        authorPhotoUrl: '',
+        authorReputation: adminProfile
+          ? adminProfile.reputationScore
+          : profile
+            ? profile.reputationScore
+            : g.authorReputation,
+      };
+    }
+    if (profile) {
+      return {
+        ...g,
+        authorReputation: profile.reputationScore,
+      };
+    }
+    return g;
+  });
+}
+
 export async function fetchCatalogData(): Promise<{
   vehicles: Vehicle[];
   problems: Problem[];
@@ -1918,18 +2002,32 @@ export async function fetchCatalogData(): Promise<{
     getDoc(doc(db, 'meta', 'seed')).catch(() => null),
   ]);
 
-  dbVehicles = vRes.docs
-    .filter((d) => !REMOVED_VEHICLE_ID_SET.has(d.id))
-    .map((d) => mapVehicle(d.id, d.data() as Record<string, unknown>));
+  dbVehicles = vRes.docs.map((d) => mapVehicle(d.id, d.data() as Record<string, unknown>));
 
-  dbProblems = pRes.docs
-    .filter((d) => !REMOVED_PROBLEM_ID_SET.has(d.id))
-    .map((d) => mapProblem(d.id, d.data() as Record<string, unknown>));
+  dbProblems = pRes.docs.map((d) => mapProblem(d.id, d.data() as Record<string, unknown>));
 
   if (summaryRes && summaryRes.docs.length > 0) {
-    dbGuides = summaryRes.docs
-      .filter((d) => !REMOVED_GUIDE_ID_SET.has(d.id))
-      .map((d) => mapGuideSummary(d.id, d.data() as Record<string, unknown>));
+    dbGuides = summaryRes.docs.map((d) => mapGuideSummary(d.id, d.data() as Record<string, unknown>));
+    // Guard against unindexed live guides (e.g. guides saved without a matching guide_summaries doc)
+    const indexedProblemIds = new Set(dbGuides.map((g) => g.problemId));
+    const hasUnindexedProblemFix = dbProblems.some(
+      (p) => p.fixCount > 0 && !indexedProblemIds.has(p.id),
+    );
+    const missingCoilGuide = !dbGuides.some((g) => g.id === 'guide_audi_a4_coils_1');
+    if (hasUnindexedProblemFix || missingCoilGuide) {
+      try {
+        const fullGuidesSnap = await getDocs(query(collection(db, 'guides'), limit(200)));
+        const existingGuideIds = new Set(dbGuides.map((g) => g.id));
+        for (const d of fullGuidesSnap.docs) {
+          if (!existingGuideIds.has(d.id)) {
+            dbGuides.push(mapGuide(d.id, d.data() as Record<string, unknown>));
+            existingGuideIds.add(d.id);
+          }
+        }
+      } catch {
+        // Non-fatal: keep indexed guides visible
+      }
+    }
   } else {
     // Seamless fallback before guide_summaries has been backfilled
     const gRes = await getDocs(
@@ -1937,17 +2035,44 @@ export async function fetchCatalogData(): Promise<{
     ).catch((error) => {
       handleFirestoreError(error, OperationType.LIST, 'guides');
     });
-    dbGuides = gRes.docs
-      .filter((d) => !REMOVED_GUIDE_ID_SET.has(d.id))
-      .map((d) => mapGuide(d.id, d.data() as Record<string, unknown>));
+    dbGuides = gRes.docs.map((d) => mapGuide(d.id, d.data() as Record<string, unknown>));
   }
 
   const metaSeeded = Boolean(metaRes && metaRes.exists());
+  const metaSeedOwnerUid = metaSeeded
+    ? String((metaRes?.data() as Record<string, unknown> | undefined)?.seededBy || '').trim() || null
+    : null;
 
   const prioritizeMainVehicle = (list: Vehicle[]): Vehicle[] => {
     const main = list.find((v) => v.id === MAIN_VEHICLE_ID);
     if (!main) return list;
     return [main, ...list.filter((v) => v.id !== MAIN_VEHICLE_ID)];
+  };
+
+  // Ensure the 2.0T Ignition Coil Pack P0300/P0301 guide and problem are never absent
+  const ensureCoilMisfireFallback = async (
+    currentProblems: Problem[],
+    currentGuides: RepairGuide[],
+  ): Promise<{ problems: Problem[]; guides: RepairGuide[] }> => {
+    const hasCoilProb = currentProblems.some((p) => p.id === 'prob_audi_a4_coil_misfire');
+    const hasCoilGuide = currentGuides.some((g) => g.id === 'guide_audi_a4_coils_1');
+    if (hasCoilProb && hasCoilGuide) {
+      return { problems: currentProblems, guides: currentGuides };
+    }
+    const { STARTER_PROBLEMS, STARTER_GUIDES } = await loadSeedCatalog();
+    const nextProblems = hasCoilProb
+      ? currentProblems
+      : [
+          ...currentProblems,
+          ...STARTER_PROBLEMS.filter((p) => p.id === 'prob_audi_a4_coil_misfire'),
+        ];
+    const nextGuides = hasCoilGuide
+      ? currentGuides
+      : [
+          ...currentGuides,
+          ...STARTER_GUIDES.filter((g) => g.id === 'guide_audi_a4_coils_1'),
+        ];
+    return { problems: nextProblems, guides: nextGuides };
   };
 
   const hasEverydaySeeded = dbVehicles.some(
@@ -1968,10 +2093,15 @@ export async function fetchCatalogData(): Promise<{
     for (const sg of STARTER_GUIDES) gMap.set(sg.id, sg);
     for (const dg of dbGuides) gMap.set(dg.id, dg);
 
+    const enrichedGuides = await enrichGuidesWithSharedAuthorRep(
+      Array.from(gMap.values()),
+      metaSeedOwnerUid,
+    );
+
     return {
       vehicles: prioritizeMainVehicle(Array.from(vMap.values())),
       problems: Array.from(pMap.values()),
-      guides: Array.from(gMap.values()),
+      guides: enrichedGuides,
       isUsingStarterPreview: !metaSeeded,
     };
   }
@@ -1995,12 +2125,17 @@ export async function fetchCatalogData(): Promise<{
     }
     for (const dg of dbGuides) gMap.set(dg.id, dg);
 
+    const enrichedGuides = await enrichGuidesWithSharedAuthorRep(
+      Array.from(gMap.values()),
+      metaSeedOwnerUid,
+    );
+
     if (!hasMainVehicle) {
       const mainVehs = STARTER_VEHICLES.filter((v) => v.id === MAIN_VEHICLE_ID);
       return {
         vehicles: prioritizeMainVehicle([...mainVehs, ...dbVehicles]),
         problems: Array.from(pMap.values()),
-        guides: Array.from(gMap.values()),
+        guides: enrichedGuides,
         isUsingStarterPreview: false,
       };
     }
@@ -2008,15 +2143,21 @@ export async function fetchCatalogData(): Promise<{
     return {
       vehicles: prioritizeMainVehicle(dbVehicles),
       problems: Array.from(pMap.values()),
-      guides: Array.from(gMap.values()),
+      guides: enrichedGuides,
       isUsingStarterPreview: false,
     };
   }
 
+  const guaranteed = await ensureCoilMisfireFallback(dbProblems, dbGuides);
+  const enrichedGuides = await enrichGuidesWithSharedAuthorRep(
+    guaranteed.guides,
+    metaSeedOwnerUid,
+  );
+
   return {
     vehicles: prioritizeMainVehicle(dbVehicles),
-    problems: dbProblems,
-    guides: dbGuides,
+    problems: guaranteed.problems,
+    guides: enrichedGuides,
     isUsingStarterPreview: false,
   };
 }
@@ -2726,6 +2867,217 @@ export async function updateOwnRepairGuide(
   }
 }
 
+export interface AiGuidePartialPatch {
+  title?: string;
+  summary?: string;
+  difficulty?: GuideDifficulty;
+  estimatedTime?: EstimatedTime;
+  category?: ProblemCategory;
+  vehicleLabel?: string;
+  tools?: string[];
+  parts?: string[];
+  steps?: GuideStep[];
+  safetyPrecautions?: string[];
+  commonMistakes?: string[];
+  faqs?: Array<{ question: string; answer: string }>;
+}
+
+export type AiGuideSaveResult =
+  | { status: 'saved'; updatedFields: string[]; updatedAt: string }
+  | { status: 'no_changes' }
+  | { status: 'conflict'; latestGuide: RepairGuide };
+
+/**
+ * Safely updates an existing published repair guide document in place using
+ * partial updateDoc writes. Never creates a duplicate ID, never deletes guides,
+ * never replaces unedited fields, and preserves photos, author metadata,
+ * creation date, verification status, ratings, and custom fields.
+ */
+export async function adminUpdateGuideFromAiEditor(
+  guideId: string,
+  patch: AiGuidePartialPatch,
+  options: {
+    expectedUpdatedAt: string;
+    forceOverwriteConflict?: boolean;
+  },
+): Promise<AiGuideSaveResult> {
+  const path = `guides/${guideId}`;
+  try {
+    const guideRef = doc(db, 'guides', guideId);
+    const snap = await getDoc(guideRef);
+    if (!snap.exists()) {
+      throw new Error(
+        `Original guide document (${guideId}) was not found in Firestore. Refusing to create a duplicate.`,
+      );
+    }
+
+    const latestGuide = mapGuide(snap.id, snap.data() as Record<string, unknown>);
+    if (
+      !options.forceOverwriteConflict &&
+      options.expectedUpdatedAt &&
+      latestGuide.updatedAt &&
+      latestGuide.updatedAt !== options.expectedUpdatedAt
+    ) {
+      return { status: 'conflict', latestGuide };
+    }
+
+    const payload: Record<string, unknown> = {};
+    const summaryPatch: Record<string, unknown> = {};
+    const updatedFields: string[] = [];
+
+    if (patch.title !== undefined) {
+      const cleanTitle = clampStr(patch.title, VALIDATION_LIMITS.guideTitleMax);
+      if (cleanTitle.length < VALIDATION_LIMITS.guideTitleMin) {
+        throw new Error('Guide title must be at least 5 characters.');
+      }
+      payload.title = cleanTitle;
+      summaryPatch.title = cleanTitle;
+      updatedFields.push('Title');
+    }
+
+    if (patch.summary !== undefined) {
+      const cleanSummary = clampStr(patch.summary, VALIDATION_LIMITS.summaryMax);
+      payload.summary = cleanSummary;
+      summaryPatch.summary = cleanSummary;
+      updatedFields.push('Description');
+    }
+
+    if (patch.difficulty !== undefined) {
+      payload.difficulty = patch.difficulty;
+      summaryPatch.difficulty = patch.difficulty;
+      updatedFields.push('Difficulty');
+    }
+
+    if (patch.estimatedTime !== undefined) {
+      payload.estimatedTime = patch.estimatedTime;
+      summaryPatch.estimatedTime = patch.estimatedTime;
+      updatedFields.push('Estimated Time');
+    }
+
+    if (patch.category !== undefined) {
+      payload.category = patch.category;
+      summaryPatch.category = patch.category;
+      updatedFields.push('Category');
+    }
+
+    if (patch.vehicleLabel !== undefined) {
+      const cleanLabel = clampStr(patch.vehicleLabel, 120);
+      if (cleanLabel.length >= 3) {
+        payload.vehicleLabel = cleanLabel;
+        summaryPatch.vehicleLabel = cleanLabel;
+        updatedFields.push('Vehicle Info');
+      }
+    }
+
+    if (patch.tools !== undefined) {
+      payload.tools = patch.tools
+        .map((t) => clampStr(t, 120))
+        .filter(Boolean)
+        .slice(0, VALIDATION_LIMITS.toolsMax);
+      updatedFields.push('Tools');
+    }
+
+    if (patch.parts !== undefined) {
+      const cleanParts = patch.parts
+        .map((p) => clampStr(p, 140))
+        .filter(Boolean)
+        .slice(0, VALIDATION_LIMITS.partsMax);
+      payload.parts = cleanParts;
+      summaryPatch.parts = cleanParts;
+      updatedFields.push('Parts');
+    }
+
+    if (patch.steps !== undefined) {
+      const cleanSteps = patch.steps
+        .filter((s) => s.instruction.trim().length > 0)
+        .slice(0, VALIDATION_LIMITS.stepsMax)
+        .map((s, idx) => ({
+          stepNumber: idx + 1,
+          title: clampStr(s.title || `Step ${idx + 1}`, 120),
+          instruction: clampStr(s.instruction, 1500),
+          torqueSpec: clampStr(s.torqueSpec || '', VALIDATION_LIMITS.torqueSpecMax),
+        }));
+      if (cleanSteps.length === 0) {
+        throw new Error('At least one repair instruction step is required.');
+      }
+      payload.steps = cleanSteps;
+      summaryPatch.stepCount = cleanSteps.length;
+      updatedFields.push('Repair Steps');
+    }
+
+    if (patch.safetyPrecautions !== undefined) {
+      payload.safetyPrecautions = patch.safetyPrecautions
+        .map((s) => clampStr(s, 300))
+        .filter(Boolean)
+        .slice(0, 15);
+      updatedFields.push('Safety Precautions');
+    }
+
+    if (patch.commonMistakes !== undefined) {
+      payload.commonMistakes = patch.commonMistakes
+        .map((s) => clampStr(s, 300))
+        .filter(Boolean)
+        .slice(0, 15);
+      updatedFields.push('Helpful Tips');
+    }
+
+    if (patch.faqs !== undefined) {
+      payload.faqs = patch.faqs
+        .map((f) => ({
+          question: clampStr(f.question, 220),
+          answer: clampStr(f.answer, 800),
+        }))
+        .filter((f) => f.question.length > 0 && f.answer.length > 0)
+        .slice(0, 12);
+      updatedFields.push('FAQs');
+    }
+
+    if (updatedFields.length === 0) {
+      return { status: 'no_changes' };
+    }
+
+    payload.updatedAt = serverTimestamp();
+    await updateDoc(guideRef, payload);
+
+    // Keep lightweight card summary in sync (creating it only if missing)
+    if (Object.keys(summaryPatch).length > 0) {
+      const summaryRef = doc(db, 'guide_summaries', guideId);
+      const summarySnap = await getDoc(summaryRef).catch(() => null);
+      if (summarySnap && summarySnap.exists()) {
+        await updateDoc(summaryRef, {
+          ...summaryPatch,
+          updatedAt: serverTimestamp(),
+        }).catch(() => undefined);
+      } else {
+        const refreshedSnap = await getDoc(guideRef);
+        if (refreshedSnap.exists()) {
+          const refreshed = mapGuide(refreshedSnap.id, refreshedSnap.data() as Record<string, unknown>);
+          await setDoc(
+            summaryRef,
+            buildGuideSummaryPayload(
+              {
+                ...refreshed,
+                stepCount: refreshed.steps.length,
+                photoCount: refreshed.photos.length,
+              },
+              { createdAt: serverTimestamp(), updatedAt: serverTimestamp() },
+            ),
+          ).catch(() => undefined);
+        }
+      }
+    }
+
+    const afterSnap = await getDoc(guideRef).catch(() => null);
+    const updatedAt = afterSnap?.exists()
+      ? mapGuide(afterSnap.id, afterSnap.data() as Record<string, unknown>).updatedAt
+      : new Date().toISOString();
+
+    return { status: 'saved', updatedFields, updatedAt };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
 export async function deleteRepairGuide(
   guide: RepairGuide,
   options?: {
@@ -3004,6 +3356,7 @@ export async function submitGuideVote(
       });
     }
 
+    let nextAuthorRep = guide.authorReputation;
     if (authorSnap && authorSnap.exists() && authorId !== voterId) {
       const aData = authorSnap.data() as Record<string, unknown>;
       const currentRep =
@@ -3013,10 +3366,11 @@ export async function submitGuideVote(
       const prevRepContribution = (prevHelpful ? 10 : 0) + (prevStars >= 4 ? 5 : 0);
       const newRepContribution = (helpful ? 10 : 0) + (cleanStars >= 4 ? 5 : 0);
       const repDelta = Math.max(-15, Math.min(15, newRepContribution - prevRepContribution));
+      nextAuthorRep = Math.min(1000000, Math.max(0, currentRep + repDelta));
       if (repDelta !== 0) {
         batchPaths.push(`users/${authorId}`);
         batch.update(doc(db, 'users', authorId), {
-          reputationScore: Math.min(1000000, Math.max(0, currentRep + repDelta)),
+          reputationScore: nextAuthorRep,
           lastRepRef: guide.id,
           updatedAt: serverTimestamp(),
         });
@@ -3059,6 +3413,7 @@ export async function submitGuideVote(
       guide: {
         ...guide,
         authorId: authorId || guide.authorId,
+        authorReputation: nextAuthorRep,
         ratingSum: nextRatingSum,
         ratingCount: nextRatingCount,
         averageRating: nextAverage,
@@ -4359,12 +4714,23 @@ async function notifyVehicleFollowersOfWalletSaving(input: {
 export async function fetchGuideById(guideId: string): Promise<RepairGuide | null> {
   const path = `guides/${guideId}`;
   try {
-    const snap = await getDoc(doc(db, 'guides', guideId));
+    const [snap, seedSnap] = await Promise.all([
+      getDoc(doc(db, 'guides', guideId)),
+      cachedAdminOwnerUid ? Promise.resolve(null) : getDoc(doc(db, 'meta', 'seed')).catch(() => null),
+    ]);
+    const seedOwnerUid = seedSnap?.exists()
+      ? String((seedSnap.data() as Record<string, unknown> | undefined)?.seededBy || '').trim() || null
+      : cachedAdminOwnerUid;
     if (snap.exists()) {
-      return mapGuide(snap.id, snap.data() as Record<string, unknown>);
+      const guide = mapGuide(snap.id, snap.data() as Record<string, unknown>);
+      const [enriched] = await enrichGuidesWithSharedAuthorRep([guide], seedOwnerUid);
+      return enriched;
     }
     const { STARTER_GUIDES } = await loadSeedCatalog();
-    return STARTER_GUIDES.find((g) => g.id === guideId) || null;
+    const starter = STARTER_GUIDES.find((g) => g.id === guideId) || null;
+    if (!starter) return null;
+    const [enriched] = await enrichGuidesWithSharedAuthorRep([starter], seedOwnerUid);
+    return enriched;
   } catch (error) {
     handleFirestoreError(error, OperationType.GET, path);
   }

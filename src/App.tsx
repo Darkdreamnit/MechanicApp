@@ -72,6 +72,7 @@ const PartsToolsView = lazy(() =>
 const GlobalSearchModal = lazy(() =>
   import('./components/GlobalSearchModal').then((m) => ({ default: m.GlobalSearchModal })),
 );
+import type { GuideWriterPublishPayload } from './components/RepairGuideWriterView';
 import { HomeLandingSections } from './components/HomeLandingSections';
 import {
   fetchPublishedArticles,
@@ -112,6 +113,8 @@ const LegalReacceptModal = lazy(() =>
   import('./components/CommunityHubWidgets').then((m) => ({ default: m.LegalReacceptModal })),
 );
 import { AuthProvider, useAuth } from './context/AuthContext';
+import { useThemeManager } from './context/ThemeManagerContext';
+import { isSafeAssetUrl } from './utils/themeEngine';
 import {
   addCarToMyGarage,
   createProblem,
@@ -360,9 +363,11 @@ function WrenchItGuideShell() {
   const [vehicleFollows, setVehicleFollows] = useState<VehicleFollow[]>([]);
   const [notifications, setNotifications] = useState<AppNotification[]>([]);
   const [signupEvents, setSignupEvents] = useState<SignupEvent[]>([]);
-  const [adminFocus, setAdminFocus] = useState<{ section: 'signup-alerts'; nonce: number } | null>(
-    null,
-  );
+  const { activeTheme, isManagedThemeActive, isDraftPreviewing, stopDraftPreview } = useThemeManager();
+  const [adminFocus, setAdminFocus] = useState<{
+    section: 'signup-alerts' | 'theme-manager';
+    nonce: number;
+  } | null>(null);
   const [initialHomeStats] = useState<HomeSummaryStats | null>(() => readCachedHomeStats());
   const [walletSavingsSummary, setWalletSavingsSummary] = useState<WalletSavingsSummary>(() =>
     initialHomeStats
@@ -414,6 +419,7 @@ function WrenchItGuideShell() {
   const [postModalOpen, setPostModalOpen] = useState(false);
   const [postModalVehicle, setPostModalVehicle] = useState<Vehicle | null>(null);
   const [postModalProblem, setPostModalProblem] = useState<Problem | null>(null);
+  const [postModalDraft, setPostModalDraft] = useState<GuideWriterPublishPayload | null>(null);
   const [editingGuide, setEditingGuide] = useState<RepairGuide | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [dismissedAlertIds, setDismissedAlertIds] = useState<string[]>(readDismissedAlerts);
@@ -488,8 +494,14 @@ function WrenchItGuideShell() {
   );
 
   useEffect(() => {
-    applyThemeAndAccent(themeMode, siteSettings?.brandAccentPreset || 'orange');
-  }, [themeMode, siteSettings?.brandAccentPreset]);
+    if (!isManagedThemeActive) {
+      applyThemeAndAccent(themeMode, siteSettings?.brandAccentPreset || 'orange');
+    }
+  }, [isManagedThemeActive, themeMode, siteSettings?.brandAccentPreset]);
+
+  useEffect(() => {
+    document.body.setAttribute('data-in-admin', activeTab === 'admin' ? 'true' : 'false');
+  }, [activeTab]);
 
   const handleToggleTheme = useCallback(() => {
     setThemeMode((prev) => {
@@ -565,6 +577,11 @@ function WrenchItGuideShell() {
           if (!hydrated) return g;
           return {
             ...hydrated,
+            authorId: g.authorId,
+            authorName: g.authorName,
+            authorPhotoUrl: g.authorPhotoUrl,
+            authorReputation: g.authorReputation,
+            authorVerified: g.authorVerified,
             ratingSum: g.ratingSum,
             ratingCount: g.ratingCount,
             averageRating: g.averageRating,
@@ -591,6 +608,11 @@ function WrenchItGuideShell() {
         if (latest.isSummaryOnly && !prev.isSummaryOnly) {
           return {
             ...prev,
+            authorId: latest.authorId,
+            authorName: latest.authorName,
+            authorPhotoUrl: latest.authorPhotoUrl,
+            authorReputation: latest.authorReputation,
+            authorVerified: latest.authorVerified,
             ratingSum: latest.ratingSum,
             ratingCount: latest.ratingCount,
             averageRating: latest.averageRating,
@@ -887,9 +909,59 @@ function WrenchItGuideShell() {
       return;
     }
     setEditingGuide(null);
+    setPostModalDraft(null);
     setPostModalVehicle(vehicle || vehicles.find((v) => v.id === selectedVehicleId) || null);
     setPostModalProblem(problem || null);
     setPostModalOpen(true);
+  }
+
+  function handlePublishWriterDraft(payload: GuideWriterPublishPayload) {
+    if (!firebaseUser || !profile) {
+      setAuthModalOpen(true);
+      notify('Sign in to publish your repair guide to the community.');
+      return;
+    }
+    if (!firebaseUser.emailVerified) {
+      setActiveTab('profile');
+      notify('Please verify your email address before posting a repair guide.');
+      return;
+    }
+    if (profile.isSuspended) {
+      notify('Your account is currently suspended from posting.');
+      return;
+    }
+    setEditingGuide(null);
+    setPostModalDraft(payload);
+    setPostModalVehicle(vehicles.find((v) => v.id === selectedVehicleId) || null);
+    setPostModalProblem(null);
+    setPostModalOpen(true);
+    if (payload.photos.length > 0) {
+      notify('Draft loaded into Post Your Fix. Please attach photos inside the form to upload them.');
+    }
+  }
+
+  function handleNavigateByPath(targetPath: string) {
+    const parsed = parseAppPath(targetPath);
+    setLegalPage(parsed.legalPage);
+    if (parsed.legalPage) {
+      pushPath(parsed.canonicalPath);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
+    setActiveGuide(null);
+    setPendingGuideId(parsed.guideId);
+    setActiveObdCode(parsed.obdCode);
+    setActiveDiagnosticTopicId(parsed.diagnosticTopicId);
+    setActiveArticleSlug(parsed.articleSlug);
+    if (parsed.vehicleId) {
+      setSelectedVehicleId(parsed.vehicleId);
+      setSelectedVehicleFromUrl(true);
+    } else if (parsed.tab === 'lookup') {
+      setSelectedVehicleFromUrl(false);
+    }
+    setActiveTab(parsed.tab);
+    pushPath(parsed.canonicalPath);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
   function handleHeaderPrimaryAction() {
@@ -1933,6 +2005,41 @@ function WrenchItGuideShell() {
           </button>
         </div>
       )}
+      {isManagedThemeActive && activeTheme.homepage.promoBanner.enabled && activeTheme.homepage.promoBanner.text.trim() && (
+        <div
+          style={{
+            backgroundColor: activeTheme.homepage.promoBanner.bgColor,
+            color: activeTheme.homepage.promoBanner.textColor,
+          }}
+          className="px-4 py-2 text-center text-xs sm:text-sm font-medium flex flex-wrap items-center justify-center gap-x-3 gap-y-1 print:hidden"
+        >
+          <span>{activeTheme.homepage.promoBanner.text}</span>
+          {activeTheme.homepage.promoBanner.linkLabel.trim() &&
+            activeTheme.homepage.promoBanner.linkHref.trim() &&
+            isSafeAssetUrl(activeTheme.homepage.promoBanner.linkHref) && (
+              <a
+                href={activeTheme.homepage.promoBanner.linkHref}
+                onClick={(e) => {
+                  const href = activeTheme.homepage.promoBanner.linkHref.trim();
+                  if (
+                    href.startsWith('/') &&
+                    !e.metaKey &&
+                    !e.ctrlKey &&
+                    !e.shiftKey &&
+                    !e.altKey &&
+                    e.button === 0
+                  ) {
+                    e.preventDefault();
+                    handleNavigateByPath(href);
+                  }
+                }}
+                className="underline font-semibold whitespace-nowrap"
+              >
+                {activeTheme.homepage.promoBanner.linkLabel}
+              </a>
+            )}
+        </div>
+      )}
       <Header
         activeTab={activeTab}
         onNavigate={handleNavigate}
@@ -2127,7 +2234,10 @@ function WrenchItGuideShell() {
         </div>
       )}
 
-      <main className="flex-1 max-w-7xl w-full mx-auto px-4 md:px-6 pt-5 md:pt-8 print:px-0 print:pt-0 print:max-w-none">
+      <main
+        data-wig-main="true"
+        className="flex-1 max-w-7xl w-full mx-auto px-4 md:px-6 pt-5 md:pt-8 print:px-0 print:pt-0 print:max-w-none"
+      >
         {legalPage ? (
           <Suspense
             fallback={
@@ -2511,7 +2621,13 @@ function WrenchItGuideShell() {
                 setActiveGuide(updated);
                 syncSavedOfflineGuideIfPresent(updated);
                 setGuides((prev) =>
-                  prev.map((g) => (g.id === updated.id ? updated : g)),
+                  prev.map((g) => {
+                    if (g.id === updated.id) return updated;
+                    if (updated.authorId && g.authorId === updated.authorId) {
+                      return { ...g, authorReputation: updated.authorReputation };
+                    }
+                    return g;
+                  }),
                 );
               }}
               onSaveGuideSections={handleEditGuideSubmit}
@@ -2781,13 +2897,197 @@ function WrenchItGuideShell() {
             viewAsRole={viewAsRole}
             onSetViewAsRole={setViewAsRole}
             initialFocus={adminFocus}
+            onNavigatePath={handleNavigateByPath}
+            onPublishGuideDraft={handlePublishWriterDraft}
           />
             )}
           </Suspense>
         )}
       </main>
 
-      <footer className="border-t border-white/10 mt-auto py-6 px-4 md:px-6 text-xs text-slate-500 print:hidden">
+      {isManagedThemeActive ? (
+        <footer
+          data-wig-footer="true"
+          style={{
+            backgroundColor: activeTheme.footer.bgColor,
+            color: activeTheme.footer.textColor,
+            paddingTop: `${activeTheme.footer.paddingYPx}px`,
+            paddingBottom: `${activeTheme.footer.paddingYPx}px`,
+          }}
+          className="border-t border-white/10 mt-auto px-4 md:px-6 text-xs print:hidden"
+        >
+          <div className="max-w-7xl mx-auto space-y-6">
+            {activeTheme.footer.showSafetyNotice && siteSettings?.safetyNotice?.trim() && (
+              <div className="px-3.5 py-2.5 rounded-xl bg-amber-500/10 border border-amber-500/20 text-[11px] text-amber-200/90 text-center sm:text-left">
+                {siteSettings.safetyNotice.trim()}
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 md:grid-cols-12 gap-8">
+              <div className="md:col-span-4 space-y-3">
+                {activeTheme.footer.showLogo && (() => {
+                  const footerLogoSrc = (activeTheme.assets.altLogoUrl || activeTheme.assets.logoUrl || '').trim();
+                  return (
+                  <div className="inline-flex items-center gap-2 text-base font-bold" style={{ color: activeTheme.footer.headingColor }}>
+                    {footerLogoSrc && isSafeAssetUrl(footerLogoSrc) && (
+                      <img
+                        src={footerLogoSrc}
+                        alt={activeTheme.header.brandWordmark || 'WrenchItGuide'}
+                        referrerPolicy="no-referrer"
+                        className="h-7 w-auto object-contain"
+                      />
+                    )}
+                    <span>
+                      {activeTheme.header.brandWordmark === 'WrenchItGuide' ? (
+                        <>
+                          Wrench<span className="text-[#F97316]">It</span>Guide
+                        </>
+                      ) : (
+                        activeTheme.header.brandWordmark || 'WrenchItGuide'
+                      )}
+                    </span>
+                  </div>
+                  );
+                })()}
+                <p className="text-xs leading-relaxed opacity-85">
+                  {activeTheme.footer.tagline ||
+                    siteSettings?.footerTagline?.trim() ||
+                    'Community Vehicle Diagnostics & Photo Repair Guides'}
+                </p>
+                {siteSettings?.contactEmail?.trim() && (
+                  <a
+                    href={`mailto:${siteSettings.contactEmail.trim()}`}
+                    style={{ color: activeTheme.footer.linkColor }}
+                    className="inline-block underline decoration-white/20 hover:opacity-80 transition-opacity"
+                  >
+                    {siteSettings.contactEmail.trim()}
+                  </a>
+                )}
+                {activeTheme.footer.showSocial && (
+                  <div className="flex flex-wrap items-center gap-3 pt-1">
+                    {(
+                      [
+                        ['YouTube', activeTheme.footer.socialLinks.youtube],
+                        ['Instagram', activeTheme.footer.socialLinks.instagram],
+                        ['Facebook', activeTheme.footer.socialLinks.facebook],
+                        ['X', activeTheme.footer.socialLinks.x],
+                      ] as const
+                    )
+                      .filter(([, url]) => Boolean(url?.trim()) && isSafeAssetUrl(url))
+                      .map(([label, url]) => (
+                        <a
+                          key={label}
+                          href={url.trim()}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          style={{ color: activeTheme.footer.linkColor }}
+                          className="text-xs font-medium hover:underline"
+                        >
+                          {label}
+                        </a>
+                      ))}
+                  </div>
+                )}
+              </div>
+
+              <div className="md:col-span-8 grid grid-cols-2 sm:grid-cols-3 gap-6">
+                {activeTheme.footer.columns
+                  .filter((col) => col.visible)
+                  .map((col) => (
+                    <div key={col.id} className="space-y-2.5">
+                      <h3
+                        className="text-xs font-semibold uppercase tracking-wider"
+                        style={{ color: activeTheme.footer.headingColor }}
+                      >
+                        {col.heading}
+                      </h3>
+                      <ul className="space-y-1.5">
+                        {col.links
+                          .filter((link) => link.visible && link.label.trim() && Boolean(link.href?.trim()) && isSafeAssetUrl(link.href))
+                          .map((link) => (
+                            <li key={link.id}>
+                              <a
+                                href={link.href}
+                                target={link.external ? '_blank' : undefined}
+                                rel={link.external ? 'noopener noreferrer' : undefined}
+                                onClick={(e) => {
+                                  if (
+                                    !link.external &&
+                                    link.href.startsWith('/') &&
+                                    !e.metaKey &&
+                                    !e.ctrlKey &&
+                                    !e.shiftKey &&
+                                    !e.altKey &&
+                                    e.button === 0
+                                  ) {
+                                    e.preventDefault();
+                                    if (link.href === '/terms') {
+                                      openLegalPage('terms');
+                                    } else if (link.href === '/privacy') {
+                                      openLegalPage('privacy');
+                                    } else {
+                                      handleNavigateByPath(link.href);
+                                    }
+                                  }
+                                }}
+                                style={{ color: activeTheme.footer.linkColor }}
+                                className="hover:underline transition-opacity hover:opacity-80"
+                              >
+                                {link.label}
+                              </a>
+                            </li>
+                          ))}
+                      </ul>
+                    </div>
+                  ))}
+              </div>
+            </div>
+
+            <div
+              className={`pt-4 border-t border-white/10 flex flex-col sm:flex-row gap-3 ${
+                activeTheme.footer.alignment === 'center'
+                  ? 'items-center justify-center text-center'
+                  : activeTheme.footer.alignment === 'left'
+                    ? 'items-start justify-start text-left'
+                    : 'items-center justify-between text-center sm:text-left'
+              }`}
+            >
+              <span>
+                {activeTheme.footer.copyrightText || `© ${new Date().getFullYear()} WrenchItGuide`}
+              </span>
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+                {platformConfig.featureFlags.supportInbox && (
+                  <button
+                    type="button"
+                    onClick={() => setSupportModalOpen(true)}
+                    style={{ color: activeTheme.footer.linkColor }}
+                    className="hover:underline cursor-pointer"
+                  >
+                    Contact &amp; Support
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setChangelogModalOpen(true)}
+                  style={{ color: activeTheme.footer.linkColor }}
+                  className="hover:underline cursor-pointer"
+                >
+                  What&apos;s New
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setManualTourOpen(true)}
+                  className="text-[#F97316] hover:text-amber-300 font-medium transition-colors cursor-pointer"
+                >
+                  Quick Tutorial
+                </button>
+                <PWAInstallButton variant="footer" />
+              </div>
+            </div>
+          </div>
+        </footer>
+      ) : (
+      <footer data-wig-footer="true" className="border-t border-white/10 mt-auto py-6 px-4 md:px-6 text-xs text-slate-500 print:hidden">
         {siteSettings?.safetyNotice?.trim() && (
           <div className="max-w-7xl mx-auto mb-4 px-3.5 py-2.5 rounded-xl bg-amber-500/10 border border-amber-500/20 text-[11px] text-amber-200/90 text-center sm:text-left">
             {siteSettings.safetyNotice.trim()}
@@ -2966,6 +3266,31 @@ function WrenchItGuideShell() {
           </div>
         </div>
       </footer>
+      )}
+
+      {isDraftPreviewing && activeTab !== 'admin' && (
+        <div className="fixed bottom-20 lg:bottom-5 left-1/2 -translate-x-1/2 z-50 flex flex-wrap items-center gap-2.5 px-4 py-2.5 rounded-2xl bg-[#131720]/95 backdrop-blur-md border border-orange-500/40 shadow-2xl text-xs text-slate-100 print:hidden">
+          <Eye className="w-4 h-4 text-[#F97316] shrink-0" />
+          <span className="font-medium whitespace-nowrap">Draft Theme Preview</span>
+          <button
+            type="button"
+            onClick={() => {
+              setAdminFocus({ section: 'theme-manager', nonce: Date.now() });
+              handleNavigate('admin');
+            }}
+            className="px-2.5 py-1 rounded-lg bg-[#F97316] hover:bg-[#EA580C] text-slate-950 font-semibold whitespace-nowrap cursor-pointer"
+          >
+            Back to Theme Manager
+          </button>
+          <button
+            type="button"
+            onClick={stopDraftPreview}
+            className="px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-white font-medium whitespace-nowrap cursor-pointer"
+          >
+            Exit Preview
+          </button>
+        </div>
+      )}
 
       <OfflineIndicator />
 
@@ -3019,17 +3344,24 @@ function WrenchItGuideShell() {
       {postModalOpen && (
         <Suspense fallback={null}>
           <PostGuideModal
-            key={editingGuide?.id || `${postModalVehicle?.id || 'v'}_${postModalProblem?.id || 'p'}`}
+            key={
+              editingGuide?.id ||
+              (postModalDraft
+                ? `draft_${postModalDraft.title}`
+                : `${postModalVehicle?.id || 'v'}_${postModalProblem?.id || 'p'}`)
+            }
             open={postModalOpen}
             onClose={() => {
               setPostModalOpen(false);
               setEditingGuide(null);
+              setPostModalDraft(null);
             }}
             vehicles={vehicles}
             problems={problems}
             initialVehicle={postModalVehicle}
             initialProblem={postModalProblem}
             editingGuide={editingGuide}
+            initialDraft={postModalDraft}
             isAdmin={isAdmin}
             onCreateProblem={handleAddProblem}
             onSubmitNew={handleCreateGuide}

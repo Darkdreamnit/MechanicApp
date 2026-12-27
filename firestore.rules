@@ -1518,6 +1518,17 @@ service cloud.firestore {
             incoming().diff(existing()).affectedKeys().hasOnly(['isVerifiedGuide', 'updatedAt']) &&
             incoming().isVerifiedGuide is bool
           ) ||
+          // Narrow admin-only author reassignment (avoids failing on untouched legacy fields)
+          (
+            isAdmin() &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'authorId', 'authorName', 'authorPhotoUrl', 'authorVerified', 'updatedAt'
+            ]) &&
+            isValidId(incoming().authorId) &&
+            incoming().authorName is string && incoming().authorName.size() >= 1 && incoming().authorName.size() <= 50 &&
+            isSafeMediaUrl(incoming().authorPhotoUrl) &&
+            incoming().authorVerified is bool
+          ) ||
           (
             isValidGuide(incoming()) &&
             incoming().id == existing().id &&
@@ -1606,6 +1617,17 @@ service cloud.firestore {
             (isAdmin() || modHasPerm('editVerifyGuides')) &&
             incoming().diff(existing()).affectedKeys().hasOnly(['isVerifiedGuide', 'updatedAt']) &&
             incoming().isVerifiedGuide is bool
+          ) ||
+          // Narrow admin-only author reassignment (avoids failing on untouched legacy fields)
+          (
+            isAdmin() &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'authorId', 'authorName', 'authorPhotoUrl', 'authorVerified', 'updatedAt'
+            ]) &&
+            isValidId(incoming().authorId) &&
+            incoming().authorName is string && incoming().authorName.size() >= 1 && incoming().authorName.size() <= 50 &&
+            isSafeMediaUrl(incoming().authorPhotoUrl) &&
+            incoming().authorVerified is bool
           ) ||
           (
             isValidGuideSummary(incoming()) &&
@@ -3295,6 +3317,116 @@ service cloud.firestore {
         incoming().createdAt == request.time;
       allow update: if false;
       allow delete: if isAdmin() && isValidId(revId);
+    }
+
+    // 53. Website Theme Manager Config (published & custom_css public read; draft admin-only)
+    function isValidThemeConfigDoc(data, docId) {
+      return (
+        docId == 'custom_css'
+          ? (
+              data.keys().hasAll(['id', 'enabled', 'scope', 'css', 'updatedBy', 'updatedAt']) &&
+              data.keys().hasOnly(['id', 'enabled', 'scope', 'css', 'updatedBy', 'updatedAt']) &&
+              data.id == 'custom_css' &&
+              data.enabled is bool &&
+              data.scope in ['public', 'global'] &&
+              data.css is string && data.css.size() <= 20000 &&
+              isValidId(data.updatedBy) &&
+              data.updatedAt is timestamp
+            )
+          : (
+              data.keys().hasAll(['id', 'configJson', 'hasCustomCss', 'label', 'updatedBy', 'updatedAt']) &&
+              data.keys().hasOnly(['id', 'configJson', 'hasCustomCss', 'label', 'updatedBy', 'updatedAt']) &&
+              data.id == docId &&
+              data.configJson is string && data.configJson.size() >= 2 && data.configJson.size() <= 250000 &&
+              data.hasCustomCss is bool &&
+              data.label is string && data.label.size() <= 80 &&
+              isValidId(data.updatedBy) &&
+              data.updatedAt is timestamp
+            )
+      );
+    }
+
+    match /theme_config/{docId} {
+      allow get: if docId == 'published' || docId == 'custom_css' || isAdmin();
+      allow list: if isAdmin();
+      allow create, update: if isAdmin() &&
+        docId in ['published', 'draft', 'custom_css'] &&
+        isValidThemeConfigDoc(incoming(), docId) &&
+        incoming().updatedBy == request.auth.uid &&
+        incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    // 54. Saved Custom Theme Presets & Color Palettes (strictly admin-only)
+    function isValidThemePreset(data) {
+      return data.keys().hasAll(['id', 'name', 'description', 'kind', 'configJson', 'createdBy', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'name', 'description', 'kind', 'configJson', 'createdBy', 'createdAt', 'updatedAt']) &&
+        isValidId(data.id) &&
+        data.name is string && data.name.size() >= 2 && data.name.size() <= 80 &&
+        data.description is string && data.description.size() <= 240 &&
+        data.kind in ['theme', 'palette'] &&
+        data.configJson is string && data.configJson.size() >= 2 && data.configJson.size() <= 250000 &&
+        isValidId(data.createdBy) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    match /theme_presets/{presetId} {
+      allow get, list: if isAdmin();
+      allow create, update: if isAdmin() &&
+        isValidId(presetId) &&
+        isValidThemePreset(incoming()) &&
+        incoming().id == presetId &&
+        incoming().createdBy == request.auth.uid &&
+        incoming().updatedAt == request.time;
+      allow delete: if isAdmin() && isValidId(presetId);
+    }
+
+    // 55. Theme Published Version History (immutable snapshots, strictly admin-only)
+    function isValidThemeVersion(data) {
+      return data.keys().hasAll(['id', 'label', 'summary', 'configJson', 'publishedBy', 'publishedByName', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'label', 'summary', 'configJson', 'publishedBy', 'publishedByName', 'createdAt']) &&
+        isValidId(data.id) &&
+        data.label is string && data.label.size() <= 80 &&
+        data.summary is string && data.summary.size() <= 400 &&
+        data.configJson is string && data.configJson.size() >= 2 && data.configJson.size() <= 250000 &&
+        isValidId(data.publishedBy) &&
+        data.publishedByName is string && data.publishedByName.size() <= 60 &&
+        data.createdAt is timestamp;
+    }
+
+    match /theme_versions/{versionId} {
+      allow get, list: if isAdmin();
+      allow create: if isAdmin() &&
+        isValidId(versionId) &&
+        isValidThemeVersion(incoming()) &&
+        incoming().id == versionId &&
+        incoming().publishedBy == request.auth.uid &&
+        incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isAdmin() && isValidId(versionId);
+    }
+
+    // 56. Per-Page Layout Configurations (public read, strictly admin-only write)
+    function isValidThemePageLayout(data) {
+      return data.keys().hasAll(['id', 'label', 'layoutJson', 'updatedBy', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'label', 'layoutJson', 'updatedBy', 'updatedAt']) &&
+        isValidId(data.id) &&
+        data.label is string && data.label.size() <= 80 &&
+        data.layoutJson is string && data.layoutJson.size() >= 2 && data.layoutJson.size() <= 40000 &&
+        isValidId(data.updatedBy) &&
+        data.updatedAt is timestamp;
+    }
+
+    match /theme_page_layouts/{pageId} {
+      allow get, list: if true;
+      allow create, update: if isAdmin() &&
+        isValidId(pageId) &&
+        isValidThemePageLayout(incoming()) &&
+        incoming().id == pageId &&
+        incoming().updatedBy == request.auth.uid &&
+        incoming().updatedAt == request.time;
+      allow delete: if isAdmin() && isValidId(pageId);
     }
   }
 }
