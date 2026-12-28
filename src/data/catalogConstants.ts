@@ -1,4 +1,4 @@
-import type { UserPublicProfile } from '../types/repair';
+import type { UserPublicProfile } from '../types/repair.ts';
 
 export const HERO_IMAGE_PATH = '/src/assets/images/hero_workshop_redesign_1798324309227.jpg';
 export const LEGACY_HERO_IMAGE_PATH = '/src/assets/images/hero_garage_bay_1797358223020.webp';

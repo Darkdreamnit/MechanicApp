@@ -3,8 +3,8 @@ import {
   DIAGNOSTICS_IMAGE_PATH,
   HERO_IMAGE_PATH,
   MAINTENANCE_IMAGE_PATH,
-} from './catalogConstants';
-import type { Article } from '../types/repair';
+} from './catalogConstants.ts';
+import type { Article } from '../types/repair.ts';
 
 const LIB_CREATED_BASE = '2026-12-01T12:00:00.000Z';
 

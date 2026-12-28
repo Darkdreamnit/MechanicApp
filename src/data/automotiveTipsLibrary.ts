@@ -1,6 +1,6 @@
-import { AUTOMOTIVE_TIPS_PART_1 } from './automotiveTipsPart1';
-import { AUTOMOTIVE_TIPS_PART_2 } from './automotiveTipsPart2';
-import type { Article } from '../types/repair';
+import { AUTOMOTIVE_TIPS_PART_1 } from './automotiveTipsPart1.ts';
+import { AUTOMOTIVE_TIPS_PART_2 } from './automotiveTipsPart2.ts';
+import type { Article } from '../types/repair.ts';
 
 /**
  * Curated general automotive Tips & Tricks guides linked across all 14
