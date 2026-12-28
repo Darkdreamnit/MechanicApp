@@ -12,6 +12,7 @@ import {
   updateDoc,
   where,
 } from 'firebase/firestore';
+import { mergeWithTipsLibrary } from '../data/automotiveTipsLibrary';
 import { db, handleFirestoreError, OperationType } from '../lib/firebase';
 import {
   type AnalyticsEvent,
@@ -60,19 +61,42 @@ function clampSafeUrl(url: string): string {
 }
 
 function mapArticle(data: Record<string, unknown>, id: string): Article {
+  const pubStatusRaw = String(data.publicationStatus || '');
+  const publicationStatus: 'draft' | 'published' | 'scheduled' =
+    pubStatusRaw === 'draft' || pubStatusRaw === 'published' || pubStatusRaw === 'scheduled'
+      ? pubStatusRaw
+      : data.published
+        ? 'published'
+        : 'draft';
   return {
     id,
     slug: String(data.slug || id),
     title: String(data.title || ''),
-    category: (data.category as ArticleCategory) || 'Beginner Mechanic Tips',
+    category: (data.category as ArticleCategory) || 'General Car Tips',
     summary: String(data.summary || ''),
     body: String(data.body || ''),
     imageUrl: String(data.imageUrl || ''),
     readingMinutes: Number(data.readingMinutes || 4),
     authorId: String(data.authorId || ''),
-    authorName: String(data.authorName || 'WrenchItGuide'),
+    authorName: String(data.authorName || 'AudiDTC'),
     published: Boolean(data.published),
     featured: Boolean(data.featured),
+    tags: Array.isArray(data.tags)
+      ? data.tags.filter((t): t is string => typeof t === 'string').slice(0, 20)
+      : undefined,
+    imageAlt: typeof data.imageAlt === 'string' ? data.imageAlt : undefined,
+    imageCaption: typeof data.imageCaption === 'string' ? data.imageCaption : undefined,
+    seoTitle: typeof data.seoTitle === 'string' ? data.seoTitle : undefined,
+    metaDescription: typeof data.metaDescription === 'string' ? data.metaDescription : undefined,
+    primaryKeyword: typeof data.primaryKeyword === 'string' ? data.primaryKeyword : undefined,
+    secondaryKeywords: Array.isArray(data.secondaryKeywords)
+      ? data.secondaryKeywords.filter((k): k is string => typeof k === 'string').slice(0, 15)
+      : undefined,
+    faqsJson: typeof data.faqsJson === 'string' ? data.faqsJson : undefined,
+    publicationStatus,
+    scheduledFor: typeof data.scheduledFor === 'string' ? data.scheduledFor : undefined,
+    publishedAt: typeof data.publishedAt === 'string' ? data.publishedAt : undefined,
+    seoScore: typeof data.seoScore === 'number' ? Math.round(data.seoScore) : undefined,
     createdAt: toIso(data.createdAt),
     updatedAt: toIso(data.updatedAt),
   };
@@ -135,7 +159,26 @@ function mapCollection(data: Record<string, unknown>, id: string): UserCollectio
 // ============================================================================
 // ARTICLES (Automotive Tips & Learning Center)
 // ============================================================================
-export async function fetchPublishedArticles(maxItems = 40): Promise<Article[]> {
+const articlesChangeListeners = new Set<() => void>();
+
+export function subscribeArticlesChanged(listener: () => void): () => void {
+  articlesChangeListeners.add(listener);
+  return () => {
+    articlesChangeListeners.delete(listener);
+  };
+}
+
+function notifyArticlesChanged(): void {
+  for (const listener of articlesChangeListeners) {
+    try {
+      listener();
+    } catch {
+      // Ignore individual listener failures
+    }
+  }
+}
+
+export async function fetchPublishedArticles(maxItems = 100): Promise<Article[]> {
   try {
     const q = query(
       collection(db, 'articles'),
@@ -143,21 +186,19 @@ export async function fetchPublishedArticles(maxItems = 40): Promise<Article[]> 
       limit(maxItems),
     );
     const snap = await getDocs(q);
-    return snap.docs
-      .map((d) => mapArticle(d.data(), d.id))
-      .sort((a, b) => (a.featured === b.featured ? b.createdAt.localeCompare(a.createdAt) : a.featured ? -1 : 1));
+    const remote = snap.docs.map((d) => mapArticle(d.data(), d.id));
+    return mergeWithTipsLibrary(remote, false);
   } catch (err) {
     handleFirestoreError(err, OperationType.LIST, 'articles');
-    return [];
+    return mergeWithTipsLibrary([], false);
   }
 }
 
 export async function adminFetchAllArticles(): Promise<Article[]> {
   try {
     const snap = await getDocs(query(collection(db, 'articles'), limit(120)));
-    return snap.docs
-      .map((d) => mapArticle(d.data(), d.id))
-      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+    const remote = snap.docs.map((d) => mapArticle(d.data(), d.id));
+    return mergeWithTipsLibrary(remote, true);
   } catch (err) {
     handleFirestoreError(err, OperationType.LIST, 'articles');
     throw err;
@@ -176,39 +217,108 @@ export async function adminSaveArticle(
     readingMinutes: number;
     published: boolean;
     featured: boolean;
+    tags?: string[];
+    imageAlt?: string;
+    imageCaption?: string;
+    seoTitle?: string;
+    metaDescription?: string;
+    primaryKeyword?: string;
+    secondaryKeywords?: string[];
+    faqsJson?: string;
+    publicationStatus?: 'draft' | 'published' | 'scheduled';
+    scheduledFor?: string;
+    publishedAt?: string;
+    seoScore?: number;
   },
   authorId: string,
   authorName: string,
 ): Promise<string> {
   const id = input.id || makeSafeId('art');
-  const safeSlug = slugifyArticleTitle(input.slug || input.title);
-  const wordCount = input.body.trim().split(/\s+/).filter(Boolean).length;
+  const rawSlug = slugifyArticleTitle(input.slug || input.title);
+  const safeSlug = rawSlug.length >= 2 ? rawSlug.slice(0, 120) : `tip-${Date.now().toString(36)}`;
+  const cleanTitle = input.title.trim().slice(0, 160);
+  const cleanBody = input.body.trim().slice(0, VALIDATION_LIMITS.articleBodyMax);
+  const wordCount = cleanBody.split(/\s+/).filter(Boolean).length;
   const readingMinutes = Math.max(
     1,
     Math.min(60, Math.round(input.readingMinutes || Math.ceil(wordCount / 210))),
   );
-  const payload = {
+  const status: 'draft' | 'published' | 'scheduled' =
+    input.publicationStatus || (input.published ? 'published' : 'draft');
+  const isPublished = status === 'published';
+
+  const payload: Record<string, unknown> = {
     id,
     slug: safeSlug,
-    title: input.title.trim().slice(0, VALIDATION_LIMITS.articleTitleMax),
-    category: input.category,
-    summary: input.summary.trim().slice(0, VALIDATION_LIMITS.articleSummaryMax),
-    body: input.body.trim().slice(0, VALIDATION_LIMITS.articleBodyMax),
+    title: cleanTitle,
+    category: String(input.category || 'General Car Tips').trim().slice(0, 60) || 'General Car Tips',
+    summary: input.summary.trim().slice(0, 320),
+    body: cleanBody,
     imageUrl: clampSafeUrl(input.imageUrl),
     readingMinutes,
     authorId,
-    authorName: authorName.trim().slice(0, 50) || 'WrenchItGuide',
-    published: Boolean(input.published),
+    authorName: authorName.trim().slice(0, 50) || 'Admin',
+    published: isPublished,
     featured: Boolean(input.featured),
+    publicationStatus: status,
     updatedAt: serverTimestamp(),
   };
+
+  if (Array.isArray(input.tags)) {
+    payload.tags = input.tags
+      .map((t) => String(t).trim().slice(0, 40))
+      .filter(Boolean)
+      .slice(0, 20);
+  }
+  if (typeof input.imageAlt === 'string') {
+    payload.imageAlt = input.imageAlt.trim().slice(0, 240);
+  }
+  if (typeof input.imageCaption === 'string') {
+    payload.imageCaption = input.imageCaption.trim().slice(0, 240);
+  }
+  if (typeof input.seoTitle === 'string') {
+    payload.seoTitle = input.seoTitle.trim().slice(0, 160);
+  }
+  if (typeof input.metaDescription === 'string') {
+    payload.metaDescription = input.metaDescription.trim().slice(0, 320);
+  }
+  if (typeof input.primaryKeyword === 'string') {
+    payload.primaryKeyword = input.primaryKeyword.trim().slice(0, 100);
+  }
+  if (Array.isArray(input.secondaryKeywords)) {
+    payload.secondaryKeywords = input.secondaryKeywords
+      .map((k) => String(k).trim().slice(0, 60))
+      .filter(Boolean)
+      .slice(0, 15);
+  }
+  if (typeof input.faqsJson === 'string') {
+    payload.faqsJson = input.faqsJson.slice(0, 12000);
+  }
+  if (typeof input.scheduledFor === 'string') {
+    payload.scheduledFor = input.scheduledFor.trim().slice(0, 60);
+  }
+  if (isPublished) {
+    payload.publishedAt = (input.publishedAt || new Date().toISOString()).slice(0, 60);
+  } else if (typeof input.publishedAt === 'string') {
+    payload.publishedAt = input.publishedAt.trim().slice(0, 60);
+  }
+  if (typeof input.seoScore === 'number' && Number.isFinite(input.seoScore)) {
+    payload.seoScore = Math.max(0, Math.min(100, Math.round(input.seoScore)));
+  }
+
   try {
     const ref = doc(db, 'articles', id);
     if (input.id) {
-      await updateDoc(ref, payload);
+      const existingSnap = await getDoc(ref);
+      if (existingSnap.exists()) {
+        await updateDoc(ref, payload);
+      } else {
+        await setDoc(ref, { ...payload, createdAt: serverTimestamp() });
+      }
     } else {
       await setDoc(ref, { ...payload, createdAt: serverTimestamp() });
     }
+    notifyArticlesChanged();
     return id;
   } catch (err) {
     handleFirestoreError(err, input.id ? OperationType.UPDATE : OperationType.CREATE, `articles/${id}`);
@@ -219,6 +329,7 @@ export async function adminSaveArticle(
 export async function adminDeleteArticle(id: string): Promise<void> {
   try {
     await deleteDoc(doc(db, 'articles', id));
+    notifyArticlesChanged();
   } catch (err) {
     handleFirestoreError(err, OperationType.DELETE, `articles/${id}`);
     throw err;
@@ -553,26 +664,89 @@ export async function saveUserNotificationPrefs(prefs: UserNotificationPrefs): P
 // ============================================================================
 // PRIVACY-SAFE ANALYTICS EVENTS (Admin read only)
 // ============================================================================
+const SESSION_KEY = 'wig_analytics_session_v1';
+const VISITOR_KEY = 'wig_analytics_returning_v1';
+const DEDUPE_SET = new Set<string>();
+
+export function getAnalyticsSessionInfo(): { sessionId: string; isNewVisitor: boolean } {
+  if (typeof window === 'undefined') {
+    return { sessionId: 'ssr', isNewVisitor: false };
+  }
+  let sessionId = '';
+  try {
+    sessionId = sessionStorage.getItem(SESSION_KEY) || '';
+    if (!sessionId) {
+      sessionId = makeSafeId('s');
+      sessionStorage.setItem(SESSION_KEY, sessionId);
+    }
+  } catch {
+    sessionId = 'anon';
+  }
+  let isNewVisitor = false;
+  try {
+    const seen = localStorage.getItem(VISITOR_KEY);
+    if (!seen) {
+      isNewVisitor = true;
+      localStorage.setItem(VISITOR_KEY, new Date().toISOString());
+    }
+  } catch {
+    isNewVisitor = false;
+  }
+  return { sessionId, isNewVisitor };
+}
+
 export function trackAnalyticsEvent(
   eventType: AnalyticsEvent['eventType'],
   targetId: string,
   label: string,
+  meta?: Record<string, string | number | boolean | undefined>,
+  dedupeKey?: string,
 ): void {
   const cleanLabel = label.trim().slice(0, 160);
   if (!cleanLabel) return;
+
+  // Deduplicate repeated render-triggered events within the same tab session
+  const shouldAutoDedupe =
+    eventType === 'guide_view' ||
+    eventType === 'article_view' ||
+    eventType === 'diagnostic_view' ||
+    eventType === 'obd_view' ||
+    eventType === 'recommendation_impression';
+  const effectiveDedupe = dedupeKey || (shouldAutoDedupe ? `${eventType}:${targetId}` : '');
+  if (effectiveDedupe) {
+    if (DEDUPE_SET.has(effectiveDedupe)) return;
+    if (DEDUPE_SET.size > 1500) DEDUPE_SET.clear();
+    DEDUPE_SET.add(effectiveDedupe);
+  }
+
+  const { sessionId, isNewVisitor } = getAnalyticsSessionInfo();
+  const payloadMeta: Record<string, string | number | boolean> = {
+    sessionId,
+    isNewVisitor,
+  };
+  if (meta) {
+    for (const [k, v] of Object.entries(meta)) {
+      if (v === undefined || v === null || v === '') continue;
+      if (typeof v === 'string') payloadMeta[k] = v.slice(0, 120);
+      else if (typeof v === 'number' || typeof v === 'boolean') payloadMeta[k] = v;
+    }
+  }
+
   const id = makeSafeId('ev');
+  const metaJson = JSON.stringify(payloadMeta).slice(0, 1200);
   setDoc(doc(db, 'analytics_events', id), {
     id,
     eventType,
     targetId: targetId.trim().slice(0, 140),
     label: cleanLabel,
+    metaJson,
     createdAt: serverTimestamp(),
   }).catch(() => {
     // Non-blocking best effort telemetry
   });
 }
 
-export async function adminFetchAnalyticsEvents(maxItems = 250): Promise<AnalyticsEvent[]> {
+export async function adminFetchAnalyticsEvents(maxItems = 1000): Promise<AnalyticsEvent[]> {
   try {
     const snap = await getDocs(
       query(collection(db, 'analytics_events'), orderBy('createdAt', 'desc'), limit(maxItems)),
@@ -584,6 +758,7 @@ export async function adminFetchAnalyticsEvents(maxItems = 250): Promise<Analyti
         eventType: (data.eventType as AnalyticsEvent['eventType']) || 'page_view',
         targetId: String(data.targetId || ''),
         label: String(data.label || ''),
+        metaJson: typeof data.metaJson === 'string' ? data.metaJson : undefined,
         createdAt: toIso(data.createdAt),
       };
     });

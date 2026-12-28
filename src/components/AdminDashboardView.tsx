@@ -8,6 +8,7 @@ import {
   BookMarked,
   BookOpen,
   CalendarClock,
+  Camera,
   Car,
   CheckCircle2,
   CheckSquare,
@@ -84,6 +85,12 @@ import {
   restoreMissingCoilMisfireGuide,
   seedStarterCatalogIfNeeded,
 } from '../services/firestoreService';
+import {
+  adminFetchAllGuideFeedback,
+  aggregateGuideFeedbackStats,
+  formatFeedbackContextForAi,
+} from '../services/guideFeedbackService';
+import type { GuideFeedbackStats, GuideWriterLaunchContext } from '../types/expansion';
 import {
   archiveToTrash,
   deleteApprovalItem,
@@ -233,6 +240,11 @@ const AdminGarageInsightsPanel = lazy(() =>
 );
 const AdminGrowthAnalytics = lazy(() =>
   import('./admin/AdminGrowthAnalytics').then((m) => ({ default: m.AdminGrowthAnalytics })),
+);
+const AdminPhotoAssistantPanel = lazy(() =>
+  import('./admin/AdminPhotoAssistantPanel').then((m) => ({
+    default: m.AdminPhotoAssistantPanel,
+  })),
 );
 const AdminHelpQuestionsPanel = lazy(() =>
   import('./admin/AdminHelpQuestionsPanel').then((m) => ({ default: m.AdminHelpQuestionsPanel })),
@@ -449,6 +461,7 @@ type AdminSection =
   | 'parts-tools'
   | 'newsletter'
   | 'engagement-analytics'
+  | 'photo-assistant-admin'
   | 'theme-manager'
   | 'homepage-builder'
   | 'nav-branding'
@@ -509,6 +522,27 @@ export function AdminDashboardView({
   const [confirmDeleteGuideId, setConfirmDeleteGuideId] = useState<string | null>(null);
   const [aiEditingGuide, setAiEditingGuide] = useState<RepairGuide | null>(null);
   const [loadingAiEditGuideId, setLoadingAiEditGuideId] = useState<string | null>(null);
+  const [aiLaunchContext, setAiLaunchContext] = useState<GuideWriterLaunchContext | null>(null);
+  const [guideFeedbackMap, setGuideFeedbackMap] = useState<Map<string, GuideFeedbackStats>>(
+    () => new Map(),
+  );
+  const [guideSortMode, setGuideSortMode] = useState<
+    'newest' | 'highest-helpful' | 'most-negative' | 'poor-feedback'
+  >('newest');
+  const [expandedFeedbackGuideId, setExpandedFeedbackGuideId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (section !== 'guides' || !isAdmin) return;
+    let active = true;
+    void adminFetchAllGuideFeedback()
+      .then((votes) => {
+        if (active) setGuideFeedbackMap(aggregateGuideFeedbackStats(votes));
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [section, isAdmin]);
 
   useEffect(() => {
     if (initialFocus?.section) {
@@ -865,14 +899,33 @@ export function AdminDashboardView({
 
   const filteredGuides = useMemo(() => {
     const q = guideSearch.trim().toLowerCase();
-    if (!q) return guides;
-    return guides.filter(
-      (g) =>
-        g.title.toLowerCase().includes(q) ||
-        g.vehicleLabel.toLowerCase().includes(q) ||
-        g.authorName.toLowerCase().includes(q),
-    );
-  }, [guides, guideSearch]);
+    const base = !q
+      ? guides
+      : guides.filter(
+          (g) =>
+            g.title.toLowerCase().includes(q) ||
+            g.vehicleLabel.toLowerCase().includes(q) ||
+            g.authorName.toLowerCase().includes(q),
+        );
+    if (guideSortMode === 'newest') return base;
+    return [...base].sort((a, b) => {
+      const sa = guideFeedbackMap.get(a.id);
+      const sb = guideFeedbackMap.get(b.id);
+      if (guideSortMode === 'highest-helpful') {
+        const pa = sa?.helpfulPct ?? -1;
+        const pb = sb?.helpfulPct ?? -1;
+        if (pb !== pa) return pb - pa;
+        return (sb?.totalVotes || 0) - (sa?.totalVotes || 0);
+      }
+      if (guideSortMode === 'most-negative') {
+        return (sb?.notHelpfulVotes || 0) - (sa?.notHelpfulVotes || 0);
+      }
+      // poor-feedback: prioritize guides with lowest helpful % and negative votes
+      const scoreA = (sa?.notHelpfulVotes || 0) * 10 + (sa?.helpfulPct !== null && sa?.helpfulPct !== undefined ? 100 - sa.helpfulPct : 0);
+      const scoreB = (sb?.notHelpfulVotes || 0) * 10 + (sb?.helpfulPct !== null && sb?.helpfulPct !== undefined ? 100 - sb.helpfulPct : 0);
+      return scoreB - scoreA;
+    });
+  }, [guides, guideSearch, guideSortMode, guideFeedbackMap]);
 
   const filteredReports = useMemo(() => {
     if (reportFilter === 'open') return reports.filter((r) => r.status === 'open');
@@ -1613,6 +1666,7 @@ export function AdminDashboardView({
         },
         { id: 'audit-log', label: 'Audit Log', icon: History },
         { id: 'engagement-analytics', label: 'Engagement Analytics', icon: BarChart3 },
+        { id: 'photo-assistant-admin', label: 'AI Photo Assistant', icon: Camera },
         { id: 'newsletter', label: 'Newsletter Signups', icon: Mail },
         { id: 'data-health', label: 'Data Health & Sync', icon: Activity },
         { id: 'backups', label: 'Backups & Exports', icon: Download },
@@ -3358,7 +3412,48 @@ export function AdminDashboardView({
 
           {section === 'newsletter' && <AdminNewsletterPanel />}
 
-          {section === 'engagement-analytics' && <AdminEngagementAnalyticsPanel />}
+          {section === 'engagement-analytics' && (
+            <AdminEngagementAnalyticsPanel
+              guides={guides}
+              users={users}
+              helpQuestions={helpQuestions}
+              helpAnswers={helpAnswers}
+              reports={reports}
+              onOpenGuideForEdit={async (g) => {
+                setErrorMsg(null);
+                setStatusMsg(null);
+                setLoadingAiEditGuideId(g.id);
+                try {
+                  const liveGuide = await fetchGuideById(g.id);
+                  if (!liveGuide) {
+                    setErrorMsg(`Could not load live Firestore document for "${g.title}".`);
+                    return;
+                  }
+                  const stats = guideFeedbackMap.get(g.id);
+                  setAiLaunchContext(
+                    stats && stats.notHelpfulVotes > 0
+                      ? { feedbackSummary: formatFeedbackContextForAi(stats), nonce: Date.now() }
+                      : null,
+                  );
+                  setAiEditingGuide(liveGuide);
+                  setSection('guide-writer');
+                } catch (err) {
+                  setErrorMsg(err instanceof Error ? err.message : 'Failed to open guide in AI Editor.');
+                } finally {
+                  setLoadingAiEditGuideId(null);
+                }
+              }}
+              onCreateGuideFromSearch={(searchTerm) => {
+                setAiEditingGuide(null);
+                setAiLaunchContext({ topic: searchTerm, nonce: Date.now() });
+                setSection('guide-writer');
+              }}
+            />
+          )}
+
+          {section === 'photo-assistant-admin' && (
+            <AdminPhotoAssistantPanel adminUid={firebaseUser.uid} />
+          )}
 
           {/* 1H. CONTENT GAP FINDER & BULK CSV IMPORT */}
           {section === 'content-gaps' && (
@@ -4730,13 +4825,34 @@ export function AdminDashboardView({
                   <h2 className="text-base font-semibold text-white">
                     Repair Guides ({filteredGuides.length})
                   </h2>
-                  <input
-                    type="search"
-                    value={guideSearch}
-                    onChange={(e) => setGuideSearch(e.target.value)}
-                    placeholder="Search guide title, car, or author..."
-                    className="min-h-[40px] px-3.5 rounded-xl bg-[#0B0D10] border border-white/10 text-xs text-white sm:w-64"
-                  />
+                  <div className="flex flex-wrap items-center gap-2">
+                    <select
+                      value={guideSortMode}
+                      onChange={(e) =>
+                        setGuideSortMode(
+                          e.target.value as
+                            | 'newest'
+                            | 'highest-helpful'
+                            | 'most-negative'
+                            | 'poor-feedback',
+                        )
+                      }
+                      aria-label="Sort repair guides"
+                      className="min-h-[40px] px-3 rounded-xl bg-[#0B0D10] border border-white/10 text-xs text-slate-200"
+                    >
+                      <option value="newest">Sort: Default</option>
+                      <option value="highest-helpful">Sort: Highest Helpful %</option>
+                      <option value="most-negative">Sort: Most Negative Feedback</option>
+                      <option value="poor-feedback">Sort: High Issues / Needs Review</option>
+                    </select>
+                    <input
+                      type="search"
+                      value={guideSearch}
+                      onChange={(e) => setGuideSearch(e.target.value)}
+                      placeholder="Search guide title, car, or author..."
+                      className="min-h-[40px] px-3.5 rounded-xl bg-[#0B0D10] border border-white/10 text-xs text-white sm:w-64"
+                    />
+                  </div>
                 </div>
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <label className="inline-flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
@@ -4810,6 +4926,40 @@ export function AdminDashboardView({
                           >
                             {g.title}
                           </button>
+                          {(() => {
+                            const fb = guideFeedbackMap.get(g.id);
+                            if (!fb || fb.totalVotes === 0) return null;
+                            const isExpanded = expandedFeedbackGuideId === g.id;
+                            return (
+                              <div className="pt-1 flex flex-wrap items-center gap-2 text-[11px]">
+                                <span
+                                  className={
+                                    (fb.helpfulPct ?? 0) >= 70
+                                      ? 'text-emerald-400 font-semibold'
+                                      : (fb.helpfulPct ?? 0) >= 50
+                                        ? 'text-amber-300 font-semibold'
+                                        : 'text-rose-400 font-semibold'
+                                  }
+                                >
+                                  {fb.helpfulPct ?? 0}% helpful
+                                </span>
+                                <span className="text-slate-400 tabular-nums">
+                                  ({fb.helpfulVotes} yes / {fb.notHelpfulVotes} no · {fb.totalVotes} votes)
+                                </span>
+                                {fb.notHelpfulVotes > 0 && (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setExpandedFeedbackGuideId(isExpanded ? null : g.id)
+                                    }
+                                    className="text-orange-300 hover:text-orange-200 underline underline-offset-2 cursor-pointer"
+                                  >
+                                    {isExpanded ? 'Hide feedback' : 'View reader feedback'}
+                                  </button>
+                                )}
+                              </div>
+                            );
+                          })()}
                         </div>
                       </div>
 
@@ -4860,6 +5010,15 @@ export function AdminDashboardView({
                                 return;
                               }
                               setAiEditingGuide(liveGuide);
+                              const fb = guideFeedbackMap.get(g.id);
+                              setAiLaunchContext(
+                                fb && fb.notHelpfulVotes > 0
+                                  ? {
+                                      feedbackSummary: formatFeedbackContextForAi(fb),
+                                      nonce: Date.now(),
+                                    }
+                                  : null,
+                              );
                               setSection('guide-writer');
                             } catch (err) {
                               setErrorMsg(
@@ -4874,7 +5033,11 @@ export function AdminDashboardView({
                           className="inline-flex items-center gap-1.5 min-h-[36px] px-3 rounded-lg bg-[#F97316]/15 hover:bg-[#F97316]/25 border border-[#F97316]/40 disabled:opacity-60 text-xs font-medium text-[#FDBA74] cursor-pointer"
                         >
                           <Sparkles className="w-3.5 h-3.5" />
-                          {loadingAiEditGuideId === g.id ? 'Loading...' : 'AI Edit'}
+                          {loadingAiEditGuideId === g.id
+                            ? 'Loading...'
+                            : (guideFeedbackMap.get(g.id)?.notHelpfulVotes || 0) > 0
+                              ? 'Improve With AI'
+                              : 'AI Edit'}
                         </button>
 
                         <button
@@ -4954,6 +5117,42 @@ export function AdminDashboardView({
                         )}
                       </div>
                     </div>
+
+                    {expandedFeedbackGuideId === g.id && (() => {
+                      const fb = guideFeedbackMap.get(g.id);
+                      if (!fb) return null;
+                      return (
+                        <div className="bg-[#0B0D10] border border-amber-500/30 rounded-xl p-3.5 space-y-2.5 text-xs">
+                          <div className="font-semibold text-amber-200">
+                            Reader Feedback Details ({fb.helpfulVotes} helpful / {fb.notHelpfulVotes} not helpful)
+                          </div>
+                          {fb.reasonCounts.length > 0 && (
+                            <div className="flex flex-wrap gap-2">
+                              {fb.reasonCounts.map((r) => (
+                                <span
+                                  key={r.reason}
+                                  className="px-2 py-1 rounded bg-white/5 text-slate-200 border border-white/10"
+                                >
+                                  {r.reason} ({r.count})
+                                </span>
+                              ))}
+                            </div>
+                          )}
+                          {fb.recentFeedback.filter((v) => v.comment.trim()).length > 0 && (
+                            <div className="space-y-1.5">
+                              {fb.recentFeedback
+                                .filter((v) => v.comment.trim())
+                                .slice(0, 5)
+                                .map((v) => (
+                                  <p key={v.id} className="text-slate-300 border-l-2 border-amber-500/40 pl-2.5">
+                                    &ldquo;{v.comment}&rdquo;
+                                  </p>
+                                ))}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })()}
 
                     {isEditingAuthor && (
                       <div className="bg-[#0B0D10] border border-white/10 rounded-xl p-3 flex flex-col sm:flex-row sm:items-center gap-2.5">
@@ -5421,13 +5620,16 @@ export function AdminDashboardView({
               onNavigatePath={onNavigatePath}
               onPublishToCommunity={onPublishGuideDraft}
               editingGuide={aiEditingGuide}
+              launchContext={aiLaunchContext}
               loadingExistingGuide={Boolean(loadingAiEditGuideId)}
               onExitEditMode={() => {
                 setAiEditingGuide(null);
+                setAiLaunchContext(null);
                 setSection('guides');
               }}
               onSwitchToCreateMode={() => {
                 setAiEditingGuide(null);
+                setAiLaunchContext(null);
               }}
               onSavedExistingGuide={async (guideId, updatedFields) => {
                 await Promise.all([onRefreshCatalog(), loadAdminData()]);

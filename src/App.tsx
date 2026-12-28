@@ -60,6 +60,9 @@ import type { StartMessageTarget } from './components/StartMessageModal';
 const DiagnosticCenterView = lazy(() =>
   import('./components/DiagnosticCenterView').then((m) => ({ default: m.DiagnosticCenterView })),
 );
+const PhotoAssistantView = lazy(() =>
+  import('./components/PhotoAssistantView').then((m) => ({ default: m.PhotoAssistantView })),
+);
 const MaintenanceCenterView = lazy(() =>
   import('./components/MaintenanceCenterView').then((m) => ({ default: m.MaintenanceCenterView })),
 );
@@ -77,6 +80,8 @@ import { HomeLandingSections } from './components/HomeLandingSections';
 import {
   fetchPublishedArticles,
   fetchPublishedPartsTools,
+  subscribeArticlesChanged,
+  trackAnalyticsEvent,
 } from './services/platformService';
 import {
   fetchPlatformConfig,
@@ -447,13 +452,17 @@ function WrenchItGuideShell() {
 
   useEffect(() => {
     let active = true;
-    fetchPublishedArticles(40)
-      .then((list) => {
-        if (active) setArticles(list);
-      })
-      .finally(() => {
-        if (active) setArticlesLoaded(true);
-      });
+    const loadArticles = () => {
+      fetchPublishedArticles(100)
+        .then((list) => {
+          if (active) setArticles(list);
+        })
+        .finally(() => {
+          if (active) setArticlesLoaded(true);
+        });
+    };
+    loadArticles();
+    const unsubArticles = subscribeArticlesChanged(loadArticles);
     fetchPublishedPartsTools(80)
       .then((list) => {
         if (active) setPartsTools(list);
@@ -463,8 +472,23 @@ function WrenchItGuideShell() {
       });
     return () => {
       active = false;
+      unsubArticles();
     };
   }, []);
+
+  useEffect(() => {
+    if (activeTab !== 'tips') return;
+    let active = true;
+    fetchPublishedArticles(100).then((list) => {
+      if (active) {
+        setArticles(list);
+        setArticlesLoaded(true);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [activeTab]);
 
   useEffect(() => {
     function handleKeyDown(e: KeyboardEvent) {
@@ -1160,6 +1184,28 @@ function WrenchItGuideShell() {
     pushPath(buildTabPath(tab));
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
+
+  useEffect(() => {
+    const path = window.location.pathname || '/';
+    trackAnalyticsEvent('page_view', path, path, { tab: activeTab }, `pv:${path}`);
+    if (activeTab === 'diagnostics' && activeDiagnosticTopicId) {
+      trackAnalyticsEvent(
+        'diagnostic_view',
+        activeDiagnosticTopicId,
+        activeDiagnosticTopicId,
+        { placement: 'diagnostic_center' },
+        `diag:${activeDiagnosticTopicId}`,
+      );
+    } else if (activeTab === 'obd-codes' && activeObdCode) {
+      trackAnalyticsEvent(
+        'obd_view',
+        activeObdCode.toUpperCase(),
+        activeObdCode.toUpperCase(),
+        { placement: 'obd_code' },
+        `obd:${activeObdCode.toUpperCase()}`,
+      );
+    }
+  }, [activeTab, activeDiagnosticTopicId, activeObdCode]);
 
   async function handleSaveToGarage(
     vehicle: Vehicle,
@@ -2299,6 +2345,8 @@ function WrenchItGuideShell() {
               isSignedIn={effectiveIsSignedIn}
               allowCommunityVehicles={effectiveSiteSettings?.allowCommunityVehicles ?? true}
               siteSettings={effectiveSiteSettings}
+              guides={guides}
+              onOpenGuide={openGuidePage}
             />
 
             {/* Collapsible Featured Repair Guides Shelf (below the hero so search stays first) */}
@@ -2480,6 +2528,7 @@ function WrenchItGuideShell() {
               <DiagnosticCenterView
                 vehicles={vehicles}
                 guides={guides}
+                problems={problems}
                 garageCars={garageCars}
                 currentUserId={firebaseUser?.uid || null}
                 initialTopicId={activeDiagnosticTopicId}
@@ -2496,6 +2545,7 @@ function WrenchItGuideShell() {
                   pushPath(buildObdCodePath(code));
                   window.scrollTo({ top: 0, behavior: 'smooth' });
                 }}
+                onOpenPhotoAssistant={() => handleNavigate('photo-assistant')}
                 onRequireAuth={() => setAuthModalOpen(true)}
                 onSavedToGarage={() => notify('Diagnostic saved to My Garage.')}
               />
@@ -2603,6 +2653,23 @@ function WrenchItGuideShell() {
             guides={guides}
             onOpenGuide={openGuidePage}
           />
+        ) : activeTab === 'photo-assistant' ? (
+          <PhotoAssistantView
+            vehicles={vehicles}
+            garageCars={garageCars}
+            guides={guides}
+            initialVehicleId={selectedVehicleId}
+            onOpenGuide={openGuidePage}
+            onOpenObdCode={(code) => {
+              const clean = code.trim().toUpperCase();
+              setActiveObdCode(clean);
+              setActiveTab('obd-codes');
+              pushPath(buildObdCodePath(clean));
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
+            onOpenSearch={() => setGlobalSearchOpen(true)}
+            onRequireAuth={() => setAuthModalOpen(true)}
+          />
         ) : activeTab === 'guides' ? (
           activeGuide ? (
             <GuideDetailView
@@ -2659,6 +2726,7 @@ function WrenchItGuideShell() {
               }}
               onNavigateNeedsHelp={() => handleNavigate('needs-help')}
               onMessageAuthor={handleMessageAuthor}
+              onOpenPhotoAssistant={() => handleNavigate('photo-assistant')}
               mentionCandidates={mentionCandidates}
               loadingFullGuide={Boolean(activeGuide.isSummaryOnly)}
             />
@@ -2775,6 +2843,7 @@ function WrenchItGuideShell() {
             isAdmin={isAdmin}
             onRequireAuth={() => setAuthModalOpen(true)}
             onOpenProfile={() => handleNavigate('profile')}
+            onOpenPhotoAssistant={() => handleNavigate('photo-assistant')}
             onOpenVehicleProblems={(vehicleId) => {
               openVehiclePage(vehicleId);
               window.scrollTo({ top: 0, behavior: 'smooth' });

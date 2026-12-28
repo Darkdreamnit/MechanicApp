@@ -71,6 +71,7 @@ import {
   type MentionCandidate,
   sendMentionNotifications,
 } from '../services/messagingService';
+import { GuideHelpfulVoteCard } from './GuideHelpfulVoteCard';
 import { RelatedFixesSection, type DiagnosticFlowStep } from './RelatedFixesSection';
 import {
   getRelatedGuidesForGuide,
@@ -139,6 +140,7 @@ interface GuideDetailViewProps {
   onOpenObdCode?: (code: string) => void;
   onNavigateNeedsHelp?: () => void;
   onMessageAuthor?: (authorUid: string, guide: RepairGuide) => void;
+  onOpenPhotoAssistant?: () => void;
   mentionCandidates?: MentionCandidate[];
   loadingFullGuide?: boolean;
 }
@@ -168,6 +170,7 @@ export function GuideDetailView({
   onOpenObdCode,
   onNavigateNeedsHelp,
   onMessageAuthor,
+  onOpenPhotoAssistant,
   mentionCandidates = [],
   loadingFullGuide = false,
 }: GuideDetailViewProps) {
@@ -1280,6 +1283,16 @@ export function GuideDetailView({
                 <MessageSquare className="w-3.5 h-3.5 text-[#F97316]" />
                 Ask in Q&amp;A
               </button>
+              {onOpenPhotoAssistant && (
+                <button
+                  type="button"
+                  onClick={onOpenPhotoAssistant}
+                  className="inline-flex items-center gap-1.5 min-h-[38px] px-3.5 rounded-xl bg-[#0B0D10] hover:bg-[#1D2432] border border-white/10 text-xs font-medium text-slate-200 hover:text-white transition-colors cursor-pointer"
+                >
+                  <Camera className="w-3.5 h-3.5 text-[#F97316]" />
+                  Identify Part by Photo
+                </button>
+              )}
               {onMessageAuthor && (
                 <button
                   type="button"
@@ -2678,10 +2691,18 @@ export function GuideDetailView({
         </div>
       </section>
 
+      {/* Helpful Guide Voting System */}
+      <GuideHelpfulVoteCard
+        guideId={guide.id}
+        guideTitle={guide.title}
+        userId={currentUser?.uid}
+      />
+
       {/* Related Fixes & Next-Step Diagnostic Flow */}
       {onOpenGuide && (
         <RelatedFixesSection
-          heading="Related Fixes & Next Steps"
+          heading="Related Repairs You May Need"
+          placement="guide_detail"
           subtitle={
             activeVehicle
               ? `Keep diagnosing your ${activeVehicle.year} ${activeVehicle.make} ${activeVehicle.model} (${activeVehicle.engine}) with matching community repairs.`

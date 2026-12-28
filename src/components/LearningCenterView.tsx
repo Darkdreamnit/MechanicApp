@@ -28,8 +28,11 @@ import {
   subscribeOverrideUpdates,
 } from '../services/liveOverridesService';
 import { trackAnalyticsEvent } from '../services/platformService';
+import { fetchCustomArticleCategories } from '../services/tipsCreatorService';
 import type { FaqGlossaryItem } from '../types/adminControls';
 import { ARTICLE_CATEGORIES, type Article, type ArticleCategory } from '../types/repair';
+import { safeParseFaqs } from '../utils/tipsArticleMarkdown';
+import { ArticleMarkdownBody, parseArticleBlocks } from './ArticleMarkdownBody';
 import { MediaImage } from './MediaImage';
 
 interface LearningCenterViewProps {
@@ -47,62 +50,7 @@ const FALLBACK_IMAGES = [
   BRAKE_GUIDE_IMAGE_PATH,
 ];
 
-function slugifyHeading(text: string): string {
-  return text
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '');
-}
-
-function parseArticleSections(body: string): Array<{
-  type: 'heading' | 'subheading' | 'list' | 'paragraph';
-  text: string;
-  items?: string[];
-  id?: string;
-}> {
-  const blocks: Array<{
-    type: 'heading' | 'subheading' | 'list' | 'paragraph';
-    text: string;
-    items?: string[];
-    id?: string;
-  }> = [];
-
-  const lines = body.split(/\r?\n/);
-  let currentList: string[] = [];
-
-  const flushList = () => {
-    if (currentList.length > 0) {
-      blocks.push({ type: 'list', text: '', items: currentList });
-      currentList = [];
-    }
-  };
-
-  for (const rawLine of lines) {
-    const line = rawLine.trim();
-    if (!line) {
-      flushList();
-      continue;
-    }
-    if (line.startsWith('## ')) {
-      flushList();
-      const text = line.slice(3).trim();
-      blocks.push({ type: 'heading', text, id: slugifyHeading(text) });
-    } else if (line.startsWith('### ')) {
-      flushList();
-      const text = line.slice(4).trim();
-      blocks.push({ type: 'subheading', text, id: slugifyHeading(text) });
-    } else if (line.startsWith('- ') || line.startsWith('* ')) {
-      currentList.push(line.slice(2).trim());
-    } else if (/^\d+\.\s+/.test(line)) {
-      currentList.push(line.replace(/^\d+\.\s+/, '').trim());
-    } else {
-      flushList();
-      blocks.push({ type: 'paragraph', text: line });
-    }
-  }
-  flushList();
-  return blocks;
-}
+// Markdown block parsing is shared via ArticleMarkdownBody.tsx
 
 export function LearningCenterView({
   articles,
@@ -120,6 +68,47 @@ export function LearningCenterView({
   const [faqItems, setFaqItems] = useState<FaqGlossaryItem[]>([]);
   const [faqLoaded, setFaqLoaded] = useState(false);
   const [faqKindFilter, setFaqKindFilter] = useState<'all' | 'faq' | 'glossary' | 'safety'>('all');
+  const [customCategories, setCustomCategories] = useState<string[]>([]);
+
+  useEffect(() => {
+    let active = true;
+    void fetchCustomArticleCategories().then((cats) => {
+      if (active) setCustomCategories(cats);
+    });
+    return () => {
+      active = false;
+    };
+  }, [articles.length]);
+
+  const normalizeCat = (value: string) => value.trim().toLowerCase();
+
+  const categoryCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const a of articles) {
+      const key = normalizeCat(a.category || 'General Car Tips');
+      counts.set(key, (counts.get(key) || 0) + 1);
+    }
+    return counts;
+  }, [articles]);
+
+  const categoryTabs = useMemo(() => {
+    const seen = new Set<string>();
+    const ordered: string[] = [];
+    for (const raw of [
+      ...ARTICLE_CATEGORIES,
+      ...customCategories,
+      ...articles.map((a) => a.category),
+    ]) {
+      const clean = String(raw || '').trim();
+      const key = normalizeCat(clean);
+      if (!clean || seen.has(key)) continue;
+      seen.add(key);
+      ordered.push(clean);
+    }
+    const populated = ordered.filter((cat) => (categoryCounts.get(normalizeCat(cat)) || 0) > 0);
+    const empty = ordered.filter((cat) => (categoryCounts.get(normalizeCat(cat)) || 0) === 0);
+    return [...populated, ...empty];
+  }, [articles, customCategories, categoryCounts]);
 
   useEffect(() => {
     let active = true;
@@ -168,17 +157,53 @@ export function LearningCenterView({
     const q = searchQuery.trim().toLowerCase();
     return articles.filter((a) => {
       if (selectedCategory === 'Saved' && !bookmarkedIds.includes(a.id)) return false;
-      if (selectedCategory !== 'All' && selectedCategory !== 'Saved' && a.category !== selectedCategory) {
+      if (
+        selectedCategory !== 'All' &&
+        selectedCategory !== 'Saved' &&
+        normalizeCat(a.category || '') !== normalizeCat(selectedCategory)
+      ) {
         return false;
       }
       if (!q) return true;
       return (
         a.title.toLowerCase().includes(q) ||
         a.summary.toLowerCase().includes(q) ||
-        a.category.toLowerCase().includes(q)
+        a.category.toLowerCase().includes(q) ||
+        (a.tags || []).some((t) => t.toLowerCase().includes(q))
       );
     });
   }, [articles, selectedCategory, searchQuery, bookmarkedIds]);
+
+  const groupedSections = useMemo(() => {
+    const byKey = new Map<string, { label: string; items: Article[] }>();
+    for (const art of filteredArticles) {
+      const cleanLabel = String(art.category || 'General Car Tips').trim() || 'General Car Tips';
+      const key = normalizeCat(cleanLabel);
+      const existing = byKey.get(key);
+      if (existing) {
+        existing.items.push(art);
+      } else {
+        byKey.set(key, { label: cleanLabel, items: [art] });
+      }
+    }
+    const result: Array<{ label: string; items: Article[] }> = [];
+    for (const cat of categoryTabs) {
+      const entry = byKey.get(normalizeCat(cat));
+      if (entry && entry.items.length > 0) {
+        result.push(entry);
+        byKey.delete(normalizeCat(cat));
+      }
+    }
+    for (const entry of byKey.values()) {
+      result.push(entry);
+    }
+    return result;
+  }, [filteredArticles, categoryTabs]);
+
+  const featuredSectionArticles = useMemo(
+    () => filteredArticles.filter((a) => a.featured),
+    [filteredArticles],
+  );
 
   const handleToggleBookmark = (articleId: string) => {
     toggleBookmarkedArticle(articleId);
@@ -197,8 +222,11 @@ export function LearningCenterView({
   };
 
   if (activeArticle) {
-    const sections = parseArticleSections(activeArticle.body);
-    const toc = sections.filter((s) => s.type === 'heading' && s.id);
+    const blocks = parseArticleBlocks(activeArticle.body);
+    const toc = blocks.filter(
+      (s): s is { type: 'heading'; text: string; id: string } => s.type === 'heading' && Boolean(s.id),
+    );
+    const faqs = safeParseFaqs(activeArticle.faqsJson);
     const isSaved = bookmarkedIds.includes(activeArticle.id);
     const related = articles
       .filter((a) => a.id !== activeArticle.id && a.category === activeArticle.category)
@@ -221,7 +249,7 @@ export function LearningCenterView({
           <div className="aspect-[21/9] w-full bg-slate-100 dark:bg-[#0B0D10] overflow-hidden relative">
             <MediaImage
               src={imageSrc}
-              alt={activeArticle.title}
+              alt={activeArticle.imageAlt || activeArticle.title}
               className="w-full h-full object-cover"
             />
             <div className="absolute inset-0 bg-gradient-to-t from-black/65 via-black/15 to-transparent" />
@@ -234,6 +262,11 @@ export function LearningCenterView({
               </h1>
             </div>
           </div>
+          {activeArticle.imageCaption && (
+            <p className="px-6 pt-3 text-xs text-slate-500 dark:text-slate-400 italic text-center">
+              {activeArticle.imageCaption}
+            </p>
+          )}
 
           <div className="p-6 sm:p-8 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-4">
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-slate-600 dark:text-slate-400">
@@ -290,46 +323,21 @@ export function LearningCenterView({
                 {activeArticle.summary}
               </p>
 
-              <div className="space-y-4">
-                {sections.map((block, idx) => {
-                  if (block.type === 'heading') {
-                    return (
-                      <h2
-                        key={idx}
-                        id={block.id}
-                        className="font-display text-xl sm:text-2xl font-bold text-slate-900 dark:text-white pt-4 scroll-mt-24"
-                      >
-                        {block.text}
-                      </h2>
-                    );
-                  }
-                  if (block.type === 'subheading') {
-                    return (
-                      <h3
-                        key={idx}
-                        id={block.id}
-                        className="font-display text-lg font-semibold text-slate-900 dark:text-slate-100 pt-2"
-                      >
-                        {block.text}
-                      </h3>
-                    );
-                  }
-                  if (block.type === 'list' && block.items) {
-                    return (
-                      <ul key={idx} className="space-y-2 pl-5 list-disc text-slate-700 dark:text-slate-300 leading-relaxed">
-                        {block.items.map((item, i) => (
-                          <li key={i}>{item}</li>
-                        ))}
-                      </ul>
-                    );
-                  }
-                  return (
-                    <p key={idx} className="text-[15px] leading-relaxed text-slate-700 dark:text-slate-300">
-                      {block.text}
-                    </p>
-                  );
-                })}
-              </div>
+              <ArticleMarkdownBody body={activeArticle.body} faqs={faqs} />
+
+              {activeArticle.tags && activeArticle.tags.length > 0 && (
+                <div className="pt-4 border-t border-slate-200 dark:border-slate-800 flex flex-wrap items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
+                  <span className="font-medium text-slate-700 dark:text-slate-300">Topics:</span>
+                  {activeArticle.tags.map((tag, i) => (
+                    <span
+                      key={i}
+                      className="px-2.5 py-1 rounded-md bg-slate-100 dark:bg-[#0B0D10] border border-slate-200 dark:border-slate-800"
+                    >
+                      {tag}
+                    </span>
+                  ))}
+                </div>
+              )}
             </div>
 
             {toc.length > 0 && (
@@ -547,9 +555,16 @@ export function LearningCenterView({
         <>
           {/* Category Filter Strip */}
           <div className="flex items-center gap-2 overflow-x-auto pb-2 no-scrollbar">
-            {(['All', 'Saved', ...ARTICLE_CATEGORIES] as const).map((cat) => {
+            {(['All', 'Saved', ...categoryTabs] as const).map((cat) => {
               const active = selectedCategory === cat;
-              const label = cat === 'Saved' ? `Saved (${bookmarkedIds.length})` : cat;
+              const count =
+                cat === 'All'
+                  ? articles.length
+                  : cat === 'Saved'
+                    ? bookmarkedIds.length
+                    : categoryCounts.get(normalizeCat(cat)) || 0;
+              const label =
+                count > 0 || cat === 'All' || cat === 'Saved' ? `${cat} (${count})` : cat;
               return (
                 <button
                   key={cat}
@@ -558,7 +573,9 @@ export function LearningCenterView({
                   className={`min-h-[38px] px-3.5 rounded-xl text-sm font-medium whitespace-nowrap border transition-colors cursor-pointer ${
                     active
                       ? 'bg-[#F97316] border-[#F97316] text-white'
-                      : 'bg-white dark:bg-[#131720] border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 hover:border-orange-400/50'
+                      : count > 0 || cat === 'All' || cat === 'Saved'
+                        ? 'bg-white dark:bg-[#131720] border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 hover:border-orange-400/50'
+                        : 'bg-white dark:bg-[#131720] border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400 hover:border-orange-400/50'
                   }`}
                 >
                   {label}
@@ -576,109 +593,185 @@ export function LearningCenterView({
                 />
               ))}
             </div>
-      ) : filteredArticles.length === 0 ? (
-        <div className="bg-white dark:bg-[#131720] border border-slate-200 dark:border-slate-800 rounded-2xl p-10 text-center max-w-2xl mx-auto">
-          <BookOpen className="w-10 h-10 text-slate-400 mx-auto mb-3" />
-          <h2 className="font-display text-xl font-bold text-slate-900 dark:text-white mb-2">
-            {articles.length === 0
-              ? 'Learning Center articles are coming soon'
-              : 'No matching articles found'}
-          </h2>
-          <p className="text-sm text-slate-600 dark:text-slate-400 mb-5">
-            {articles.length === 0
-              ? 'Our editorial library is ready to grow. Once articles are published from the Admin Console, they will appear here organized by topic.'
-              : 'Try clearing your search filter or browsing another automotive topic above.'}
-          </p>
-          <div className="flex flex-wrap items-center justify-center gap-3">
-            {articles.length > 0 && (
-              <button
-                type="button"
-                onClick={() => {
-                  setSelectedCategory('All');
-                  setSearchQuery('');
-                }}
-                className="min-h-[40px] px-4 rounded-xl bg-slate-100 dark:bg-[#1D2432] text-sm font-medium text-slate-900 dark:text-white hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors cursor-pointer"
-              >
-                Reset filters
-              </button>
-            )}
-            {isAdmin && onOpenAdminArticles && (
-              <button
-                type="button"
-                onClick={onOpenAdminArticles}
-                className="min-h-[40px] px-4 rounded-xl bg-[#F97316] text-sm font-semibold text-white hover:bg-[#EA580C] transition-colors cursor-pointer"
-              >
-                Publish an article in Admin
-              </button>
-            )}
-          </div>
-        </div>
-      ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-          {filteredArticles.map((article, idx) => {
-            const isSaved = bookmarkedIds.includes(article.id);
-            const imageSrc = article.imageUrl || FALLBACK_IMAGES[idx % FALLBACK_IMAGES.length];
-            return (
-              <article
-                key={article.id}
-                className="group bg-white dark:bg-[#131720] border border-slate-200 dark:border-slate-800 hover:border-orange-500/50 rounded-2xl overflow-hidden flex flex-col transition-all duration-200 shadow-sm hover:shadow-md"
-              >
-                <button
-                  type="button"
-                  onClick={() => onSelectArticleSlug?.(article.slug || article.id)}
-                  className="aspect-[16/10] w-full bg-slate-100 dark:bg-[#0B0D10] overflow-hidden cursor-pointer block"
+          ) : filteredArticles.length === 0 ? (
+            <div className="bg-white dark:bg-[#131720] border border-slate-200 dark:border-slate-800 rounded-2xl p-10 text-center max-w-2xl mx-auto">
+              <BookOpen className="w-10 h-10 text-slate-400 mx-auto mb-3" />
+              <h2 className="font-display text-xl font-bold text-slate-900 dark:text-white mb-2">
+                {articles.length === 0
+                  ? 'Learning Center articles are coming soon'
+                  : selectedCategory !== 'All' && selectedCategory !== 'Saved'
+                    ? `No articles in ${selectedCategory} yet`
+                    : 'No matching articles found'}
+              </h2>
+              <p className="text-sm text-slate-600 dark:text-slate-400 mb-5">
+                {articles.length === 0
+                  ? 'Our editorial library is ready to grow. Once articles are published from the Admin Console, they will appear here organized by topic.'
+                  : 'Try clearing your search filter or browsing another automotive topic above.'}
+              </p>
+              <div className="flex flex-wrap items-center justify-center gap-3">
+                {articles.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedCategory('All');
+                      setSearchQuery('');
+                    }}
+                    className="min-h-[40px] px-4 rounded-xl bg-slate-100 dark:bg-[#1D2432] text-sm font-medium text-slate-900 dark:text-white hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors cursor-pointer"
+                  >
+                    Reset filters
+                  </button>
+                )}
+                {isAdmin && onOpenAdminArticles && (
+                  <button
+                    type="button"
+                    onClick={onOpenAdminArticles}
+                    className="min-h-[40px] px-4 rounded-xl bg-[#F97316] text-sm font-semibold text-white hover:bg-[#EA580C] transition-colors cursor-pointer"
+                  >
+                    Publish an article in Admin
+                  </button>
+                )}
+              </div>
+            </div>
+          ) : (() => {
+            const renderArticleCard = (article: Article, idx: number) => {
+              const isSaved = bookmarkedIds.includes(article.id);
+              const imageSrc = article.imageUrl || FALLBACK_IMAGES[idx % FALLBACK_IMAGES.length];
+              return (
+                <article
+                  key={article.id}
+                  className="group bg-white dark:bg-[#131720] border border-slate-200 dark:border-slate-800 hover:border-orange-500/50 rounded-2xl overflow-hidden flex flex-col transition-all duration-200 shadow-sm hover:shadow-md"
                 >
-                  <MediaImage
-                    src={imageSrc}
-                    alt={article.title}
-                    className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-300"
-                  />
-                </button>
-                <div className="p-5 flex-1 flex flex-col">
-                  <div className="flex items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400 mb-2">
-                    <span className="font-semibold text-orange-600 dark:text-orange-400 truncate">
-                      {article.category}
-                    </span>
-                    <span className="tabular-nums whitespace-nowrap">{article.readingMinutes} min read</span>
-                  </div>
                   <button
                     type="button"
                     onClick={() => onSelectArticleSlug?.(article.slug || article.id)}
-                    className="text-left font-display text-lg font-bold text-slate-900 dark:text-white group-hover:text-orange-600 dark:group-hover:text-orange-400 transition-colors leading-snug mb-2 cursor-pointer"
+                    className="aspect-[16/10] w-full bg-slate-100 dark:bg-[#0B0D10] overflow-hidden cursor-pointer block"
                   >
-                    {article.title}
+                    <MediaImage
+                      src={imageSrc}
+                      alt={article.imageAlt || article.title}
+                      className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-300"
+                    />
                   </button>
-                  <p className="text-sm text-slate-600 dark:text-slate-400 line-clamp-3 leading-relaxed mb-4 flex-1">
-                    {article.summary}
-                  </p>
-                  <div className="pt-3 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2">
+                  <div className="p-5 flex-1 flex flex-col">
+                    <div className="flex items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400 mb-2">
+                      <span className="font-semibold text-orange-600 dark:text-orange-400 truncate">
+                        {article.category}
+                      </span>
+                      <span className="tabular-nums whitespace-nowrap">{article.readingMinutes} min read</span>
+                    </div>
                     <button
                       type="button"
                       onClick={() => onSelectArticleSlug?.(article.slug || article.id)}
-                      className="inline-flex items-center gap-1 text-sm font-semibold text-slate-900 dark:text-white hover:text-orange-600 dark:hover:text-orange-400 cursor-pointer"
+                      className="text-left font-display text-lg font-bold text-slate-900 dark:text-white group-hover:text-orange-600 dark:group-hover:text-orange-400 transition-colors leading-snug mb-2 cursor-pointer"
                     >
-                      Read article
-                      <ArrowRight className="w-4 h-4" />
+                      {article.title}
                     </button>
-                    <button
-                      type="button"
-                      aria-label={isSaved ? 'Remove bookmark' : 'Bookmark article'}
-                      onClick={() => handleToggleBookmark(article.id)}
-                      className={`min-h-[36px] min-w-[36px] inline-flex items-center justify-center rounded-lg border transition-colors cursor-pointer ${
-                        isSaved
-                          ? 'bg-orange-500/15 border-orange-500/40 text-orange-600 dark:text-orange-300'
-                          : 'border-slate-200 dark:border-slate-700 text-slate-500 hover:text-orange-500'
-                      }`}
-                    >
-                      {isSaved ? <BookmarkCheck className="w-4 h-4" /> : <Bookmark className="w-4 h-4" />}
-                    </button>
+                    <p className="text-sm text-slate-600 dark:text-slate-400 line-clamp-3 leading-relaxed mb-4 flex-1">
+                      {article.summary}
+                    </p>
+                    <div className="pt-3 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2">
+                      <button
+                        type="button"
+                        onClick={() => onSelectArticleSlug?.(article.slug || article.id)}
+                        className="inline-flex items-center gap-1 text-sm font-semibold text-slate-900 dark:text-white hover:text-orange-600 dark:hover:text-orange-400 cursor-pointer"
+                      >
+                        Read article
+                        <ArrowRight className="w-4 h-4" />
+                      </button>
+                      <button
+                        type="button"
+                        aria-label={isSaved ? 'Remove bookmark' : 'Bookmark article'}
+                        onClick={() => handleToggleBookmark(article.id)}
+                        className={`min-h-[36px] min-w-[36px] inline-flex items-center justify-center rounded-lg border transition-colors cursor-pointer ${
+                          isSaved
+                            ? 'bg-orange-500/15 border-orange-500/40 text-orange-600 dark:text-orange-300'
+                            : 'border-slate-200 dark:border-slate-700 text-slate-500 hover:text-orange-500'
+                        }`}
+                      >
+                        {isSaved ? <BookmarkCheck className="w-4 h-4" /> : <Bookmark className="w-4 h-4" />}
+                      </button>
+                    </div>
                   </div>
-                </div>
-              </article>
+                </article>
+              );
+            };
+
+            const showGroupedView = selectedCategory === 'All' && !searchQuery.trim();
+            if (!showGroupedView) {
+              return (
+                <section className="space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 dark:border-slate-800 pb-3">
+                    <h2 className="font-display text-2xl font-bold text-slate-900 dark:text-white">
+                      {searchQuery.trim()
+                        ? `Search Results (${filteredArticles.length})`
+                        : selectedCategory === 'Saved'
+                          ? `Saved Articles (${filteredArticles.length})`
+                          : `${selectedCategory} (${filteredArticles.length})`}
+                    </h2>
+                    {selectedCategory !== 'All' && (
+                      <button
+                        type="button"
+                        onClick={() => setSelectedCategory('All')}
+                        className="text-xs font-semibold text-orange-600 dark:text-orange-400 hover:underline cursor-pointer"
+                      >
+                        View all sections
+                      </button>
+                    )}
+                  </div>
+                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+                    {filteredArticles.map((article, idx) => renderArticleCard(article, idx))}
+                  </div>
+                </section>
+              );
+            }
+
+            return (
+              <div className="space-y-10">
+                {featuredSectionArticles.length > 0 && (
+                  <section className="space-y-4">
+                    <div className="flex items-center justify-between gap-3 border-b border-slate-200 dark:border-slate-800 pb-3">
+                      <h2 className="font-display text-2xl font-bold text-slate-900 dark:text-white">
+                        Featured Tips
+                      </h2>
+                      <span className="text-xs font-medium text-slate-500 dark:text-slate-400 tabular-nums">
+                        {featuredSectionArticles.length}{' '}
+                        {featuredSectionArticles.length === 1 ? 'article' : 'articles'}
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+                      {featuredSectionArticles.map((article, idx) => renderArticleCard(article, idx))}
+                    </div>
+                  </section>
+                )}
+
+                {groupedSections.map((group) => (
+                  <section key={group.label} className="space-y-4">
+                    <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 dark:border-slate-800 pb-3">
+                      <div className="flex items-baseline gap-2.5">
+                        <h2 className="font-display text-2xl font-bold text-slate-900 dark:text-white">
+                          {group.label}
+                        </h2>
+                        <span className="text-xs font-medium text-slate-500 dark:text-slate-400 tabular-nums">
+                          {group.items.length} {group.items.length === 1 ? 'article' : 'articles'}
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setSelectedCategory(group.label)}
+                        className="inline-flex items-center gap-1 text-xs font-semibold text-orange-600 dark:text-orange-400 hover:underline cursor-pointer"
+                      >
+                        View section
+                        <ArrowRight className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+                      {group.items.map((article, idx) => renderArticleCard(article, idx))}
+                    </div>
+                  </section>
+                ))}
+              </div>
             );
-          })}
-        </div>
-      )}
+          })()}
         </>
       )}
     </div>

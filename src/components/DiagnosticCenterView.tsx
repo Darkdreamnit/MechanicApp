@@ -6,6 +6,7 @@ import {
   ArrowRight,
   Bookmark,
   BookOpen,
+  Camera,
   Check,
   CheckCircle2,
   ChevronRight,
@@ -34,9 +35,12 @@ import type { DiagnosticTopicDoc, ObdOverrideDoc } from '../types/adminControls'
 import {
   type GarageCar,
   OBD_CODE_DICTIONARY,
+  type Problem,
   type RepairGuide,
   type Vehicle,
 } from '../types/repair';
+import { RelatedFixesSection } from './RelatedFixesSection';
+import { getRelatedGuidesForContext } from '../utils/relatedGuides';
 import {
   buildDiagnosticPath,
   buildDiagnosticTopicFaqItems,
@@ -48,6 +52,7 @@ import { formatVehicleTitle } from '../utils/vehicleMatching';
 interface DiagnosticCenterViewProps {
   vehicles: Vehicle[];
   guides: RepairGuide[];
+  problems?: Problem[];
   garageCars: GarageCar[];
   currentUserId: string | null;
   initialTopicId?: string | null;
@@ -55,6 +60,7 @@ interface DiagnosticCenterViewProps {
   onNavigateHome?: () => void;
   onOpenGuide: (guide: RepairGuide) => void;
   onOpenObdCode: (code: string) => void;
+  onOpenPhotoAssistant?: () => void;
   onRequireAuth: () => void;
   onSavedToGarage?: () => void;
 }
@@ -72,6 +78,7 @@ function severityTextClass(severity: string): string {
 export function DiagnosticCenterView({
   vehicles,
   guides,
+  problems = [],
   garageCars,
   currentUserId,
   initialTopicId = null,
@@ -79,6 +86,7 @@ export function DiagnosticCenterView({
   onNavigateHome,
   onOpenGuide,
   onOpenObdCode,
+  onOpenPhotoAssistant,
   onRequireAuth,
   onSavedToGarage,
 }: DiagnosticCenterViewProps) {
@@ -165,17 +173,20 @@ export function DiagnosticCenterView({
 
   const relatedGuides = useMemo(() => {
     if (!activeTopic) return [];
-    return guides
-      .filter((g) => {
-        if (selectedVehicleId && g.vehicleId !== selectedVehicleId) return false;
-        const text = `${g.title} ${g.problemTitle} ${g.category} ${g.summary}`.toLowerCase();
-        return (
-          g.category === activeTopic.category ||
-          activeTopic.keywords.some((kw) => text.includes(kw))
-        );
-      })
-      .slice(0, 6);
-  }, [activeTopic, guides, selectedVehicleId]);
+    const targetVehicle = selectedVehicleId
+      ? vehicles.find((v) => v.id === selectedVehicleId) || null
+      : null;
+    return getRelatedGuidesForContext({
+      guides,
+      vehicles,
+      problems,
+      targetVehicle,
+      keywords: [activeTopic.title, activeTopic.component, ...activeTopic.keywords],
+      dtcCodes: activeTopic.sampleCodes,
+      category: activeTopic.category,
+      limit: 6,
+    });
+  }, [activeTopic, guides, vehicles, problems, selectedVehicleId]);
 
   const otherTopics = useMemo(() => {
     if (!activeTopic) return [];
@@ -532,40 +543,19 @@ export function DiagnosticCenterView({
             </div>
           </section>
 
-          {/* Related Guides */}
-          {relatedGuides.length > 0 && (
-            <section className="space-y-3 pt-2 border-t border-white/10">
-              <h2 className="text-base font-semibold text-white inline-flex items-center gap-1.5">
-                <BookOpen className="w-4 h-4 text-emerald-400" />
-                Related Repair Guides
-              </h2>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                {relatedGuides.map((g) => (
-                  <a
-                    key={g.id}
-                    href={buildGuidePath(g.id)}
-                    onClick={(e) => {
-                      if (!isPlainLeftClick(e)) return;
-                      e.preventDefault();
-                      onOpenGuide(g);
-                    }}
-                    className="text-left p-3.5 rounded-xl bg-[#0B0D10] hover:bg-[#1D2432] border border-white/10 flex items-center justify-between gap-3 transition-colors"
-                  >
-                    <div className="min-w-0">
-                      <div className="text-xs sm:text-sm font-medium text-white truncate">
-                        {g.title}
-                      </div>
-                      <div className="text-[11px] text-slate-400 truncate mt-0.5">
-                        {g.vehicleLabel} · {g.difficulty} · {g.estimatedTime}
-                      </div>
-                    </div>
-                    <ArrowRight className="w-4 h-4 text-slate-500 shrink-0" />
-                  </a>
-                ))}
-              </div>
-            </section>
-          )}
         </div>
+
+        {/* Related Repair Recommendations */}
+        {relatedGuides.length > 0 && (
+          <RelatedFixesSection
+            heading="Related Repairs You May Need"
+            subtitle={`Guides matched to ${activeTopic.title}${selectedVehicleId ? ' and your selected vehicle' : ''}.`}
+            matches={relatedGuides}
+            onOpenGuide={onOpenGuide}
+            onOpenObdCode={onOpenObdCode}
+            placement="diagnostic_center"
+          />
+        )}
 
         {/* Cross-Link Other Diagnostic Topics */}
         {otherTopics.length > 0 && (
@@ -678,6 +668,18 @@ export function DiagnosticCenterView({
                 ))}
               </select>
             </div>
+            {onOpenPhotoAssistant && (
+              <div className="pt-1">
+                <button
+                  type="button"
+                  onClick={onOpenPhotoAssistant}
+                  className="inline-flex items-center gap-2 min-h-[40px] px-4 rounded-xl bg-[#F97316] hover:bg-[#EA580C] text-slate-950 font-semibold text-xs sm:text-sm transition-colors cursor-pointer"
+                >
+                  <Camera className="w-4 h-4 shrink-0" />
+                  <span>Identify Part by Photo</span>
+                </button>
+              </div>
+            )}
           </div>
 
           <div className="hidden lg:block lg:col-span-5 relative bg-[#0B0D10]">

@@ -349,7 +349,7 @@ export function HomeLandingSections({
                 <div className="aspect-[16/10] w-full bg-[#0B0D10] overflow-hidden">
                   <img
                     src={art.imageUrl || FALLBACK_IMAGES[idx % FALLBACK_IMAGES.length]}
-                    alt={art.title}
+                    alt={art.imageAlt || art.title}
                     referrerPolicy="no-referrer"
                     className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-200"
                   />

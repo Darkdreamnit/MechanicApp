@@ -131,6 +131,18 @@ export function parseAppPath(pathname: string): ParsedAppRoute {
       };
     }
   }
+  if (path === '/photo-assistant') {
+    return {
+      tab: 'photo-assistant',
+      legalPage: null,
+      vehicleId: null,
+      guideId: null,
+      obdCode: null,
+      diagnosticTopicId: null,
+      articleSlug: null,
+      canonicalPath: '/photo-assistant',
+    };
+  }
   if (path === '/diagnostics') {
     return {
       tab: 'diagnostics',
@@ -318,6 +330,8 @@ export function buildTabPath(tab: ActiveTab): string {
       return '/parts-tools';
     case 'obd-codes':
       return '/obd-codes';
+    case 'photo-assistant':
+      return '/photo-assistant';
     case 'guides':
       return '/guides';
     case 'needs-help':
@@ -880,6 +894,12 @@ export function syncDocumentSeo(state: RouteSeoState): void {
         },
       ],
     };
+  } else if (tab === 'photo-assistant') {
+    title = `AI Photo Assistant — Identify Vehicle Parts | ${siteName}`;
+    description =
+      'Upload or snap a photo of a vehicle part to get a structured identification report, safety precautions, and matching repair guides.';
+    canonicalPath = '/photo-assistant';
+    keywords = 'AI part identifier, car part photo identification, auto part lookup, vehicle component identification';
   } else if (tab === 'obd-codes') {
     title = `OBD-II Code Lookup — ${siteName}`;
     description = 'Search common P, B, C, and U check engine light trouble codes and jump straight to verified vehicle repair guides.';

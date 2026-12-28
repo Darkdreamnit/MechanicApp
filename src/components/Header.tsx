@@ -3,6 +3,7 @@ import {
   Activity,
   BookOpen,
   CalendarClock,
+  Camera,
   Car,
   ChevronDown,
   Cpu,
@@ -27,6 +28,7 @@ export type ActiveTab =
   | 'lookup'
   | 'diagnostics'
   | 'obd-codes'
+  | 'photo-assistant'
   | 'guides'
   | 'maintenance'
   | 'tips'
@@ -150,6 +152,12 @@ export function Header({
       label: 'OBD-II Codes',
       description: 'Decode check-engine fault codes',
       icon: Cpu,
+    },
+    {
+      id: 'photo-assistant',
+      label: 'AI Photo Assistant',
+      description: 'Identify vehicle parts from a photo',
+      icon: Camera,
     },
   ];
 

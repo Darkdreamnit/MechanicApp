@@ -141,7 +141,7 @@ export const VALIDATION_LIMITS = {
   articleTitleMax: 160,
   articleSlugMax: 120,
   articleSummaryMax: 320,
-  articleBodyMax: 25000,
+  articleBodyMax: 45000,
   partTitleMax: 140,
   partDescMax: 600,
   retailerNameMax: 80,
@@ -383,6 +383,7 @@ export interface RepairGuide {
   helpfulCount: number;
   commentCount: number;
   isVerifiedGuide: boolean;
+  moderationStatus?: 'approved' | 'pending' | 'rejected' | string;
   createdAt: string;
   updatedAt: string;
 }
@@ -1111,6 +1112,20 @@ export interface SignupEvent {
 }
 
 export type ArticleCategory =
+  | 'General Car Tips'
+  | 'Maintenance Tips'
+  | 'DIY Automotive Tips'
+  | 'Car Care'
+  | 'Fuel Economy'
+  | 'Driving Tips'
+  | 'Seasonal Car Care'
+  | 'Automotive Technology'
+  | 'Safety Tips'
+  | 'Tools & Equipment'
+  | 'Common Car Problems'
+  | 'Money-Saving Tips'
+  | 'Car Ownership Advice'
+  | 'Cleaning & Detailing'
   | 'Beginner Mechanic Tips'
   | 'Car Maintenance'
   | 'Engine Knowledge'
@@ -1120,9 +1135,24 @@ export type ArticleCategory =
   | 'Buying and Selling Vehicles'
   | 'Saving Money on Repairs'
   | 'Automotive Tools'
-  | 'Common Mechanical Problems';
+  | 'Common Mechanical Problems'
+  | (string & {});
 
-export const ARTICLE_CATEGORIES: ArticleCategory[] = [
+export const ARTICLE_CATEGORIES: string[] = [
+  'General Car Tips',
+  'Maintenance Tips',
+  'DIY Automotive Tips',
+  'Car Care',
+  'Fuel Economy',
+  'Driving Tips',
+  'Seasonal Car Care',
+  'Automotive Technology',
+  'Safety Tips',
+  'Tools & Equipment',
+  'Common Car Problems',
+  'Money-Saving Tips',
+  'Car Ownership Advice',
+  'Cleaning & Detailing',
   'Beginner Mechanic Tips',
   'Car Maintenance',
   'Engine Knowledge',
@@ -1134,6 +1164,11 @@ export const ARTICLE_CATEGORIES: ArticleCategory[] = [
   'Automotive Tools',
   'Common Mechanical Problems',
 ];
+
+export interface ArticleFaqItem {
+  question: string;
+  answer: string;
+}
 
 export interface Article {
   id: string;
@@ -1148,6 +1183,18 @@ export interface Article {
   authorName: string;
   published: boolean;
   featured: boolean;
+  tags?: string[];
+  imageAlt?: string;
+  imageCaption?: string;
+  seoTitle?: string;
+  metaDescription?: string;
+  primaryKeyword?: string;
+  secondaryKeywords?: string[];
+  faqsJson?: string;
+  publicationStatus?: 'draft' | 'published' | 'scheduled';
+  scheduledFor?: string;
+  publishedAt?: string;
+  seoScore?: number;
   createdAt: string;
   updatedAt: string;
 }
@@ -1230,9 +1277,32 @@ export interface UserNotificationPrefs {
 
 export interface AnalyticsEvent {
   id: string;
-  eventType: 'guide_view' | 'article_view' | 'search' | 'page_view';
+  eventType:
+    | 'guide_view'
+    | 'article_view'
+    | 'search'
+    | 'search_click'
+    | 'search_zero'
+    | 'page_view'
+    | 'diagnostic_view'
+    | 'obd_view'
+    | 'recommendation_impression'
+    | 'recommendation_click'
+    | 'photo_analysis_start'
+    | 'photo_analysis_ok'
+    | 'photo_analysis_fail'
+    | 'guide_helpful_yes'
+    | 'guide_helpful_no'
+    | 'guide_complete'
+    | 'signup'
+    | 'vehicle_add'
+    | 'bookmark'
+    | 'ai_guide_gen'
+    | 'ai_guide_edit'
+    | 'affiliate_click';
   targetId: string;
   label: string;
+  metaJson?: string;
   createdAt: string;
 }
 

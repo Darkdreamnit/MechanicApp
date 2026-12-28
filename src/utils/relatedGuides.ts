@@ -21,6 +21,7 @@ export interface RelatedGuideMatch {
   score: number;
   dtcCodes: string[];
   vehicleLabel: string;
+  compatibilityLabel?: string;
 }
 
 const GENERIC_ENGINE_TOKENS = new Set([
@@ -154,6 +155,7 @@ export function getRelatedGuidesForGuide(
 
   for (const candidate of guides) {
     if (candidate.id === activeGuide.id) continue;
+    if (candidate.moderationStatus === 'rejected') continue;
 
     const candVehicle = vehicleMap.get(candidate.vehicleId);
     const candProblem = problemMap.get(candidate.problemId);
@@ -277,6 +279,7 @@ export function getRelatedGuidesForObdCode(
   const candidates: RelatedGuideMatch[] = [];
 
   for (const guide of guides) {
+    if (guide.moderationStatus === 'rejected') continue;
     const candVehicle = vehicleMap.get(guide.vehicleId);
     const candProblem = problemMap.get(guide.problemId);
     const candCodes = (candProblem?.dtcCodes || [])
@@ -431,4 +434,130 @@ export function getRelatedObdCodes(
   }
 
   return Array.from(result.values()).slice(0, limit);
+}
+
+/**
+ * Context-aware recommendation engine prioritizing:
+ * 1. Exact vehicle & engine match
+ * 2. Exact vehicle model match
+ * 3. Same make + compatible engine family
+ * 4. Problem / DTC / keyword / category match (labeled "General guide" when uncertain)
+ */
+export function getRelatedGuidesForContext(params: {
+  guides: RepairGuide[];
+  vehicles: Vehicle[];
+  problems: Problem[];
+  targetVehicle?: Vehicle | null;
+  keywords?: string[];
+  dtcCodes?: string[];
+  category?: string;
+  excludeGuideId?: string;
+  limit?: number;
+}): RelatedGuideMatch[] {
+  const {
+    guides,
+    vehicles,
+    problems,
+    targetVehicle = null,
+    keywords = [],
+    dtcCodes = [],
+    category = '',
+    excludeGuideId,
+    limit = 4,
+  } = params;
+
+  const vehicleMap = new Map(vehicles.map((v) => [v.id, v]));
+  const problemMap = new Map(problems.map((p) => [p.id, p]));
+  const targetCodes = new Set(dtcCodes.map((c) => c.trim().toUpperCase()).filter(Boolean));
+  const cleanKeywords = keywords
+    .join(' ')
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter((t) => t.length >= 3);
+  const keywordSet = new Set(cleanKeywords);
+  const seenIds = new Set<string>();
+  const matches: RelatedGuideMatch[] = [];
+
+  for (const guide of guides) {
+    if (guide.id === excludeGuideId || seenIds.has(guide.id)) continue;
+    if (guide.moderationStatus === 'rejected') continue;
+    seenIds.add(guide.id);
+
+    const candVehicle = vehicleMap.get(guide.vehicleId);
+    const candProblem = problemMap.get(guide.problemId);
+    const candCodes = (candProblem?.dtcCodes || [])
+      .map((c) => c.trim().toUpperCase())
+      .filter(Boolean);
+    const haystack = `${guide.title} ${guide.summary} ${guide.problemTitle} ${guide.category} ${guide.vehicleLabel} ${candCodes.join(' ')}`.toLowerCase();
+
+    let score = 0;
+    let reason = '';
+    let matchType: RelatedMatchType = 'same-category';
+    let compatibilityLabel = 'General guide';
+
+    if (targetVehicle && candVehicle) {
+      const sameMake = normalizeText(targetVehicle.make) === normalizeText(candVehicle.make);
+      const sameModel = sameMake && normalizeText(targetVehicle.model) === normalizeText(candVehicle.model);
+      const engAff = getEngineAffinity(targetVehicle, candVehicle);
+
+      if (candVehicle.id === targetVehicle.id || (sameModel && engAff === 'exact')) {
+        score += 95;
+        matchType = 'same-vehicle';
+        reason = 'Exact vehicle & engine match';
+        compatibilityLabel = formatShortVehicle(candVehicle, guide.vehicleLabel);
+      } else if (sameModel) {
+        score += 70;
+        matchType = 'same-vehicle';
+        reason = `Matches ${candVehicle.make} ${candVehicle.model}`;
+        compatibilityLabel = `${candVehicle.make} ${candVehicle.model}`;
+      } else if (sameMake && (engAff === 'exact' || engAff === 'family')) {
+        score += 48;
+        matchType = 'same-engine';
+        reason = `Same make & engine family`;
+        compatibilityLabel = `${candVehicle.make} engine family`;
+      }
+    }
+
+    const matchedCode = candCodes.find((c) => targetCodes.has(c));
+    if (matchedCode) {
+      score += 65;
+      if (matchType === 'same-category') {
+        matchType = 'direct-code';
+        reason = `Matches code ${matchedCode}`;
+      }
+    }
+
+    let kwHits = 0;
+    for (const kw of keywordSet) {
+      if (haystack.includes(kw)) kwHits += 1;
+    }
+    if (kwHits > 0) {
+      score += Math.min(48, kwHits * 14);
+      if (!reason) {
+        reason = kwHits >= 2 ? 'Strong symptom & topic match' : 'Related repair topic';
+      }
+    }
+
+    if (category && guide.category.toLowerCase() === category.toLowerCase()) {
+      score += 18;
+      if (!reason) reason = `Related ${guide.category} guide`;
+    }
+
+    if (score < 16) continue;
+    score += qualityBonus(guide);
+
+    matches.push({
+      guide,
+      reason: reason || `Related ${guide.category} guide`,
+      matchType,
+      score,
+      dtcCodes: candCodes.slice(0, 3),
+      vehicleLabel: formatShortVehicle(candVehicle, guide.vehicleLabel),
+      compatibilityLabel,
+    });
+  }
+
+  return matches
+    .sort((a, b) => b.score - a.score || (b.guide.helpfulCount || 0) - (a.guide.helpfulCount || 0))
+    .slice(0, limit);
 }

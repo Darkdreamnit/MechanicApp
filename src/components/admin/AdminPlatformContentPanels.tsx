@@ -1,5 +1,10 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
+  AdminAnalyticsDashboardUpgrade,
+  type AdminAnalyticsDashboardUpgradeProps,
+} from './AdminAnalyticsDashboardUpgrade';
+import { AdminTipsCreatorView } from './AdminTipsCreatorView';
+import {
   BarChart3,
   Download,
   Edit3,
@@ -11,21 +16,15 @@ import {
   X,
 } from 'lucide-react';
 import {
-  adminDeleteArticle,
   adminDeleteNewsletterSubscriber,
   adminDeletePartTool,
-  adminFetchAllArticles,
   adminFetchAllPartsTools,
   adminFetchAnalyticsEvents,
   adminFetchNewsletterSubscribers,
-  adminSaveArticle,
   adminSavePartTool,
 } from '../../services/platformService';
 import {
   type AnalyticsEvent,
-  ARTICLE_CATEGORIES,
-  type Article,
-  type ArticleCategory,
   type NewsletterSubscriber,
   PART_TOOL_CATEGORIES,
   type PartToolCategory,
@@ -44,309 +43,12 @@ export function AdminArticlesPanel({
   adminName: string;
   onChanged?: () => void;
 }) {
-  const [articles, setArticles] = useState<Article[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [editing, setEditing] = useState<Article | null>(null);
-  const [showForm, setShowForm] = useState(false);
-  const [saving, setSaving] = useState(false);
-
-  const [title, setTitle] = useState('');
-  const [category, setCategory] = useState<ArticleCategory>('Beginner Mechanic Tips');
-  const [summary, setSummary] = useState('');
-  const [body, setBody] = useState('');
-  const [imageUrl, setImageUrl] = useState('');
-  const [readingMinutes, setReadingMinutes] = useState(4);
-  const [published, setPublished] = useState(true);
-  const [featured, setFeatured] = useState(false);
-
-  const load = async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      setArticles(await adminFetchAllArticles());
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to load articles.');
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    load();
-  }, []);
-
-  const resetForm = (item?: Article) => {
-    if (item) {
-      setEditing(item);
-      setTitle(item.title);
-      setCategory(item.category);
-      setSummary(item.summary);
-      setBody(item.body);
-      setImageUrl(item.imageUrl);
-      setReadingMinutes(item.readingMinutes);
-      setPublished(item.published);
-      setFeatured(item.featured);
-    } else {
-      setEditing(null);
-      setTitle('');
-      setCategory('Beginner Mechanic Tips');
-      setSummary('');
-      setBody('');
-      setImageUrl('');
-      setReadingMinutes(4);
-      setPublished(true);
-      setFeatured(false);
-    }
-    setShowForm(true);
-  };
-
-  const handleSave = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!title.trim() || !summary.trim() || !body.trim()) {
-      setError('Title, summary, and article body are required.');
-      return;
-    }
-    setSaving(true);
-    setError(null);
-    try {
-      await adminSaveArticle(
-        {
-          id: editing?.id,
-          title,
-          slug: editing?.slug,
-          category,
-          summary,
-          body,
-          imageUrl,
-          readingMinutes,
-          published,
-          featured,
-        },
-        adminUid,
-        adminName,
-      );
-      setShowForm(false);
-      await load();
-      onChanged?.();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not save article.');
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const handleDelete = async (id: string) => {
-    try {
-      await adminDeleteArticle(id);
-      await load();
-      onChanged?.();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not delete article.');
-    }
-  };
-
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h2 className="font-display text-xl font-bold text-white">Learning Center Articles</h2>
-          <p className="text-sm text-slate-400">
-            Publish beginner tips, diagnostics explainers, and car ownership guides.
-          </p>
-        </div>
-        <button
-          type="button"
-          onClick={() => resetForm()}
-          className="min-h-[40px] px-4 rounded-xl bg-[#F97316] hover:bg-[#EA580C] text-white text-sm font-semibold inline-flex items-center gap-2 cursor-pointer"
-        >
-          <Plus className="w-4 h-4" />
-          New Article
-        </button>
-      </div>
-
-      {error && (
-        <div className="rounded-xl border border-red-500/40 bg-red-500/10 px-4 py-3 text-sm text-red-200">
-          {error}
-        </div>
-      )}
-
-      {showForm && (
-        <form
-          onSubmit={handleSave}
-          className="rounded-2xl border border-white/10 bg-[#131720] p-5 space-y-4"
-        >
-          <div className="flex items-center justify-between">
-            <h3 className="font-semibold text-white">
-              {editing ? 'Edit Article' : 'Create Article'}
-            </h3>
-            <button
-              type="button"
-              onClick={() => setShowForm(false)}
-              className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/10 cursor-pointer"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <label className="block space-y-1.5 text-sm">
-              <span className="text-slate-300">Title</span>
-              <input
-                required
-                value={title}
-                onChange={(e) => setTitle(e.target.value)}
-                className="w-full min-h-[40px] px-3 rounded-xl bg-[#0B0D10] border border-white/10 text-white"
-              />
-            </label>
-            <label className="block space-y-1.5 text-sm">
-              <span className="text-slate-300">Category</span>
-              <select
-                value={category}
-                onChange={(e) => setCategory(e.target.value as ArticleCategory)}
-                className="w-full min-h-[40px] px-3 rounded-xl bg-[#0B0D10] border border-white/10 text-white"
-              >
-                {ARTICLE_CATEGORIES.map((c) => (
-                  <option key={c} value={c}>{c}</option>
-                ))}
-              </select>
-            </label>
-          </div>
-
-          <label className="block space-y-1.5 text-sm">
-            <span className="text-slate-300">Short Summary</span>
-            <textarea
-              required
-              rows={2}
-              value={summary}
-              onChange={(e) => setSummary(e.target.value)}
-              className="w-full p-3 rounded-xl bg-[#0B0D10] border border-white/10 text-white"
-            />
-          </label>
-
-          <label className="block space-y-1.5 text-sm">
-            <span className="text-slate-300">Article Body (supports ## headings and - bullet lists)</span>
-            <textarea
-              required
-              rows={8}
-              value={body}
-              onChange={(e) => setBody(e.target.value)}
-              className="w-full p-3 rounded-xl bg-[#0B0D10] border border-white/10 text-white font-mono text-xs"
-            />
-          </label>
-
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            <label className="block space-y-1.5 text-sm md:col-span-2">
-              <span className="text-slate-300">Image URL (optional)</span>
-              <input
-                value={imageUrl}
-                onChange={(e) => setImageUrl(e.target.value)}
-                placeholder="https://... or /src/assets/images/..."
-                className="w-full min-h-[40px] px-3 rounded-xl bg-[#0B0D10] border border-white/10 text-white"
-              />
-            </label>
-            <label className="block space-y-1.5 text-sm">
-              <span className="text-slate-300">Reading Minutes</span>
-              <input
-                type="number"
-                min={1}
-                max={60}
-                value={readingMinutes}
-                onChange={(e) => setReadingMinutes(Number(e.target.value) || 4)}
-                className="w-full min-h-[40px] px-3 rounded-xl bg-[#0B0D10] border border-white/10 text-white"
-              />
-            </label>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-6 text-sm text-slate-200">
-            <label className="inline-flex items-center gap-2 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={published}
-                onChange={(e) => setPublished(e.target.checked)}
-              />
-              Published publicly
-            </label>
-            <label className="inline-flex items-center gap-2 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={featured}
-                onChange={(e) => setFeatured(e.target.checked)}
-              />
-              Featured on homepage
-            </label>
-          </div>
-
-          <div className="flex items-center gap-3 pt-2">
-            <button
-              type="submit"
-              disabled={saving}
-              className="min-h-[40px] px-5 rounded-xl bg-[#F97316] hover:bg-[#EA580C] disabled:opacity-60 text-white text-sm font-semibold cursor-pointer"
-            >
-              {saving ? 'Saving...' : editing ? 'Save Changes' : 'Publish Article'}
-            </button>
-            <button
-              type="button"
-              onClick={() => setShowForm(false)}
-              className="min-h-[40px] px-4 rounded-xl bg-white/5 hover:bg-white/10 text-slate-300 text-sm cursor-pointer"
-            >
-              Cancel
-            </button>
-          </div>
-        </form>
-      )}
-
-      <div className="rounded-2xl border border-white/10 bg-[#131720] overflow-hidden">
-        {loading ? (
-          <p className="p-6 text-sm text-slate-400">Loading articles...</p>
-        ) : articles.length === 0 ? (
-          <p className="p-6 text-sm text-slate-400">
-            No articles created yet. Click “New Article” above to publish your first tip or guide.
-          </p>
-        ) : (
-          <div className="divide-y divide-white/10">
-            {articles.map((art) => (
-              <div key={art.id} className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div className="min-w-0">
-                  <div className="flex flex-wrap items-center gap-2 text-xs text-slate-400 mb-1">
-                    <span className="text-orange-400 font-medium">{art.category}</span>
-                    <span>·</span>
-                    <span>{art.published ? 'Published' : 'Draft'}</span>
-                    {art.featured && (
-                      <>
-                        <span>·</span>
-                        <span className="text-emerald-400">Featured</span>
-                      </>
-                    )}
-                    <span>·</span>
-                    <span className="tabular-nums">{art.readingMinutes} min read</span>
-                  </div>
-                  <p className="font-semibold text-white truncate">{art.title}</p>
-                </div>
-                <div className="flex items-center gap-2 shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => resetForm(art)}
-                    className="min-h-[36px] px-3 rounded-lg bg-white/5 hover:bg-white/10 text-slate-200 text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer"
-                  >
-                    <Edit3 className="w-3.5 h-3.5" />
-                    Edit
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleDelete(art.id)}
-                    className="min-h-[36px] px-3 rounded-lg bg-red-500/10 hover:bg-red-500/20 text-red-300 text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                    Delete
-                  </button>
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
-      </div>
-    </div>
+    <AdminTipsCreatorView
+      adminUid={adminUid}
+      adminName={adminName}
+      onChanged={onChanged}
+    />
   );
 }
 
@@ -822,80 +524,6 @@ export function AdminNewsletterPanel() {
 // ============================================================================
 // 4. PRIVACY-SAFE ENGAGEMENT ANALYTICS
 // ============================================================================
-export function AdminEngagementAnalyticsPanel() {
-  const [events, setEvents] = useState<AnalyticsEvent[]>([]);
-  const [loading, setLoading] = useState(true);
-
-  useEffect(() => {
-    adminFetchAnalyticsEvents(300)
-      .then(setEvents)
-      .finally(() => setLoading(false));
-  }, []);
-
-  const summaries = useMemo(() => {
-    const groupTop = (type: AnalyticsEvent['eventType']) => {
-      const counts = new Map<string, number>();
-      for (const ev of events) {
-        if (ev.eventType !== type) continue;
-        const key = ev.label || ev.targetId;
-        counts.set(key, (counts.get(key) || 0) + 1);
-      }
-      return Array.from(counts.entries())
-        .sort((a, b) => b[1] - a[1])
-        .slice(0, 8);
-    };
-
-    return {
-      total: events.length,
-      searches: groupTop('search'),
-      guides: groupTop('guide_view'),
-      articles: groupTop('article_view'),
-      pages: groupTop('page_view'),
-    };
-  }, [events]);
-
-  return (
-    <div className="space-y-6">
-      <div>
-        <h2 className="font-display text-xl font-bold text-white inline-flex items-center gap-2">
-          <BarChart3 className="w-5 h-5 text-orange-400" />
-          Engagement Analytics
-        </h2>
-        <p className="text-sm text-slate-400">
-          Aggregate, anonymized insights from the latest {summaries.total.toLocaleString()} recorded actions (no personal user data stored in events).
-        </p>
-      </div>
-
-      {loading ? (
-        <p className="text-sm text-slate-400">Loading analytics...</p>
-      ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-          {[
-            { title: 'Top Search Queries', rows: summaries.searches, empty: 'No searches logged yet.' },
-            { title: 'Most Viewed Repair Guides', rows: summaries.guides, empty: 'No guide views logged yet.' },
-            { title: 'Most Viewed Learning Articles', rows: summaries.articles, empty: 'No article views logged yet.' },
-            { title: 'Most Visited Sections', rows: summaries.pages, empty: 'No section visits logged yet.' },
-          ].map((card) => (
-            <div key={card.title} className="rounded-2xl border border-white/10 bg-[#131720] p-5">
-              <h3 className="font-semibold text-white mb-4">{card.title}</h3>
-              {card.rows.length === 0 ? (
-                <p className="text-sm text-slate-500">{card.empty}</p>
-              ) : (
-                <div className="space-y-2.5">
-                  {card.rows.map(([label, count]) => (
-                    <div key={label} className="flex items-center justify-between gap-3 text-sm">
-                      <span className="text-slate-300 truncate">{label}</span>
-                      <span className="font-mono text-xs text-orange-400 tabular-nums shrink-0">
-                        {count}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          ))}
-        </div>
-      )}
-    </div>
-  );
+export function AdminEngagementAnalyticsPanel(props: AdminAnalyticsDashboardUpgradeProps = {}) {
+  return <AdminAnalyticsDashboardUpgrade {...props} />;
 }

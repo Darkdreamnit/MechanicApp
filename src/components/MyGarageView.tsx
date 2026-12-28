@@ -7,6 +7,7 @@ import {
   BellOff,
   BellRing,
   BookOpen,
+  Camera,
   Car,
   Check,
   CheckCircle2,
@@ -111,6 +112,7 @@ interface MyGarageViewProps {
   onToggleFollowVehicle: (vehicle: Vehicle) => Promise<void>;
   onUnfollowById: (vehicleId: string, vehicleLabel: string) => Promise<void>;
   onOpenGuide: (guide: RepairGuide) => void;
+  onOpenPhotoAssistant?: () => void;
 }
 
 function OfflineSavedGuidesShelf({
@@ -222,6 +224,7 @@ export function MyGarageView({
   onToggleFollowVehicle,
   onUnfollowById,
   onOpenGuide,
+  onOpenPhotoAssistant,
 }: MyGarageViewProps) {
   const [showAdd, setShowAdd] = useState(false);
   const [entryMode, setEntryMode] = useState<'catalog' | 'new'>(
@@ -533,14 +536,26 @@ export function MyGarageView({
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={openAddModal}
-          className="inline-flex items-center justify-center gap-2 min-h-[44px] px-4 rounded-xl bg-[#F97316] hover:bg-[#EA580C] text-slate-950 font-semibold text-sm whitespace-nowrap shrink-0 transition-colors cursor-pointer"
-        >
-          <Plus className="w-4 h-4" />
-          Add Vehicle to Garage
-        </button>
+        <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+          {onOpenPhotoAssistant && (
+            <button
+              type="button"
+              onClick={onOpenPhotoAssistant}
+              className="inline-flex items-center justify-center gap-2 min-h-[44px] px-4 rounded-xl bg-[#0B0D10] hover:bg-[#1D2432] border border-white/15 text-slate-100 font-semibold text-sm whitespace-nowrap shrink-0 transition-colors cursor-pointer"
+            >
+              <Camera className="w-4 h-4 text-[#F97316]" />
+              Identify Part
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={openAddModal}
+            className="inline-flex items-center justify-center gap-2 min-h-[44px] px-4 rounded-xl bg-[#F97316] hover:bg-[#EA580C] text-slate-950 font-semibold text-sm whitespace-nowrap shrink-0 transition-colors cursor-pointer"
+          >
+            <Plus className="w-4 h-4" />
+            Add Vehicle to Garage
+          </button>
+        </div>
       </div>
 
       {!isEmailVerified && (

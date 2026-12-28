@@ -68,6 +68,7 @@ import {
   type ProblemCategory,
   type RepairGuide,
 } from '../types/repair';
+import type { GuideWriterLaunchContext } from '../types/expansion';
 
 export interface GuideWriterPublishPayload {
   title: string;
@@ -88,6 +89,7 @@ interface RepairGuideWriterViewProps {
   onExitEditMode?: () => void;
   onSwitchToCreateMode?: () => void;
   onSavedExistingGuide?: (guideId: string, updatedFields: string[]) => Promise<void> | void;
+  launchContext?: GuideWriterLaunchContext | null;
 }
 
 interface LoadedGuideBaseline {
@@ -510,6 +512,7 @@ export function RepairGuideWriterView({
   onExitEditMode,
   onSwitchToCreateMode,
   onSavedExistingGuide,
+  launchContext = null,
 }: RepairGuideWriterViewProps) {
   const [input, setInput] = useState<RepairGuideFormInput>(INITIAL_REPAIR_WRITER_INPUT);
   const [showOptionalDetails, setShowOptionalDetails] = useState(true);
@@ -608,6 +611,30 @@ export function RepairGuideWriterView({
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [editingGuide?.id]);
+
+  const lastLaunchNonceRef = useRef<number>(0);
+  useEffect(() => {
+    if (!launchContext || launchContext.nonce === lastLaunchNonceRef.current) return;
+    lastLaunchNonceRef.current = launchContext.nonce;
+    if (launchContext.feedbackSummary || launchContext.customInstruction) {
+      const instruction =
+        launchContext.customInstruction ||
+        `Address the following reader feedback to make instructions clearer and more complete (do not invent torque specs or part numbers):\n${launchContext.feedbackSummary}`;
+      setCustomRewrite(instruction);
+      setShowCustomRewrite(true);
+      flashStatus('Loaded reader feedback into AI Custom Rewrite instructions for review.');
+    } else if (launchContext.topic && !editingGuide) {
+      setInput((prev) => ({
+        ...prev,
+        title: launchContext.topic || prev.title,
+        description: prev.description.trim()
+          ? prev.description
+          : `Create a step-by-step repair guide covering: ${launchContext.topic}.`,
+      }));
+      flashStatus(`Prefilled AI Repair Guide Writer with search gap topic "${launchContext.topic}".`);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [launchContext?.nonce]);
 
   const pendingPatchInfo = useMemo(() => {
     if (!loadedBaseline || !guide) {

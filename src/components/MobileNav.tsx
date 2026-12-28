@@ -3,6 +3,7 @@ import {
   Activity,
   BookOpen,
   CalendarClock,
+  Camera,
   Car,
   Cpu,
   GraduationCap,
@@ -87,6 +88,12 @@ export function MobileNav({
       label: 'OBD-II Codes',
       description: 'Check-engine fault lookup',
       icon: Cpu,
+    },
+    {
+      id: 'photo-assistant',
+      label: 'AI Photo Assistant',
+      description: 'Identify parts from a photo',
+      icon: Camera,
     },
     {
       id: 'tips',

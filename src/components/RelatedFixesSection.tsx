@@ -1,8 +1,10 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { ArrowRight, ShieldCheck, Star } from 'lucide-react';
 import type { RepairGuide } from '../types/repair';
 import type { RelatedGuideMatch } from '../utils/relatedGuides';
 import { buildGuidePath, buildObdCodePath } from '../utils/seoRouting';
+import { trackAnalyticsEvent } from '../services/platformService';
+import { MediaImage } from './MediaImage';
 
 export interface DiagnosticFlowStep {
   number: string;
@@ -24,10 +26,11 @@ interface RelatedFixesSectionProps {
   exploreAllLabel?: string;
   onExploreAll?: () => void;
   emptyMessage?: string;
+  placement?: string;
 }
 
 export function RelatedFixesSection({
-  heading = 'Related Fixes & Next Steps',
+  heading = 'Related Repairs You May Need',
   subtitle,
   matches,
   diagnosticSteps,
@@ -37,10 +40,23 @@ export function RelatedFixesSection({
   exploreAllLabel,
   onExploreAll,
   emptyMessage,
+  placement = 'general',
 }: RelatedFixesSectionProps) {
   const hasMatches = matches.length > 0;
   const hasSteps = Boolean(diagnosticSteps && diagnosticSteps.length > 0);
   const hasCodes = Boolean(relatedCodes && relatedCodes.length > 0);
+
+  const matchSignature = matches.map((m) => m.guide.id).join(',');
+  useEffect(() => {
+    if (!hasMatches) return;
+    trackAnalyticsEvent(
+      'recommendation_impression',
+      placement,
+      `${placement}: ${matches.length} shown`,
+      { placement, resultCount: matches.length },
+      `rec_imp:${placement}:${matchSignature}`,
+    );
+  }, [hasMatches, placement, matchSignature, matches.length]);
 
   if (!hasMatches && !hasSteps && !hasCodes && !emptyMessage) {
     return null;
@@ -95,6 +111,7 @@ export function RelatedFixesSection({
                   ? 'text-blue-400'
                   : 'text-slate-400';
 
+            const thumbUrl = guide.photos?.[0]?.thumbnailUrl || guide.photos?.[0]?.url || '';
             return (
               <a
                 key={guide.id}
@@ -104,11 +121,29 @@ export function RelatedFixesSection({
                     return;
                   }
                   e.preventDefault();
+                  trackAnalyticsEvent(
+                    'recommendation_click',
+                    guide.id,
+                    guide.title,
+                    { placement, repairCategory: guide.category },
+                  );
                   onOpenGuide(guide);
                 }}
                 className="group flex flex-col justify-between gap-3 p-4 rounded-xl bg-[#0B0D10] border border-white/10 hover:border-white/25 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
               >
-                <div className="space-y-2 min-w-0">
+                <div className="space-y-2.5 min-w-0">
+                  {thumbUrl && (
+                    <div className="aspect-[16/9] w-full rounded-lg overflow-hidden bg-[#131720] border border-white/10">
+                      <MediaImage
+                        src={thumbUrl}
+                        alt={guide.title}
+                        loading="lazy"
+                        decoding="async"
+                        referrerPolicy="no-referrer"
+                        className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-200"
+                      />
+                    </div>
+                  )}
                   <div className="flex items-center justify-between gap-2 text-xs">
                     <span className={`font-medium truncate ${kickerColor}`}>
                       {reason}
@@ -125,8 +160,16 @@ export function RelatedFixesSection({
                     {guide.title}
                   </h3>
 
+                  {guide.summary && (
+                    <p className="text-xs text-slate-400 line-clamp-2 leading-relaxed">
+                      {guide.summary}
+                    </p>
+                  )}
+
                   <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-400">
-                    <span className="truncate max-w-full">{vehicleLabel}</span>
+                    <span className="truncate max-w-full">
+                      {item.compatibilityLabel || vehicleLabel}
+                    </span>
                     {dtcCodes.length > 0 && (
                       <>
                         <span aria-hidden="true">·</span>

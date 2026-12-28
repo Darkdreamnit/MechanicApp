@@ -31,12 +31,15 @@ import {
   PROBLEM_SEVERITIES,
   type ProblemCategory,
   type ProblemSeverity,
+  type RepairGuide,
   type SiteSettings,
   SYMPTOM_TAGS,
   type SymptomTag,
   type Vehicle,
   type WalletSavingsSummary,
 } from '../types/repair';
+import { RelatedFixesSection } from './RelatedFixesSection';
+import { getRelatedGuidesForContext } from '../utils/relatedGuides';
 import {
   findMatchingCatalogVehicles,
   formatVehicleTitle,
@@ -93,6 +96,8 @@ interface VehicleLookupViewProps {
   isSignedIn: boolean;
   allowCommunityVehicles: boolean;
   siteSettings?: SiteSettings | null;
+  guides?: RepairGuide[];
+  onOpenGuide?: (guide: RepairGuide) => void;
 }
 
 export function VehicleLookupView({
@@ -118,6 +123,8 @@ export function VehicleLookupView({
   isSignedIn,
   allowCommunityVehicles,
   siteSettings,
+  guides = [],
+  onOpenGuide,
 }: VehicleLookupViewProps) {
   const { activeTheme, isManagedThemeActive } = useThemeManager();
   const [searchQuery, setSearchQuery] = useState('');
@@ -1380,6 +1387,26 @@ export function VehicleLookupView({
             </>
           ) : null}
         </section>
+
+        {selectedVehicle && onOpenGuide && guides.length > 0 && (() => {
+          const vehicleRecs = getRelatedGuidesForContext({
+            guides,
+            vehicles,
+            problems,
+            targetVehicle: selectedVehicle,
+            limit: 6,
+          });
+          if (vehicleRecs.length === 0) return null;
+          return (
+            <RelatedFixesSection
+              heading="More Repairs for Your Vehicle"
+              subtitle={`Recommended guides matched to ${formatVehicleTitle(selectedVehicle)} and related platforms.`}
+              matches={vehicleRecs}
+              onOpenGuide={onOpenGuide}
+              placement="vehicle_profile"
+            />
+          );
+        })()}
       </div>
       )}
 

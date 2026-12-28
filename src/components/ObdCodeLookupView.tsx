@@ -840,6 +840,7 @@ export function ObdCodeLookupView({
       {/* Related Fixes & Next-Step Diagnostic Flow */}
       {onOpenGuide && (relatedMatches.length > 0 || Boolean(activeDtcToken)) && (
         <RelatedFixesSection
+          placement="obd_code"
           heading={
             activeDtcToken
               ? `Related Fixes & Next Steps for ${activeDtcToken}`

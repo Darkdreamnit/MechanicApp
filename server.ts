@@ -6,6 +6,8 @@ import path from 'path';
 import net from 'net';
 import { createServer as createViteServer } from 'vite';
 import { registerGuideWriterRoutes } from './serverGuideWriter.ts';
+import { registerPhotoAssistantRoutes } from './serverPhotoAssistant.ts';
+import { registerTipsCreatorRoutes } from './serverTipsCreator.ts';
 
 const MAX_LEGACY_UPLOAD_BYTES = 5 * 1024 * 1024;
 const UPSTREAM_TIMEOUT_MS = 8000;
@@ -1079,6 +1081,8 @@ async function startServer() {
     }
   };
   registerGuideWriterRoutes(app, requireAdmin);
+  registerPhotoAssistantRoutes(app, verifyFirebaseToken);
+  registerTipsCreatorRoutes(app, requireAdmin);
 
   app.use(express.json({ limit: '64kb' }));
 

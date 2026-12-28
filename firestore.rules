@@ -2563,26 +2563,36 @@ service cloud.firestore {
         data.keys().hasOnly([
           'id', 'slug', 'title', 'category', 'summary', 'body', 'imageUrl',
           'readingMinutes', 'authorId', 'authorName', 'published', 'featured',
+          'tags', 'imageAlt', 'imageCaption', 'seoTitle', 'metaDescription',
+          'primaryKeyword', 'secondaryKeywords', 'faqsJson', 'publicationStatus',
+          'scheduledFor', 'publishedAt', 'seoScore',
           'createdAt', 'updatedAt'
         ]) &&
         isValidId(data.id) &&
         data.slug is string && data.slug.size() >= 2 && data.slug.size() <= 120 &&
         data.slug.matches('^[a-z0-9-]+$') &&
         data.title is string && data.title.size() >= 4 && data.title.size() <= 160 &&
-        data.category in [
-          'Beginner Mechanic Tips', 'Car Maintenance', 'Engine Knowledge',
-          'Electrical Systems', 'Brake Systems', 'Automotive Diagnostics',
-          'Buying and Selling Vehicles', 'Saving Money on Repairs',
-          'Automotive Tools', 'Common Mechanical Problems'
-        ] &&
+        data.category is string && data.category.size() >= 2 && data.category.size() <= 60 &&
         data.summary is string && data.summary.size() <= 320 &&
-        data.body is string && data.body.size() >= 20 && data.body.size() <= 25000 &&
+        data.body is string && data.body.size() >= 20 && data.body.size() <= 45000 &&
         isSafeMediaUrl(data.imageUrl) &&
         data.readingMinutes is int && data.readingMinutes >= 1 && data.readingMinutes <= 60 &&
         isValidId(data.authorId) &&
         data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 50 &&
         data.published is bool &&
         data.featured is bool &&
+        (!('tags' in data) || (data.tags is list && data.tags.size() <= 20)) &&
+        (!('imageAlt' in data) || (data.imageAlt is string && data.imageAlt.size() <= 240)) &&
+        (!('imageCaption' in data) || (data.imageCaption is string && data.imageCaption.size() <= 240)) &&
+        (!('seoTitle' in data) || (data.seoTitle is string && data.seoTitle.size() <= 160)) &&
+        (!('metaDescription' in data) || (data.metaDescription is string && data.metaDescription.size() <= 320)) &&
+        (!('primaryKeyword' in data) || (data.primaryKeyword is string && data.primaryKeyword.size() <= 100)) &&
+        (!('secondaryKeywords' in data) || (data.secondaryKeywords is list && data.secondaryKeywords.size() <= 15)) &&
+        (!('faqsJson' in data) || (data.faqsJson is string && data.faqsJson.size() <= 12000)) &&
+        (!('publicationStatus' in data) || data.publicationStatus in ['draft', 'published', 'scheduled']) &&
+        (!('scheduledFor' in data) || (data.scheduledFor is string && data.scheduledFor.size() <= 60)) &&
+        (!('publishedAt' in data) || (data.publishedAt is string && data.publishedAt.size() <= 60)) &&
+        (!('seoScore' in data) || (data.seoScore is int && data.seoScore >= 0 && data.seoScore <= 100)) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
     }
@@ -2788,11 +2798,20 @@ service cloud.firestore {
     // 35. Privacy-Safe Platform Analytics Events (bounded create, admin read)
     function isValidAnalyticsEvent(data) {
       return data.keys().hasAll(['id', 'eventType', 'targetId', 'label', 'createdAt']) &&
-        data.keys().hasOnly(['id', 'eventType', 'targetId', 'label', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'eventType', 'targetId', 'label', 'metaJson', 'createdAt']) &&
         isValidId(data.id) &&
-        data.eventType in ['guide_view', 'article_view', 'search', 'page_view'] &&
+        data.eventType in [
+          'guide_view', 'article_view', 'search', 'search_click', 'search_zero',
+          'page_view', 'diagnostic_view', 'obd_view',
+          'recommendation_impression', 'recommendation_click',
+          'photo_analysis_start', 'photo_analysis_ok', 'photo_analysis_fail',
+          'guide_helpful_yes', 'guide_helpful_no', 'guide_complete',
+          'signup', 'vehicle_add', 'bookmark', 'ai_guide_gen', 'ai_guide_edit',
+          'affiliate_click'
+        ] &&
         data.targetId is string && data.targetId.size() <= 140 &&
         data.label is string && data.label.size() >= 1 && data.label.size() <= 160 &&
+        (!('metaJson' in data) || (data.metaJson is string && data.metaJson.size() <= 1200)) &&
         data.createdAt is timestamp;
     }
 
@@ -3427,6 +3446,122 @@ service cloud.firestore {
         incoming().updatedBy == request.auth.uid &&
         incoming().updatedAt == request.time;
       allow delete: if isAdmin() && isValidId(pageId);
+    }
+
+    // 57. Helpful Guide Feedback Votes (deterministic ID prevents duplicates; admin reads aggregate)
+    function isValidGuideFeedbackVote(data) {
+      return data.keys().hasAll(['id', 'guideId', 'guideTitle', 'voterKey', 'isAnonymous', 'helpful', 'reasons', 'comment', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'guideId', 'guideTitle', 'voterKey', 'userId', 'isAnonymous', 'helpful', 'reasons', 'comment', 'createdAt', 'updatedAt']) &&
+        data.id is string && data.id.size() >= 4 && data.id.size() <= 200 &&
+        isValidId(data.guideId) &&
+        data.guideTitle is string && data.guideTitle.size() <= 180 &&
+        data.voterKey is string && data.voterKey.size() >= 4 && data.voterKey.size() <= 140 &&
+        data.isAnonymous is bool &&
+        (!('userId' in data) || (data.userId is string && data.userId.size() <= 128)) &&
+        data.helpful is bool &&
+        data.reasons is list && data.reasons.size() <= 10 &&
+        data.comment is string && data.comment.size() <= 1000 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    match /guide_feedback_votes/{voteId} {
+      allow get: if isAdmin() ||
+        (isSignedIn() && resource != null && resource.data.userId == request.auth.uid);
+      allow list: if isAdmin();
+      allow create: if isValidGuideFeedbackVote(incoming()) &&
+        incoming().id == voteId &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        (
+          (incoming().isAnonymous == true && !('userId' in incoming())) ||
+          (isSignedIn() && incoming().isAnonymous == false && incoming().userId == request.auth.uid && incoming().voterKey == request.auth.uid)
+        );
+      allow update: if isValidGuideFeedbackVote(incoming()) &&
+        incoming().id == voteId &&
+        incoming().guideId == resource.data.guideId &&
+        incoming().voterKey == resource.data.voterKey &&
+        incoming().createdAt == resource.data.createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          (isSignedIn() && resource.data.userId == request.auth.uid && incoming().userId == request.auth.uid) ||
+          (resource.data.isAnonymous == true && incoming().isAnonymous == true && !('userId' in incoming()))
+        );
+      allow delete: if isAdmin();
+    }
+
+    // 58. AI Photo Assistant Analysis History (owner read/write/delete, admin read counts)
+    function isValidPhotoAnalysis(data) {
+      return data.keys().hasAll(['id', 'userId', 'vehicleId', 'vehicleLabel', 'userNotes', 'imageUrl', 'imageMimeType', 'resultJson', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'userId', 'vehicleId', 'vehicleLabel', 'userNotes', 'imageUrl', 'imageMimeType', 'resultJson', 'createdAt']) &&
+        isValidId(data.id) &&
+        isValidId(data.userId) &&
+        data.vehicleId is string && data.vehicleId.size() <= 128 &&
+        data.vehicleLabel is string && data.vehicleLabel.size() <= 160 &&
+        data.userNotes is string && data.userNotes.size() <= 1000 &&
+        data.imageUrl is string && data.imageUrl.size() <= 2000 &&
+        data.imageMimeType in ['image/jpeg', 'image/png', 'image/webp'] &&
+        data.resultJson is string && data.resultJson.size() >= 2 && data.resultJson.size() <= 40000 &&
+        data.createdAt is timestamp;
+    }
+
+    match /photo_analyses/{analysisId} {
+      allow get: if isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
+      allow list: if isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
+      allow create: if isSignedIn() &&
+        isValidId(analysisId) &&
+        isValidPhotoAnalysis(incoming()) &&
+        incoming().id == analysisId &&
+        incoming().userId == request.auth.uid &&
+        incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
+    }
+
+    // 59. AI Photo Assistant Global Config (public read, admin write)
+    function isValidPhotoAssistantConfig(data) {
+      return data.keys().hasAll(['enabled', 'maxImageSizeMb', 'dailyLimitGuest', 'dailyLimitFreeUser', 'dailyLimitPremiumUser', 'accessMode', 'requireVehicle', 'updatedBy', 'updatedAt']) &&
+        data.keys().hasOnly(['enabled', 'maxImageSizeMb', 'dailyLimitGuest', 'dailyLimitFreeUser', 'dailyLimitPremiumUser', 'accessMode', 'requireVehicle', 'updatedBy', 'updatedAt']) &&
+        data.enabled is bool &&
+        data.maxImageSizeMb is number && data.maxImageSizeMb >= 1 && data.maxImageSizeMb <= 10 &&
+        data.dailyLimitGuest is int && data.dailyLimitGuest >= 0 && data.dailyLimitGuest <= 200 &&
+        data.dailyLimitFreeUser is int && data.dailyLimitFreeUser >= 0 && data.dailyLimitFreeUser <= 500 &&
+        data.dailyLimitPremiumUser is int && data.dailyLimitPremiumUser >= 0 && data.dailyLimitPremiumUser <= 2000 &&
+        data.accessMode in ['all', 'registered', 'premium'] &&
+        data.requireVehicle is bool &&
+        isValidId(data.updatedBy) &&
+        data.updatedAt is timestamp;
+    }
+
+    match /photo_assistant_config/{docId} {
+      allow get: if docId == 'global';
+      allow list: if false;
+      allow create, update: if isAdmin() &&
+        docId == 'global' &&
+        isValidPhotoAssistantConfig(incoming()) &&
+        incoming().updatedBy == request.auth.uid &&
+        incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    // 60. Article Creator Custom Categories Config (public read, admin write)
+    function isValidArticleCreatorConfig(data) {
+      return data.keys().hasAll(['customCategories', 'updatedBy', 'updatedAt']) &&
+        data.keys().hasOnly(['customCategories', 'updatedBy', 'updatedAt']) &&
+        data.customCategories is list && data.customCategories.size() <= 30 &&
+        isValidId(data.updatedBy) &&
+        data.updatedAt is timestamp;
+    }
+
+    match /article_creator_config/{docId} {
+      allow get: if docId == 'global';
+      allow list: if false;
+      allow create, update: if isAdmin() &&
+        docId == 'global' &&
+        isValidArticleCreatorConfig(incoming()) &&
+        incoming().updatedBy == request.auth.uid &&
+        incoming().updatedAt == request.time;
+      allow delete: if false;
     }
   }
 }
