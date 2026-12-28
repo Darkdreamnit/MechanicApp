@@ -90,7 +90,7 @@ Grab a tire gauge and a clean rag, park on flat ground, and run down this list i
 
 ## Turn Small Finds Into Simple Fixes
 
-If something looks off, snap a quick photo before wiping anything away. You can log reminders in the [Maintenance Planner](/maintenance) or upload a clear photo to the [AI Photo Assistant](/photo-assistant) if you spot an unfamiliar component under the hood.
+If something looks off, snap a quick photo before wiping anything away. Review our [fluid check basics](/tips/fluid-check-basics-oil-coolant-brake-fluid) and [tire care guide](/tips/tire-care-made-simple-pressure-rotation-tread) whenever a reading looks borderline, log reminders in the [Maintenance Planner](/maintenance), or upload a clear photo to the [AI Photo Assistant](/photo-assistant) if you spot an unfamiliar component under the hood.
 
 ## Final Thoughts
 
@@ -143,7 +143,7 @@ Drivers rarely forget oil changes, yet brake fluid, coolant, and transmission fl
 
 ## Fix Small Problems Before They Stack
 
-One worn suspension bushing puts extra load on tires, shocks, and tie rods. One weak ignition coil makes the engine work harder and risks damaging the catalytic converter. Handling minor noises early prevents the dreaded repair snowball. Track upcoming checks in the [Maintenance Planner](/maintenance) and inspect warning codes early with the [OBD2 Code Lookup](/obd-codes).
+One worn suspension bushing puts extra load on tires, shocks, and tie rods. One weak ignition coil makes the engine work harder and risks damaging the catalytic converter. Handling minor noises early prevents the dreaded repair snowball—start with the [monthly car checklist](/tips/10-things-every-car-owner-should-check-once-a-month) and our guide to [common car noises](/tips/why-cars-squeak-rattle-hum-urgent-vs-normal). Track upcoming checks in the [Maintenance Planner](/maintenance) and inspect warning codes early with the [OBD2 Code Lookup](/obd-codes).
 
 ## Keep It Clean Underneath
 
@@ -210,7 +210,7 @@ High mileage is usually earned one unhurried morning at a time. Treat the car st
 
 ### When Top-Offs Are Not Enough
 
-If you keep adding oil or coolant every couple of weeks, topping off only masks the symptom. Check our [Diagnostic Center](/diagnostics) to trace common leaks and log every top-off inside your [Maintenance Planner](/maintenance) so you can spot patterns clearly.
+If you keep adding oil or coolant every couple of weeks, topping off only masks the symptom. Check our [Diagnostic Center](/diagnostics) to trace common leaks, read how to protect your cooling system in our [summer heat care guide](/tips/summer-heat-car-care-cooling-ac-battery), and log every top-off inside your [Maintenance Planner](/maintenance) so you can spot patterns clearly.
 
 ## Final Thoughts
 
@@ -269,7 +269,7 @@ Both matter. Rubber belts, brake fluid, and coolant age with the calendar even w
 - **Is there a visible measurement or symptom (like pad thickness in millimeters or a failed test)?**
 - **Can I prioritize safety items today and schedule wear items next month?**
 
-Good shops welcome clear, calm questions—and tracking past work in the [Maintenance Planner](/maintenance) keeps you from paying twice for the same filter or fluid.
+Good shops welcome clear, calm questions—and tracking past work in the [Maintenance Planner](/maintenance) keeps you from paying twice for the same filter or fluid. Pair this schedule with our [tips for lowering repair bills](/tips/smart-ways-to-lower-car-repair-bills) and [easy under-an-hour DIY jobs](/tips/easy-diy-car-jobs-under-an-hour) to cut annual upkeep even further.
 
 ## Final Thoughts
 
@@ -318,7 +318,7 @@ You never have to guess at the service counter. Follow the factory schedule, pri
 
 ## Keep Receipts and Take One Quick Photo
 
-Take a picture of the old setup before unclipping anything so reassembly takes zero guesswork. Need help picking a reliable tool set first? Browse our [Parts & Tools Center](/parts-tools) or step-by-step walk-throughs in the [Repair Guides Library](/guides).
+Take a picture of the old setup before unclipping anything so reassembly takes zero guesswork. Before raising the car or buying sockets, review our [safe jacking and lifting rules](/tips/safe-jacking-and-lifting-rules-for-diy-drivers) and [essential starter tool kit](/tips/essential-starter-tool-kit-for-car-owners). You can also browse recommendations in the [Parts & Tools Center](/parts-tools) or step-by-step walk-throughs in the [Repair Guides Library](/guides).
 
 ## Final Thoughts
 
@@ -369,7 +369,7 @@ Bright overhead LED strips combined with a rechargeable magnetic work light let 
 
 ## The Magnetic Tray Rule
 
-Never balance removed bolts on the windshield cowl or radiator support. Drop every fastener into a magnetic dish in the order it comes off. Browse everyday essentials in the [Parts & Tools Center](/parts-tools).
+Never balance removed bolts on the windshield cowl or radiator support. Drop every fastener into a magnetic dish in the order it comes off. Follow our [safe jacking and lifting rules](/tips/safe-jacking-and-lifting-rules-for-diy-drivers) every time you work underneath, pick reliable gear from the [essential starter tool kit guide](/tips/essential-starter-tool-kit-for-car-owners), and browse everyday essentials in the [Parts & Tools Center](/parts-tools).
 
 ## Final Thoughts
 
@@ -427,7 +427,7 @@ Cold mornings get the blame, but **summer heat** does much of the quiet damage i
 
 ## Watch for Early Warning Signs
 
-Slow cranking, flickering cabin lights on startup, or a battery case older than four years are clear hints to get a quick free load test at a parts store—or check related charging symptoms inside the [Diagnostic Center](/diagnostics).
+Slow cranking, flickering cabin lights on startup, or a battery case older than four years are clear hints to get a quick free load test at a parts store—or check related charging symptoms inside the [Diagnostic Center](/diagnostics). For seasonal prep, see our [winter car prep checklist](/tips/winter-car-prep-checklist-cold-starts-tires-emergency-gear) and [summer heat car care guide](/tips/summer-heat-car-care-cooling-ac-battery).
 
 ## Final Thoughts
 
@@ -481,7 +481,7 @@ Open the driver’s door and look for the yellow-and-white tire loading placard.
 
 ## Simple Rotation Rhythm
 
-Pairing tire rotations with every oil change (or every 5,000–7,500 miles) is effortless to remember and keeps tread depth balanced across all four corners. Track dates inside your [Maintenance Planner](/maintenance).
+Pairing tire rotations with every oil change (or every 5,000–7,500 miles) is effortless to remember and keeps tread depth balanced across all four corners. Track dates inside your [Maintenance Planner](/maintenance), check how soft tires affect MPG in our [fuel-saving maintenance guide](/tips/car-maintenance-fixes-that-stop-wasting-fuel), and keep wet-weather grip sharp with our [rain and fog driving tips](/tips/how-to-drive-smoothly-in-rain-fog-and-slick-roads).
 
 ## Final Thoughts
 
@@ -534,7 +534,7 @@ Jackrabbit starts and last-second braking erase efficiency fast. Watching traffi
 
 ## Keep Highway Speed Sensible
 
-Aerodynamic drag rises steeply above 60–65 mph. Dropping from 78 mph to 70 mph rarely adds much trip time, yet you will see the fuel gauge stay noticeably happier.
+Aerodynamic drag rises steeply above 60–65 mph. Dropping from 78 mph to 70 mph rarely adds much trip time, yet you will see the fuel gauge stay noticeably happier. If mileage still feels off, rule out mechanical drag with our [fuel-wasting maintenance fixes guide](/tips/car-maintenance-fixes-that-stop-wasting-fuel), double-check cold PSI using our [tire care basics](/tips/tire-care-made-simple-pressure-rotation-tread), and track fuel-economy service items in the [Maintenance Planner](/maintenance).
 
 ## Final Thoughts
 
@@ -583,7 +583,7 @@ Smooth driving does not just save cash at the pump—it stretches brake pad life
 
 ## Scan Before Guessing
 
-If a check engine light accompanies lower mileage, pull stored trouble codes in the [OBD2 Code Lookup](/obd-codes) before replacing parts blindly.
+If a check engine light accompanies lower mileage, pull stored trouble codes in the [OBD2 Code Lookup](/obd-codes) before replacing parts blindly. You can also pair these checks with our [check engine light first steps](/tips/why-check-engine-light-turns-on-what-to-do-first) and [everyday MPG driving habits](/tips/everyday-driving-habits-that-improve-gas-mileage).
 
 ## Final Thoughts
 
@@ -632,6 +632,8 @@ Before blaming fuel prices alone, check tire pressure, watch engine temperature,
 - **Blasting over potholes and speed bumps:** Slowing down protects wheel rims, tires, alignments, and shock seals.
 - **Ignoring the first warning chirp or light:** Catching a problem early is almost always cheaper than waiting until it becomes loud.
 
+If you hear something unusual or spot an icon on the dash, check our [common car noises guide](/tips/why-cars-squeak-rattle-hum-urgent-vs-normal) and [dashboard warning lights guide](/tips/dashboard-warning-lights-explained-plain-english), or compare symptoms inside the [Diagnostic Center](/diagnostics).
+
 ## Final Thoughts
 
 Good mechanical empathy feels effortless once you notice it. Brake gently, come to full stops before shifting, keep a little buffer in the gas tank, and your car’s toughest parts will stay happy for years.`,
@@ -676,6 +678,8 @@ Good mechanical empathy feels effortless once you notice it. Brake gently, come 
 3. **Use low beams, never high beams in fog:** Low beams light the lane markers directly ahead instead of blinding you with glare.
 4. **Slow down before standing puddles:** Avoiding puddles is best; if unavoidable, drive smoothly straight through them.
 5. **Check wipers and defroster early:** Good tires and crisp wiper blades do more for rainy safety than anything else on the car.
+
+Before bad weather hits, check tread depth with our [tire care guide](/tips/tire-care-made-simple-pressure-rotation-tread), review the [winter car prep checklist](/tips/winter-car-prep-checklist-cold-starts-tires-emergency-gear), keep essentials stocked using our [car emergency kit guide](/tips/what-to-keep-in-your-car-emergency-kit), and inspect braking or traction symptoms early in the [Diagnostic Center](/diagnostics).
 
 ## Final Thoughts
 

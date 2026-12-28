@@ -783,44 +783,85 @@ export function syncDocumentSeo(state: RouteSeoState): void {
     canonicalPath = '/maintenance';
     robots = 'noindex, follow';
   } else if (tab === 'tips' && activeArticle) {
-    title = `${activeArticle.title} — ${siteName}`;
-    description = clampMetaDescription(activeArticle.summary);
+    title = `${activeArticle.seoTitle || activeArticle.title} — ${siteName}`;
+    description = clampMetaDescription(activeArticle.metaDescription || activeArticle.summary);
     canonicalPath = buildArticlePath(activeArticle.slug || activeArticle.id);
     ogType = 'article';
-    ogImageAlt = activeArticle.title;
+    ogImageAlt = activeArticle.imageAlt || activeArticle.title;
+    keywords = [
+      activeArticle.primaryKeyword || '',
+      ...(activeArticle.secondaryKeywords || []),
+      ...(activeArticle.tags || []),
+      activeArticle.category || '',
+    ]
+      .filter(Boolean)
+      .join(', ');
     if (activeArticle.imageUrl && /^https?:\/\//i.test(activeArticle.imageUrl)) {
       ogImage = activeArticle.imageUrl;
+    } else if (activeArticle.imageUrl && activeArticle.imageUrl.startsWith('/')) {
+      ogImage = `${SITE_ORIGIN}${activeArticle.imageUrl}`;
+    }
+    let parsedFaqs: Array<{ question: string; answer: string }> = [];
+    if (activeArticle.faqsJson) {
+      try {
+        const raw = JSON.parse(activeArticle.faqsJson);
+        if (Array.isArray(raw)) {
+          parsedFaqs = raw.filter(
+            (f): f is { question: string; answer: string } =>
+              Boolean(f && typeof f.question === 'string' && typeof f.answer === 'string'),
+          );
+        }
+      } catch {
+        parsedFaqs = [];
+      }
+    }
+    const graph: Array<Record<string, unknown>> = [
+      buildBreadcrumbList([
+        { name: 'Home', path: '/' },
+        { name: 'Automotive Tips', path: '/tips' },
+        { name: activeArticle.title, path: canonicalPath },
+      ]),
+      {
+        '@type': 'Article',
+        headline: activeArticle.title,
+        description,
+        articleSection: activeArticle.category || 'Automotive Tips',
+        ...(keywords ? { keywords } : {}),
+        url: `${SITE_ORIGIN}${canonicalPath}`,
+        ...(ogImage ? { image: ogImage } : {}),
+        author: {
+          '@type': 'Person',
+          name: activeArticle.authorName || siteName,
+        },
+        publisher: {
+          '@type': 'Organization',
+          name: siteName,
+          url: `${SITE_ORIGIN}/`,
+        },
+        datePublished: activeArticle.publishedAt || activeArticle.createdAt,
+        dateModified: activeArticle.updatedAt,
+      },
+    ];
+    if (parsedFaqs.length > 0) {
+      graph.push({
+        '@type': 'FAQPage',
+        mainEntity: parsedFaqs.map((f) => ({
+          '@type': 'Question',
+          name: f.question,
+          acceptedAnswer: {
+            '@type': 'Answer',
+            text: f.answer,
+          },
+        })),
+      });
     }
     jsonLd = {
       '@context': 'https://schema.org',
-      '@graph': [
-        buildBreadcrumbList([
-          { name: 'Home', path: '/' },
-          { name: 'Automotive Tips', path: '/tips' },
-          { name: activeArticle.title, path: canonicalPath },
-        ]),
-        {
-          '@type': 'Article',
-          headline: activeArticle.title,
-          description,
-          url: `${SITE_ORIGIN}${canonicalPath}`,
-          ...(ogImage ? { image: ogImage } : {}),
-          author: {
-            '@type': 'Person',
-            name: activeArticle.authorName || siteName,
-          },
-          publisher: {
-            '@type': 'Organization',
-            name: siteName,
-            url: `${SITE_ORIGIN}/`,
-          },
-          dateModified: activeArticle.updatedAt,
-        },
-      ],
+      '@graph': graph,
     };
   } else if (tab === 'tips') {
     title = `Automotive Tips, FAQ & Glossary — ${siteName}`;
-    description = 'Plain-English automotive education covering beginner mechanic tips, maintenance, diagnostics, FAQ answers, and glossary terms.';
+    description = 'Plain-English automotive education covering car care, maintenance tips, DIY guides, fuel economy, seasonal prep, safety, FAQ answers, and glossary terms.';
     canonicalPath = '/tips';
   } else if (tab === 'parts-tools') {
     title = `Parts & Tools Center — ${siteName}`;

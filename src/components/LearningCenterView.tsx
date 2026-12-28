@@ -12,6 +12,14 @@ import {
   BookOpen,
   HelpCircle,
   ShieldAlert,
+  ChevronRight,
+  Wrench,
+  Activity,
+  ScanLine,
+  Camera,
+  CalendarCheck,
+  MessageSquare,
+  Package,
 } from 'lucide-react';
 import {
   DIAGNOSTICS_IMAGE_PATH,
@@ -40,8 +48,153 @@ interface LearningCenterViewProps {
   loading?: boolean;
   initialSlug?: string | null;
   onSelectArticleSlug?: (slug: string | null) => void;
+  onNavigatePath?: (path: string) => void;
   isAdmin?: boolean;
   onOpenAdminArticles?: () => void;
+}
+
+interface ContextualToolLink {
+  href: string;
+  label: string;
+  description: string;
+  icon: 'maintenance' | 'diagnostics' | 'obd' | 'parts' | 'photo' | 'guides' | 'help';
+}
+
+const TOOL_CATALOG: Record<ContextualToolLink['icon'], ContextualToolLink> = {
+  maintenance: {
+    href: '/maintenance',
+    label: 'Maintenance Planner',
+    description: 'Log fluid changes, tire rotations, and upcoming service intervals.',
+    icon: 'maintenance',
+  },
+  diagnostics: {
+    href: '/diagnostics',
+    label: 'Diagnostic Center',
+    description: 'Narrow down noises, leaks, starting issues, and symptoms step by step.',
+    icon: 'diagnostics',
+  },
+  obd: {
+    href: '/obd-codes',
+    label: 'OBD2 Code Lookup',
+    description: 'Decode check engine trouble codes, severity, and likely causes.',
+    icon: 'obd',
+  },
+  parts: {
+    href: '/parts-tools',
+    label: 'Parts & Tools Center',
+    description: 'Browse dependable everyday hand tools, scanners, and maintenance gear.',
+    icon: 'parts',
+  },
+  photo: {
+    href: '/photo-assistant',
+    label: 'AI Photo Assistant',
+    description: 'Upload a photo of an under-hood part or leak to identify it quickly.',
+    icon: 'photo',
+  },
+  guides: {
+    href: '/guides',
+    label: 'Repair Guides Library',
+    description: 'Step-by-step vehicle repair walk-throughs written by experienced DIYers.',
+    icon: 'guides',
+  },
+  help: {
+    href: '/needs-help',
+    label: 'Ask the Community',
+    description: 'Post a symptom or question and get practical feedback from fellow owners.',
+    icon: 'help',
+  },
+};
+
+function getContextualToolLinks(article: Article): ContextualToolLink[] {
+  const hay = `${article.category} ${(article.tags || []).join(' ')} ${article.title}`.toLowerCase();
+  const picks: ContextualToolLink['icon'][] = [];
+  const add = (k: ContextualToolLink['icon']) => {
+    if (!picks.includes(k)) picks.push(k);
+  };
+
+  if (/obd|check engine|warning light|dashboard|code|misfire/.test(hay)) {
+    add('obd');
+    add('diagnostics');
+    add('photo');
+  } else if (/noise|squeak|rattle|hum|battery|cool|overheat|trouble|problem|brake/.test(hay)) {
+    add('diagnostics');
+    add('guides');
+    add('obd');
+  } else if (/tool|garage|jack|lift|diy|emergency|kit|filter|wiper/.test(hay)) {
+    add('parts');
+    add('guides');
+    add('photo');
+  } else if (/fluid|oil|tire|schedule|winter|summer|season|mileage|fuel|mpg|save|money|used car/.test(hay)) {
+    add('maintenance');
+    add('diagnostics');
+    add('guides');
+  } else if (/wash|detail|clean|interior|paint/.test(hay)) {
+    add('parts');
+    add('maintenance');
+    add('guides');
+  }
+
+  for (const fallback of ['maintenance', 'diagnostics', 'guides', 'help'] as const) {
+    if (picks.length >= 3) break;
+    add(fallback);
+  }
+  return picks.slice(0, 3).map((k) => TOOL_CATALOG[k]);
+}
+
+function renderToolIcon(icon: ContextualToolLink['icon']) {
+  const cls = 'w-4 h-4 text-orange-600 dark:text-orange-400 shrink-0';
+  switch (icon) {
+    case 'maintenance':
+      return <CalendarCheck className={cls} />;
+    case 'diagnostics':
+      return <Activity className={cls} />;
+    case 'obd':
+      return <ScanLine className={cls} />;
+    case 'parts':
+      return <Package className={cls} />;
+    case 'photo':
+      return <Camera className={cls} />;
+    case 'guides':
+      return <Wrench className={cls} />;
+    case 'help':
+      return <MessageSquare className={cls} />;
+  }
+}
+
+function getRelatedArticles(active: Article, all: Article[], limit = 3): Article[] {
+  const others = all.filter((a) => a.id !== active.id);
+  const activeCat = (active.category || '').trim().toLowerCase();
+  const activeTokens = new Set(
+    [
+      ...(active.tags || []),
+      ...(active.secondaryKeywords || []),
+      active.primaryKeyword || '',
+      active.title,
+    ]
+      .join(' ')
+      .toLowerCase()
+      .split(/[^a-z0-9]+/)
+      .filter((w) => w.length >= 4),
+  );
+
+  return others
+    .map((candidate) => {
+      let score = 0;
+      if ((candidate.category || '').trim().toLowerCase() === activeCat) score += 10;
+      const candText = `${candidate.category} ${(candidate.tags || []).join(' ')} ${candidate.primaryKeyword || ''} ${candidate.title}`.toLowerCase();
+      for (const token of activeTokens) {
+        if (candText.includes(token)) score += 1;
+      }
+      if (candidate.featured) score += 0.5;
+      return { candidate, score };
+    })
+    .sort((a, b) => b.score - a.score)
+    .slice(0, limit)
+    .map((row) => row.candidate);
+}
+
+function isPlainLeftClick(e: React.MouseEvent<HTMLAnchorElement>): boolean {
+  return e.button === 0 && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey;
 }
 
 const FALLBACK_IMAGES = [
@@ -57,6 +210,7 @@ export function LearningCenterView({
   loading = false,
   initialSlug = null,
   onSelectArticleSlug,
+  onNavigatePath,
   isAdmin = false,
   onOpenAdminArticles,
 }: LearningCenterViewProps) {
@@ -221,6 +375,29 @@ export function LearningCenterView({
     }
   };
 
+  const handleArticleAnchorClick = (slug: string) => (e: React.MouseEvent<HTMLAnchorElement>) => {
+    if (!isPlainLeftClick(e)) return;
+    e.preventDefault();
+    if (onSelectArticleSlug) {
+      onSelectArticleSlug(slug);
+    } else if (onNavigatePath) {
+      onNavigatePath(`/tips/${encodeURIComponent(slug)}`);
+    }
+  };
+
+  const handlePathAnchorClick = (href: string) => (e: React.MouseEvent<HTMLAnchorElement>) => {
+    if (!isPlainLeftClick(e)) return;
+    if (href === '/tips' && onSelectArticleSlug) {
+      e.preventDefault();
+      onSelectArticleSlug(null);
+      return;
+    }
+    if (onNavigatePath) {
+      e.preventDefault();
+      onNavigatePath(href);
+    }
+  };
+
   if (activeArticle) {
     const blocks = parseArticleBlocks(activeArticle.body);
     const toc = blocks.filter(
@@ -228,22 +405,56 @@ export function LearningCenterView({
     );
     const faqs = safeParseFaqs(activeArticle.faqsJson);
     const isSaved = bookmarkedIds.includes(activeArticle.id);
-    const related = articles
-      .filter((a) => a.id !== activeArticle.id && a.category === activeArticle.category)
-      .slice(0, 3);
+    const related = getRelatedArticles(activeArticle, articles, 3);
+    const toolLinks = getContextualToolLinks(activeArticle);
     const imageSrc =
       activeArticle.imageUrl || FALLBACK_IMAGES[Math.abs(activeArticle.title.length) % FALLBACK_IMAGES.length];
 
     return (
       <div className="max-w-5xl mx-auto px-4 sm:px-6 py-8">
-        <button
-          type="button"
-          onClick={() => onSelectArticleSlug?.(null)}
-          className="inline-flex items-center gap-2 min-h-[40px] text-sm font-medium text-slate-600 dark:text-slate-300 hover:text-orange-600 dark:hover:text-orange-400 transition-colors mb-6 cursor-pointer"
+        <nav aria-label="Breadcrumb" className="mb-4 flex flex-wrap items-center gap-1.5 text-xs sm:text-sm text-slate-500 dark:text-slate-400">
+          <a
+            href="/"
+            onClick={handlePathAnchorClick('/')}
+            className="hover:text-orange-600 dark:hover:text-orange-400 transition-colors"
+          >
+            Home
+          </a>
+          <ChevronRight className="w-3.5 h-3.5 shrink-0 opacity-60" aria-hidden="true" />
+          <a
+            href="/tips"
+            onClick={handlePathAnchorClick('/tips')}
+            className="hover:text-orange-600 dark:hover:text-orange-400 transition-colors"
+          >
+            Automotive Tips
+          </a>
+          <ChevronRight className="w-3.5 h-3.5 shrink-0 opacity-60" aria-hidden="true" />
+          <a
+            href="/tips"
+            onClick={(e) => {
+              if (!isPlainLeftClick(e)) return;
+              e.preventDefault();
+              setSelectedCategory(activeArticle.category);
+              onSelectArticleSlug?.(null);
+            }}
+            className="hover:text-orange-600 dark:hover:text-orange-400 transition-colors"
+          >
+            {activeArticle.category}
+          </a>
+          <ChevronRight className="w-3.5 h-3.5 shrink-0 opacity-60" aria-hidden="true" />
+          <span className="text-slate-800 dark:text-slate-200 font-medium truncate max-w-[240px] sm:max-w-md" aria-current="page">
+            {activeArticle.title}
+          </span>
+        </nav>
+
+        <a
+          href="/tips"
+          onClick={handlePathAnchorClick('/tips')}
+          className="inline-flex items-center gap-2 min-h-[40px] text-sm font-medium text-slate-600 dark:text-slate-300 hover:text-orange-600 dark:hover:text-orange-400 transition-colors mb-5"
         >
           <ArrowLeft className="w-4 h-4" />
           Back to Automotive Tips
-        </button>
+        </a>
 
         <article className="bg-white dark:bg-[#131720] border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden shadow-sm">
           <div className="aspect-[21/9] w-full bg-slate-100 dark:bg-[#0B0D10] overflow-hidden relative">
@@ -323,7 +534,11 @@ export function LearningCenterView({
                 {activeArticle.summary}
               </p>
 
-              <ArticleMarkdownBody body={activeArticle.body} faqs={faqs} />
+              <ArticleMarkdownBody
+                body={activeArticle.body}
+                faqs={faqs}
+                onNavigatePath={onNavigatePath}
+              />
 
               {activeArticle.tags && activeArticle.tags.length > 0 && (
                 <div className="pt-4 border-t border-slate-200 dark:border-slate-800 flex flex-wrap items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
@@ -363,30 +578,60 @@ export function LearningCenterView({
           </div>
         </article>
 
+        <section className="mt-10">
+          <h2 className="font-display text-xl font-bold text-slate-900 dark:text-white mb-4">
+            Helpful Tools &amp; Next Steps
+          </h2>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            {toolLinks.map((tool) => (
+              <a
+                key={tool.href}
+                href={tool.href}
+                onClick={handlePathAnchorClick(tool.href)}
+                className="group bg-white dark:bg-[#131720] border border-slate-200 dark:border-slate-800 hover:border-orange-500/50 rounded-xl p-4 transition-colors block"
+              >
+                <div className="flex items-center gap-2 mb-1.5">
+                  {renderToolIcon(tool.icon)}
+                  <span className="font-semibold text-slate-900 dark:text-white group-hover:text-orange-600 dark:group-hover:text-orange-400 transition-colors">
+                    {tool.label}
+                  </span>
+                </div>
+                <p className="text-sm text-slate-600 dark:text-slate-400 leading-snug">
+                  {tool.description}
+                </p>
+              </a>
+            ))}
+          </div>
+        </section>
+
         {related.length > 0 && (
           <section className="mt-10">
             <h2 className="font-display text-xl font-bold text-slate-900 dark:text-white mb-4">
-              More in {activeArticle.category}
+              Related Automotive Tips
             </h2>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-              {related.map((item) => (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => onSelectArticleSlug?.(item.slug || item.id)}
-                  className="text-left bg-white dark:bg-[#131720] border border-slate-200 dark:border-slate-800 hover:border-orange-500/50 rounded-xl p-4 transition-colors cursor-pointer"
-                >
-                  <p className="text-xs font-medium text-orange-600 dark:text-orange-400 mb-1">
-                    {item.readingMinutes} min read
-                  </p>
-                  <p className="font-semibold text-slate-900 dark:text-white leading-snug mb-1.5">
-                    {item.title}
-                  </p>
-                  <p className="text-sm text-slate-600 dark:text-slate-400 line-clamp-2">
-                    {item.summary}
-                  </p>
-                </button>
-              ))}
+              {related.map((item) => {
+                const itemSlug = item.slug || item.id;
+                const itemHref = `/tips/${encodeURIComponent(itemSlug)}`;
+                return (
+                  <a
+                    key={item.id}
+                    href={itemHref}
+                    onClick={handleArticleAnchorClick(itemSlug)}
+                    className="group text-left bg-white dark:bg-[#131720] border border-slate-200 dark:border-slate-800 hover:border-orange-500/50 rounded-xl p-4 transition-colors block"
+                  >
+                    <p className="text-xs font-medium text-orange-600 dark:text-orange-400 mb-1">
+                      {item.category} · {item.readingMinutes} min read
+                    </p>
+                    <p className="font-semibold text-slate-900 dark:text-white group-hover:text-orange-600 dark:group-hover:text-orange-400 transition-colors leading-snug mb-1.5">
+                      {item.title}
+                    </p>
+                    <p className="text-sm text-slate-600 dark:text-slate-400 line-clamp-2">
+                      {item.summary}
+                    </p>
+                  </a>
+                );
+              })}
             </div>
           </section>
         )}
@@ -636,22 +881,24 @@ export function LearningCenterView({
             const renderArticleCard = (article: Article, idx: number) => {
               const isSaved = bookmarkedIds.includes(article.id);
               const imageSrc = article.imageUrl || FALLBACK_IMAGES[idx % FALLBACK_IMAGES.length];
+              const articleSlug = article.slug || article.id;
+              const articleHref = `/tips/${encodeURIComponent(articleSlug)}`;
               return (
                 <article
                   key={article.id}
                   className="group bg-white dark:bg-[#131720] border border-slate-200 dark:border-slate-800 hover:border-orange-500/50 rounded-2xl overflow-hidden flex flex-col transition-all duration-200 shadow-sm hover:shadow-md"
                 >
-                  <button
-                    type="button"
-                    onClick={() => onSelectArticleSlug?.(article.slug || article.id)}
-                    className="aspect-[16/10] w-full bg-slate-100 dark:bg-[#0B0D10] overflow-hidden cursor-pointer block"
+                  <a
+                    href={articleHref}
+                    onClick={handleArticleAnchorClick(articleSlug)}
+                    className="aspect-[16/10] w-full bg-slate-100 dark:bg-[#0B0D10] overflow-hidden block"
                   >
                     <MediaImage
                       src={imageSrc}
                       alt={article.imageAlt || article.title}
                       className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-300"
                     />
-                  </button>
+                  </a>
                   <div className="p-5 flex-1 flex flex-col">
                     <div className="flex items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400 mb-2">
                       <span className="font-semibold text-orange-600 dark:text-orange-400 truncate">
@@ -659,25 +906,25 @@ export function LearningCenterView({
                       </span>
                       <span className="tabular-nums whitespace-nowrap">{article.readingMinutes} min read</span>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => onSelectArticleSlug?.(article.slug || article.id)}
-                      className="text-left font-display text-lg font-bold text-slate-900 dark:text-white group-hover:text-orange-600 dark:group-hover:text-orange-400 transition-colors leading-snug mb-2 cursor-pointer"
+                    <a
+                      href={articleHref}
+                      onClick={handleArticleAnchorClick(articleSlug)}
+                      className="text-left font-display text-lg font-bold text-slate-900 dark:text-white group-hover:text-orange-600 dark:group-hover:text-orange-400 transition-colors leading-snug mb-2 block"
                     >
                       {article.title}
-                    </button>
+                    </a>
                     <p className="text-sm text-slate-600 dark:text-slate-400 line-clamp-3 leading-relaxed mb-4 flex-1">
                       {article.summary}
                     </p>
                     <div className="pt-3 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2">
-                      <button
-                        type="button"
-                        onClick={() => onSelectArticleSlug?.(article.slug || article.id)}
-                        className="inline-flex items-center gap-1 text-sm font-semibold text-slate-900 dark:text-white hover:text-orange-600 dark:hover:text-orange-400 cursor-pointer"
+                      <a
+                        href={articleHref}
+                        onClick={handleArticleAnchorClick(articleSlug)}
+                        className="inline-flex items-center gap-1 text-sm font-semibold text-slate-900 dark:text-white hover:text-orange-600 dark:hover:text-orange-400"
                       >
                         Read article
                         <ArrowRight className="w-4 h-4" />
-                      </button>
+                      </a>
                       <button
                         type="button"
                         aria-label={isSaved ? 'Remove bookmark' : 'Bookmark article'}

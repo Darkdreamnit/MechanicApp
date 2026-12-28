@@ -70,6 +70,8 @@ export const AUTOMOTIVE_TIPS_PART_2: Article[] = [
 - **Lubricate door weatherstripping lightly:** A thin wipe of silicone protectant prevents doors from freezing shut after sleet.
 - **Pack cold-weather basics:** Add a sturdy ice scraper, gloves, warm blanket, flashlight, compact shovel, and portable jump pack.
 
+Pair your seasonal prep with our [car battery longevity guide](/tips/simple-tricks-to-make-your-car-battery-last-longer), [tire care basics](/tips/tire-care-made-simple-pressure-rotation-tread), and [emergency kit checklist](/tips/what-to-keep-in-your-car-emergency-kit)—and log seasonal swaps in the [Maintenance Planner](/maintenance).
+
 ## Final Thoughts
 
 Winterizing takes less than an hour and buys serious peace of mind when the thermometer drops overnight.`,
@@ -114,6 +116,8 @@ Winterizing takes less than an hour and buys serious peace of mind when the ther
 3. **Replace a tired cabin air filter:** A fresh filter immediately boosts vent airflow without forcing the blower motor to strain.
 4. **Watch the battery:** Heat evaporates electrolyte faster and speeds internal wear—check hold-down clamps and terminals.
 5. **Avoid overfilling tires:** Hot pavement raises tire pressure naturally, so always adjust PSI when tires are cool in the morning.
+
+Before a long summer trip, review our [fluid check basics](/tips/fluid-check-basics-oil-coolant-brake-fluid) and [battery care guide](/tips/simple-tricks-to-make-your-car-battery-last-longer), and check cooling or overheating symptoms in the [Diagnostic Center](/diagnostics).
 
 ## Final Thoughts
 
@@ -169,9 +173,9 @@ Five minutes of cooling and filter checks before peak summer keeps road trips ca
 
 ## Common Amber Lights (Diagnose Calmly)
 
-- **Engine outline (MIL):** Scan stored DTCs inside the [OBD2 Code Lookup](/obd-codes).
-- **Exclamation inside tire shape (TPMS):** Check all cold tire pressures, including the spare if monitored.
-- **ABS / Traction icons:** Standard braking usually still works, though anti-lock assistance may be paused until repaired.
+- **Engine outline (MIL):** Scan stored DTCs inside the [OBD2 Code Lookup](/obd-codes) and follow our [check engine light first steps](/tips/why-check-engine-light-turns-on-what-to-do-first).
+- **Exclamation inside tire shape (TPMS):** Check all cold tire pressures, including the spare if monitored, using our [tire care guide](/tips/tire-care-made-simple-pressure-rotation-tread).
+- **ABS / Traction icons:** Standard braking usually still works, though anti-lock assistance may be paused until repaired—browse symptoms in the [Diagnostic Center](/diagnostics).
 
 ## Final Thoughts
 
@@ -222,7 +226,7 @@ Color first, symbol second. Knowing red from amber stops panic and helps you mak
 
 ## Secure It Safely
 
-Use a soft tote or Velcro-bottom trunk organizer so gear never slides around during sharp braking. For everyday tire and diagnostic tools worth keeping at home, check the [Parts & Tools Center](/parts-tools).
+Use a soft tote or Velcro-bottom trunk organizer so gear never slides around during sharp braking. For everyday tire and diagnostic tools worth keeping at home, check the [Parts & Tools Center](/parts-tools), pair this trunk kit with our [winter car prep checklist](/tips/winter-car-prep-checklist-cold-starts-tires-emergency-gear), and keep our [rain and fog driving tips](/tips/how-to-drive-smoothly-in-rain-fog-and-slick-roads) in mind when roadside visibility drops.
 
 ## Final Thoughts
 
@@ -269,6 +273,8 @@ Good preparedness feels invisible until the day a stranger—or you—needs a qu
 4. **Always use rated jack stands:** Raise the car with the floor jack, place stands squarely underneath, and lower the weight smoothly onto the stands.
 5. **Do the firm push test:** Before climbing underneath, give the fender a solid hip-check to confirm the car feels rock-solid.
 6. **Keep a removed wheel flat under the frame sill:** A simple secondary backup layer takes zero effort.
+
+Setting up a steady space first makes lifting far safer—see our [home garage setup guide](/tips/how-to-organize-a-clean-safe-home-garage-setup), stock dependable gear from the [Parts & Tools Center](/parts-tools), and follow step-by-step walk-throughs in the [Repair Guides Library](/guides).
 
 ## Final Thoughts
 
@@ -318,7 +324,7 @@ Two extra minutes setting chocks and stands properly guarantees you always walk 
 7. **Rechargeable magnetic LED light & magnetic parts dish.**
 8. **Nitrile gloves & safety glasses.**
 
-Explore curated recommendations inside our [Parts & Tools Center](/parts-tools) before you buy.
+Explore curated recommendations inside our [Parts & Tools Center](/parts-tools) before you buy, set up a clean workspace with our [home garage organization tips](/tips/how-to-organize-a-clean-safe-home-garage-setup), and put your new kit to work on [easy under-an-hour DIY jobs](/tips/easy-diy-car-jobs-under-an-hour).
 
 ## Final Thoughts
 
@@ -370,7 +376,7 @@ Start lean, buy solid basics, and pick up specialty tools only when a specific r
 
 ## Write Down Two Clues Before Calling a Shop
 
-Note **when** the noise happens (cold vs. warm, braking vs. coasting, turning left vs. right) and **where** it seems to come from. That cuts diagnostic time dramatically. You can also explore matching symptoms in the [Diagnostic Center](/diagnostics).
+Note **when** the noise happens (cold vs. warm, braking vs. coasting, turning left vs. right) and **where** it seems to come from. That cuts diagnostic time dramatically. You can explore matching symptoms in the [Diagnostic Center](/diagnostics), check related [warning light meanings](/tips/dashboard-warning-lights-explained-plain-english), or ask fellow owners in [Ask the Community](/needs-help) if a sound still has you stumped.
 
 ## Final Thoughts
 
@@ -418,7 +424,7 @@ Never crank up the radio to hide a brand-new grinding or clunking noise. Five mi
 
 ## Remember: Codes Diagnose Circuits, Not Shopping Lists
 
-A lean-fuel code rarely means "buy random sensors"—it often points to a simple split vacuum hose. Confirm the real cause first, or snap a photo of a suspicious hose using our [AI Photo Assistant](/photo-assistant).
+A lean-fuel code rarely means "buy random sensors"—it often points to a simple split vacuum hose. Confirm the real cause first, review our [dashboard warning lights guide](/tips/dashboard-warning-lights-explained-plain-english), check common symptoms in the [Diagnostic Center](/diagnostics), or snap a photo of a suspicious hose using our [AI Photo Assistant](/photo-assistant).
 
 ## Final Thoughts
 
@@ -464,6 +470,8 @@ Treat the check engine light like a helpful text message from your car. Read it 
 - **Fix root causes during bundled jobs:** If a timing belt or major cover is already coming off, ask whether replacing adjacent aging pulleys makes sense while labor is already open.
 - **Keep a small repair fund:** Setting aside even $50–$100 a month eliminates panic decisions when a battery or set of tires comes due.
 - **Maintain records religiously:** Documenting services in the [Maintenance Planner](/maintenance) stops duplicate work and raises resale value noticeably.
+
+Combine smart budgeting with our guide to [understanding maintenance schedules](/tips/understanding-maintenance-schedules-without-overpaying) and beginner-friendly [under-an-hour DIY car jobs](/tips/easy-diy-car-jobs-under-an-hour) to keep ownership costs predictable.
 
 ## Final Thoughts
 
@@ -511,6 +519,8 @@ Good car savings come from steady timing and calm decisions—never from skippin
 5. **Review service history:** Consistent receipts matter more than shiny tire dressing.
 6. **Book a pre-purchase inspection (PPI):** Let an independent mechanic inspect underneath on a lift before money changes hands.
 
+Bring a pocket scanner and run any stored codes through the [OBD2 Code Lookup](/obd-codes), inspect key levels with our [fluid check basics](/tips/fluid-check-basics-oil-coolant-brake-fluid), and compare any unfamiliar noises against our [common car noises guide](/tips/why-cars-squeak-rattle-hum-urgent-vs-normal).
+
 ## Final Thoughts
 
 There is always another used car next week. Walking away cleanly from a rushed or fuzzy deal is one of the smartest moves any buyer can make.`,
@@ -557,6 +567,8 @@ There is always another used car next week. Walking away cleanly from a rushed o
 5. **Wipe in straight lines:** Work cleanly from the roof down—save lower rocker panels for last.
 6. **Blot or glide dry with plush microfiber:** Skip rough bath towels or old t-shirts.
 
+Once the paint is spotless, keep the cockpit just as crisp with our [interior detailing basics guide](/tips/interior-detailing-basics-keep-cabin-looking-new), check wheel and tread condition using our [tire care guide](/tips/tire-care-made-simple-pressure-rotation-tread), and grab dependable towels and brushes from the [Parts & Tools Center](/parts-tools).
+
 ## Final Thoughts
 
 Good paint care takes the exact same time as rough scrubbing—it just lets soap and water do the heavy lifting while your finish stays glossy.`,
@@ -602,6 +614,8 @@ Good paint care takes the exact same time as rough scrubbing—it just lets soap
 4. **Spray cleaner onto the microfiber towel—not straight onto screens or buttons** so moisture never drips behind switches.
 5. **Apply a matte UV interior protectant** to dashboards and door tops instead of greasy high-gloss sprays.
 6. **Finish with inside glass last** using two dedicated clean towels (one damp, one dry).
+
+Pair cabin upkeep with our [scratch-free car wash guide](/tips/how-to-wash-car-without-swirl-marks) and quick [monthly car checklist](/tips/10-things-every-car-owner-should-check-once-a-month), and check the [Parts & Tools Center](/parts-tools) for gentle interior care gear.
 
 ## Final Thoughts
 

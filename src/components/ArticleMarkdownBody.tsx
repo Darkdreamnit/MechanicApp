@@ -133,7 +133,10 @@ export function parseArticleBlocks(body: string): ArticleRenderBlock[] {
   return blocks;
 }
 
-function renderInlineMarkdown(text: string): React.ReactNode[] {
+function renderInlineMarkdown(
+  text: string,
+  onNavigatePath?: (path: string) => void,
+): React.ReactNode[] {
   const tokenRe = /(\[[^\]]+\]\([^)]+\)|\*\*[^*]+\*\*|\*[^*]+\*)/g;
   const parts: React.ReactNode[] = [];
   let lastIndex = 0;
@@ -150,12 +153,27 @@ function renderInlineMarkdown(text: string): React.ReactNode[] {
       if (linkMatch && isSafeArticleHref(linkMatch[2])) {
         const href = linkMatch[2].trim();
         const isExternal = /^https?:\/\//i.test(href);
+        const isInternalRoute = href.startsWith('/') && !href.startsWith('//');
         parts.push(
           <a
             key={key++}
             href={href}
             target={isExternal ? '_blank' : undefined}
             rel={isExternal ? 'noopener noreferrer' : undefined}
+            onClick={(e) => {
+              if (
+                isInternalRoute &&
+                onNavigatePath &&
+                e.button === 0 &&
+                !e.metaKey &&
+                !e.ctrlKey &&
+                !e.shiftKey &&
+                !e.altKey
+              ) {
+                e.preventDefault();
+                onNavigatePath(href);
+              }
+            }}
             className="font-medium text-[#BB0A30] dark:text-rose-400 underline underline-offset-2 hover:text-[#9E0828] dark:hover:text-rose-300 transition-colors"
           >
             {linkMatch[1]}
@@ -191,9 +209,11 @@ function renderInlineMarkdown(text: string): React.ReactNode[] {
 export function ArticleMarkdownBody({
   body,
   faqs = [],
+  onNavigatePath,
 }: {
   body: string;
   faqs?: TipsFaqItem[];
+  onNavigatePath?: (path: string) => void;
 }) {
   const blocks = parseArticleBlocks(body);
 
@@ -229,7 +249,7 @@ export function ArticleMarkdownBody({
               className="space-y-2 pl-5 list-disc text-[15px] text-slate-700 dark:text-slate-300 leading-relaxed"
             >
               {block.items.map((item, i) => (
-                <li key={i}>{renderInlineMarkdown(item)}</li>
+                <li key={i}>{renderInlineMarkdown(item, onNavigatePath)}</li>
               ))}
             </ul>
           );
@@ -241,7 +261,7 @@ export function ArticleMarkdownBody({
               className="space-y-2 pl-5 list-decimal text-[15px] text-slate-700 dark:text-slate-300 leading-relaxed"
             >
               {block.items.map((item, i) => (
-                <li key={i}>{renderInlineMarkdown(item)}</li>
+                <li key={i}>{renderInlineMarkdown(item, onNavigatePath)}</li>
               ))}
             </ol>
           );
@@ -270,7 +290,7 @@ export function ArticleMarkdownBody({
                     <tr key={ri} className="hover:bg-slate-50/70 dark:hover:bg-white/[0.02]">
                       {block.headers.map((_, ci) => (
                         <td key={ci} className="px-4 py-2.5 align-top">
-                          {renderInlineMarkdown(row[ci] || '')}
+                          {renderInlineMarkdown(row[ci] || '', onNavigatePath)}
                         </td>
                       ))}
                     </tr>
@@ -300,7 +320,7 @@ export function ArticleMarkdownBody({
         }
         return (
           <p key={idx} className="text-[15px] leading-relaxed text-slate-700 dark:text-slate-300">
-            {renderInlineMarkdown(block.text)}
+            {renderInlineMarkdown(block.text, onNavigatePath)}
           </p>
         );
       })}

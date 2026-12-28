@@ -8,6 +8,7 @@ import { createServer as createViteServer } from 'vite';
 import { registerGuideWriterRoutes } from './serverGuideWriter.ts';
 import { registerPhotoAssistantRoutes } from './serverPhotoAssistant.ts';
 import { registerTipsCreatorRoutes } from './serverTipsCreator.ts';
+import { AUTOMOTIVE_TIPS_LIBRARY } from './src/data/automotiveTipsLibrary.ts';
 
 const MAX_LEGACY_UPLOAD_BYTES = 5 * 1024 * 1024;
 const UPSTREAM_TIMEOUT_MS = 8000;
@@ -108,9 +109,17 @@ interface SeoArticleSummary {
   id: string;
   slug: string;
   title: string;
+  category: string;
   summary: string;
   imageUrl: string;
+  imageAlt?: string;
   authorName: string;
+  seoTitle?: string;
+  metaDescription?: string;
+  primaryKeyword?: string;
+  secondaryKeywords?: string[];
+  tags?: string[];
+  faqsJson?: string;
   lastmod: string;
 }
 
@@ -301,7 +310,25 @@ const SEO_DIAG_MASK = [
   'sampleCodes',
   'published',
 ];
-const SEO_ARTICLE_MASK = ['id', 'slug', 'title', 'summary', 'imageUrl', 'authorName', 'status'];
+const SEO_ARTICLE_MASK = [
+  'id',
+  'slug',
+  'title',
+  'category',
+  'summary',
+  'imageUrl',
+  'imageAlt',
+  'authorName',
+  'published',
+  'status',
+  'publicationStatus',
+  'seoTitle',
+  'metaDescription',
+  'primaryKeyword',
+  'secondaryKeywords',
+  'tags',
+  'faqsJson',
+];
 
 interface SeoCatalog {
   vehicles: SeoVehicleSummary[];
@@ -393,25 +420,80 @@ async function refreshSeoCatalog(): Promise<SeoCatalog> {
         })
         .filter((d): d is SeoDiagnosticTopic => d !== null);
 
-      const articles: SeoArticleSummary[] = articleDocs
-        .map((doc) => {
-          const id = readFsString(doc.fields, 'id') || extractDocId(doc.name);
-          const slug = readFsString(doc.fields, 'slug') || id;
-          const title = readFsString(doc.fields, 'title');
-          const status = readFsString(doc.fields, 'status');
-          if (!VALID_ID_RE.test(slug) || !title || (status && status !== 'published')) return null;
-          const img = readFsString(doc.fields, 'imageUrl');
-          return {
-            id,
-            slug,
-            title,
-            summary: readFsString(doc.fields, 'summary'),
-            imageUrl: /^https?:\/\//i.test(img) ? img : '',
-            authorName: readFsString(doc.fields, 'authorName') || 'WrenchItGuide',
-            lastmod: normalizeIsoDate(doc.updateTime),
-          };
-        })
-        .filter((a): a is SeoArticleSummary => Boolean(a));
+      const remoteArticlesById = new Map<string, SeoArticleSummary>();
+      const remoteSlugs = new Set<string>();
+      const hiddenIds = new Set<string>();
+      const hiddenSlugs = new Set<string>();
+
+      for (const doc of articleDocs) {
+        const id = readFsString(doc.fields, 'id') || extractDocId(doc.name);
+        const slug = readFsString(doc.fields, 'slug') || id;
+        const title = readFsString(doc.fields, 'title');
+        const status = readFsString(doc.fields, 'status');
+        const pubStatus = readFsString(doc.fields, 'publicationStatus');
+        const publishedBool = doc.fields?.published?.booleanValue;
+        const isUnpublished =
+          publishedBool === false ||
+          (status && status !== 'published') ||
+          (pubStatus && pubStatus !== 'published');
+
+        if (isUnpublished) {
+          if (id) hiddenIds.add(id);
+          if (slug) hiddenSlugs.add(slug.toLowerCase());
+          continue;
+        }
+        if (!VALID_ID_RE.test(slug) || !title) continue;
+        const img = readFsString(doc.fields, 'imageUrl');
+        const summary: SeoArticleSummary = {
+          id,
+          slug,
+          title,
+          category: readFsString(doc.fields, 'category') || 'General Car Tips',
+          summary: readFsString(doc.fields, 'summary'),
+          imageUrl: /^https?:\/\//i.test(img) ? img : '',
+          imageAlt: readFsString(doc.fields, 'imageAlt') || title,
+          authorName: readFsString(doc.fields, 'authorName') || 'Admin',
+          seoTitle: readFsString(doc.fields, 'seoTitle'),
+          metaDescription: readFsString(doc.fields, 'metaDescription'),
+          primaryKeyword: readFsString(doc.fields, 'primaryKeyword'),
+          secondaryKeywords: readFsStringArray(doc.fields, 'secondaryKeywords'),
+          tags: readFsStringArray(doc.fields, 'tags'),
+          faqsJson: readFsString(doc.fields, 'faqsJson'),
+          lastmod: normalizeIsoDate(doc.updateTime),
+        };
+        remoteArticlesById.set(id, summary);
+        remoteSlugs.add(slug.toLowerCase());
+      }
+
+      const articles: SeoArticleSummary[] = Array.from(remoteArticlesById.values());
+      for (const lib of AUTOMOTIVE_TIPS_LIBRARY) {
+        const slugLower = lib.slug.toLowerCase();
+        if (
+          remoteArticlesById.has(lib.id) ||
+          remoteSlugs.has(slugLower) ||
+          hiddenIds.has(lib.id) ||
+          hiddenSlugs.has(slugLower)
+        ) {
+          continue;
+        }
+        articles.push({
+          id: lib.id,
+          slug: lib.slug,
+          title: lib.title,
+          category: lib.category,
+          summary: lib.summary,
+          imageUrl: lib.imageUrl.startsWith('/') ? `${SITE_ORIGIN}${lib.imageUrl}` : lib.imageUrl,
+          imageAlt: lib.imageAlt || lib.title,
+          authorName: lib.authorName || 'Admin',
+          seoTitle: lib.seoTitle,
+          metaDescription: lib.metaDescription,
+          primaryKeyword: lib.primaryKeyword,
+          secondaryKeywords: lib.secondaryKeywords,
+          tags: lib.tags,
+          faqsJson: lib.faqsJson,
+          lastmod: normalizeIsoDate(lib.updatedAt),
+        });
+      }
 
       seoCatalogCache = {
         fetchedAt: now,
@@ -427,7 +509,23 @@ async function refreshSeoCatalog(): Promise<SeoCatalog> {
           vehicles: [],
           guides: [],
           diagnosticTopics: BUNDLED_DIAGNOSTIC_TOPICS,
-          articles: [],
+          articles: AUTOMOTIVE_TIPS_LIBRARY.map((lib) => ({
+            id: lib.id,
+            slug: lib.slug,
+            title: lib.title,
+            category: lib.category,
+            summary: lib.summary,
+            imageUrl: lib.imageUrl.startsWith('/') ? `${SITE_ORIGIN}${lib.imageUrl}` : lib.imageUrl,
+            imageAlt: lib.imageAlt || lib.title,
+            authorName: lib.authorName || 'Admin',
+            seoTitle: lib.seoTitle,
+            metaDescription: lib.metaDescription,
+            primaryKeyword: lib.primaryKeyword,
+            secondaryKeywords: lib.secondaryKeywords,
+            tags: lib.tags,
+            faqsJson: lib.faqsJson,
+            lastmod: normalizeIsoDate(lib.updatedAt),
+          })),
         }
       );
     } finally {
@@ -756,30 +854,81 @@ function buildRouteMetaTags(
       ? catalog.articles.find((a) => a.slug === slug || a.id === slug)
       : undefined;
     if (art) {
-      title = `${art.title} — WrenchItGuide`;
-      description = clampDescription(art.summary);
+      title = `${art.seoTitle || art.title} — WrenchItGuide`;
+      description = clampDescription(art.metaDescription || art.summary);
       canonicalPath = `/tips/${encodeURIComponent(art.slug || art.id)}`;
       ogType = 'article';
-      ogImageAlt = art.title;
-      if (art.imageUrl) ogImage = art.imageUrl;
+      ogImageAlt = art.imageAlt || art.title;
+      const articleKeywords = [
+        art.primaryKeyword || '',
+        ...(art.secondaryKeywords || []),
+        ...(art.tags || []),
+        art.category || '',
+      ]
+        .filter(Boolean)
+        .join(', ');
+      keywords = articleKeywords;
+      if (art.imageUrl) {
+        ogImage = /^https?:\/\//i.test(art.imageUrl)
+          ? art.imageUrl
+          : `${SITE_ORIGIN}${art.imageUrl.startsWith('/') ? '' : '/'}${art.imageUrl}`;
+      }
+      let parsedFaqs: Array<{ question: string; answer: string }> = [];
+      if (art.faqsJson) {
+        try {
+          const raw = JSON.parse(art.faqsJson);
+          if (Array.isArray(raw)) {
+            parsedFaqs = raw.filter(
+              (f): f is { question: string; answer: string } =>
+                Boolean(f && typeof f.question === 'string' && typeof f.answer === 'string'),
+            );
+          }
+        } catch {
+          parsedFaqs = [];
+        }
+      }
+      const graph: Array<Record<string, unknown>> = [
+        buildServerBreadcrumb([
+          { name: 'Home', path: '/' },
+          { name: 'Automotive Tips', path: '/tips' },
+          { name: art.title, path: canonicalPath },
+        ]),
+        {
+          '@type': 'Article',
+          headline: art.title,
+          description,
+          articleSection: art.category || 'Automotive Tips',
+          keywords: [
+            art.primaryKeyword || '',
+            ...(art.secondaryKeywords || []),
+            ...(art.tags || []),
+            art.category || '',
+          ]
+            .filter(Boolean)
+            .join(', '),
+          url: `${SITE_ORIGIN}${canonicalPath}`,
+          image: ogImage,
+          author: { '@type': 'Person', name: art.authorName || 'Admin' },
+          publisher: { '@type': 'Organization', name: 'WrenchItGuide', url: `${SITE_ORIGIN}/` },
+          dateModified: art.lastmod,
+        },
+      ];
+      if (parsedFaqs.length > 0) {
+        graph.push({
+          '@type': 'FAQPage',
+          mainEntity: parsedFaqs.map((f) => ({
+            '@type': 'Question',
+            name: f.question,
+            acceptedAnswer: {
+              '@type': 'Answer',
+              text: f.answer,
+            },
+          })),
+        });
+      }
       jsonLd = {
         '@context': 'https://schema.org',
-        '@graph': [
-          buildServerBreadcrumb([
-            { name: 'Home', path: '/' },
-            { name: 'Automotive Tips', path: '/tips' },
-            { name: art.title, path: canonicalPath },
-          ]),
-          {
-            '@type': 'Article',
-            headline: art.title,
-            description,
-            url: `${SITE_ORIGIN}${canonicalPath}`,
-            image: ogImage,
-            author: { '@type': 'Person', name: art.authorName || 'WrenchItGuide' },
-            publisher: { '@type': 'Organization', name: 'WrenchItGuide', url: `${SITE_ORIGIN}/` },
-          },
-        ],
+        '@graph': graph,
       };
     } else if (VALID_ID_RE.test(slug)) {
       canonicalPath = `/tips/${encodeURIComponent(slug)}`;

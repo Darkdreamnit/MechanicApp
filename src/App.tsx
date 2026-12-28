@@ -2614,6 +2614,7 @@ function WrenchItGuideShell() {
                   pushPath(slug ? `/tips/${encodeURIComponent(slug)}` : '/tips');
                   window.scrollTo({ top: 0, behavior: 'smooth' });
                 }}
+                onNavigatePath={handleNavigateByPath}
                 isAdmin={effectiveIsAdmin}
                 onOpenAdminArticles={() => handleNavigate('admin')}
               />
