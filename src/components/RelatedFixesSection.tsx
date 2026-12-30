@@ -1,5 +1,5 @@
 import React, { useEffect } from 'react';
-import { ArrowRight, ShieldCheck, Star } from 'lucide-react';
+import { ArrowRight, Edit3, ShieldCheck, Star } from 'lucide-react';
 import type { RepairGuide } from '../types/repair';
 import type { RelatedGuideMatch } from '../utils/relatedGuides';
 import { buildGuidePath, buildObdCodePath } from '../utils/seoRouting';
@@ -22,6 +22,8 @@ interface RelatedFixesSectionProps {
   diagnosticSteps?: DiagnosticFlowStep[];
   relatedCodes?: Array<{ code: string; description: string; source: 'paired' | 'family' }>;
   onOpenGuide: (guide: RepairGuide) => void;
+  onEditGuide?: (guide: RepairGuide) => void;
+  isAdmin?: boolean;
   onOpenObdCode?: (code: string) => void;
   exploreAllLabel?: string;
   onExploreAll?: () => void;
@@ -36,6 +38,8 @@ export function RelatedFixesSection({
   diagnosticSteps,
   relatedCodes,
   onOpenGuide,
+  onEditGuide,
+  isAdmin = false,
   onOpenObdCode,
   exploreAllLabel,
   onExploreAll,
@@ -113,25 +117,27 @@ export function RelatedFixesSection({
 
             const thumbUrl = guide.photos?.[0]?.thumbnailUrl || guide.photos?.[0]?.url || '';
             return (
-              <a
+              <div
                 key={guide.id}
-                href={buildGuidePath(guide.id)}
-                onClick={(e) => {
-                  if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) {
-                    return;
-                  }
-                  e.preventDefault();
-                  trackAnalyticsEvent(
-                    'recommendation_click',
-                    guide.id,
-                    guide.title,
-                    { placement, repairCategory: guide.category },
-                  );
-                  onOpenGuide(guide);
-                }}
-                className="group flex flex-col justify-between gap-3 p-4 rounded-xl bg-[#0B0D10] border border-white/10 hover:border-white/25 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                className="group flex flex-col justify-between gap-3 p-4 rounded-xl bg-[#0B0D10] border border-white/10 hover:border-white/25 transition-colors"
               >
-                <div className="space-y-2.5 min-w-0">
+                <a
+                  href={buildGuidePath(guide.id)}
+                  onClick={(e) => {
+                    if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) {
+                      return;
+                    }
+                    e.preventDefault();
+                    trackAnalyticsEvent(
+                      'recommendation_click',
+                      guide.id,
+                      guide.title,
+                      { placement, repairCategory: guide.category },
+                    );
+                    onOpenGuide(guide);
+                  }}
+                  className="space-y-2.5 min-w-0 block focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded-lg"
+                >
                   {thumbUrl && (
                     <div className="aspect-[16/9] w-full rounded-lg overflow-hidden bg-[#131720] border border-white/10">
                       <MediaImage
@@ -179,7 +185,7 @@ export function RelatedFixesSection({
                       </>
                     )}
                   </div>
-                </div>
+                </a>
 
                 <div className="pt-2.5 border-t border-white/10 flex items-center justify-between gap-2 text-xs text-slate-400 tabular-nums">
                   <div className="flex items-center gap-1.5 min-w-0 truncate">
@@ -201,12 +207,41 @@ export function RelatedFixesSection({
                       </>
                     ) : null}
                   </div>
-                  <span className="inline-flex items-center gap-1 font-semibold text-slate-200 group-hover:text-[#F97316] whitespace-nowrap shrink-0 transition-colors">
-                    <span>Read</span>
-                    <ArrowRight className="w-3.5 h-3.5 transition-transform group-hover:translate-x-0.5" />
-                  </span>
+                  <div className="flex items-center gap-2 shrink-0">
+                    {isAdmin && onEditGuide && (
+                      <button
+                        type="button"
+                        onClick={() => onEditGuide(guide)}
+                        className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-blue-600/15 hover:bg-blue-600/25 border border-blue-500/30 text-[11px] font-medium text-blue-300 whitespace-nowrap cursor-pointer transition-colors"
+                        aria-label={`Edit ${guide.title}`}
+                      >
+                        <Edit3 className="w-3 h-3" />
+                        Edit
+                      </button>
+                    )}
+                    <a
+                      href={buildGuidePath(guide.id)}
+                      onClick={(e) => {
+                        if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) {
+                          return;
+                        }
+                        e.preventDefault();
+                        trackAnalyticsEvent(
+                          'recommendation_click',
+                          guide.id,
+                          guide.title,
+                          { placement, repairCategory: guide.category },
+                        );
+                        onOpenGuide(guide);
+                      }}
+                      className="inline-flex items-center gap-1 font-semibold text-slate-200 hover:text-[#F97316] whitespace-nowrap transition-colors"
+                    >
+                      <span>Read</span>
+                      <ArrowRight className="w-3.5 h-3.5 transition-transform group-hover:translate-x-0.5" />
+                    </a>
+                  </div>
                 </div>
-              </a>
+              </div>
             );
           })}
         </div>

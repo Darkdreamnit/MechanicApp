@@ -6,6 +6,7 @@ import {
   CalendarClock,
   CheckCircle2,
   Cpu,
+  Edit3,
   GraduationCap,
   HelpCircle,
   Mail,
@@ -39,6 +40,8 @@ interface HomeLandingSectionsProps {
   userId?: string;
   username?: string;
   onRequireSignIn?: () => void;
+  isAdmin?: boolean;
+  onEditArticle?: (article: Article) => void;
 }
 
 const FALLBACK_IMAGES = [
@@ -61,6 +64,8 @@ export function HomeLandingSections({
   userId,
   username,
   onRequireSignIn,
+  isAdmin = false,
+  onEditArticle,
 }: HomeLandingSectionsProps) {
   const { activeTheme, isManagedThemeActive } = useThemeManager();
   const [email, setEmail] = useState('');
@@ -340,34 +345,53 @@ export function HomeLandingSections({
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
             {featuredArticles.map((art, idx) => (
-              <button
+              <div
                 key={art.id}
-                type="button"
-                onClick={() => onOpenArticle(art)}
-                className="group text-left bg-[#131720] hover:bg-[#191F2C] border border-white/10 rounded-2xl overflow-hidden flex flex-col transition-colors cursor-pointer"
+                className="group text-left bg-[#131720] hover:bg-[#191F2C] border border-white/10 rounded-2xl overflow-hidden flex flex-col transition-colors"
               >
-                <div className="aspect-[16/10] w-full bg-[#0B0D10] overflow-hidden">
+                <button
+                  type="button"
+                  onClick={() => onOpenArticle(art)}
+                  className="aspect-[16/10] w-full bg-[#0B0D10] overflow-hidden cursor-pointer block"
+                >
                   <img
                     src={art.imageUrl || FALLBACK_IMAGES[idx % FALLBACK_IMAGES.length]}
                     alt={art.imageAlt || art.title}
                     referrerPolicy="no-referrer"
                     className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-200"
                   />
-                </div>
-                <div className="p-4 sm:p-5 space-y-2">
-                  <div className="text-xs text-slate-400 flex items-center gap-2">
-                    <span>{art.category}</span>
-                    <span aria-hidden="true">·</span>
-                    <span>{art.readingMinutes} min read</span>
+                </button>
+                <div className="p-4 sm:p-5 space-y-2 flex-1 flex flex-col">
+                  <div className="text-xs text-slate-400 flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span className="truncate">{art.category}</span>
+                      <span aria-hidden="true">·</span>
+                      <span className="whitespace-nowrap">{art.readingMinutes} min read</span>
+                    </div>
+                    {isAdmin && onEditArticle && (
+                      <button
+                        type="button"
+                        onClick={() => onEditArticle(art)}
+                        className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-blue-600/15 hover:bg-blue-600/25 border border-blue-500/30 text-[11px] font-medium text-blue-300 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
+                        aria-label={`Edit ${art.title}`}
+                      >
+                        <Edit3 className="w-3 h-3" />
+                        Edit
+                      </button>
+                    )}
                   </div>
-                  <h3 className="text-base font-semibold text-white group-hover:text-[#F97316] transition-colors line-clamp-2">
+                  <button
+                    type="button"
+                    onClick={() => onOpenArticle(art)}
+                    className="text-left text-base font-semibold text-white group-hover:text-[#F97316] transition-colors line-clamp-2 cursor-pointer"
+                  >
                     {art.title}
-                  </h3>
+                  </button>
                   <p className="text-xs sm:text-sm text-slate-400 line-clamp-2 leading-relaxed">
                     {art.summary}
                   </p>
                 </div>
-              </button>
+              </div>
             ))}
           </div>
         )}

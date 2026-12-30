@@ -65,6 +65,7 @@ import {
 } from 'lucide-react';
 import { fetchPlatformConfig, getCachedPlatformConfig } from '../services/adminSuiteService';
 import { DEFAULT_PLATFORM_CONFIG, type PlatformConfig } from '../types/adminControls';
+import type { GapCreateArticlePrefill } from '../types/seoSuite';
 import { useAuth } from '../context/AuthContext';
 import { isBootstrapAdminEmail } from '../lib/firebase';
 import {
@@ -415,6 +416,7 @@ import {
   type UserPublicProfile,
   VALIDATION_LIMITS,
   type Vehicle,
+  type Article,
   type ViewAsRoleState,
   type WalletSaving,
 } from '../types/repair';
@@ -496,7 +498,11 @@ interface AdminDashboardViewProps {
   onOpenModeratorTools?: () => void;
   viewAsRole?: ViewAsRoleState;
   onSetViewAsRole?: (next: ViewAsRoleState) => void;
-  initialFocus?: { section: 'signup-alerts' | 'theme-manager'; nonce: number } | null;
+  initialFocus?: {
+    section: 'signup-alerts' | 'theme-manager' | 'articles';
+    nonce: number;
+    article?: Article | null;
+  } | null;
   onNavigatePath?: (path: string) => void;
   onPublishGuideDraft?: (payload: GuideWriterPublishPayload) => void;
 }
@@ -523,6 +529,8 @@ export function AdminDashboardView({
   const [aiEditingGuide, setAiEditingGuide] = useState<RepairGuide | null>(null);
   const [loadingAiEditGuideId, setLoadingAiEditGuideId] = useState<string | null>(null);
   const [aiLaunchContext, setAiLaunchContext] = useState<GuideWriterLaunchContext | null>(null);
+  const [seoEditArticle, setSeoEditArticle] = useState<{ article: Article; nonce: number } | null>(null);
+  const [seoGapPrefill, setSeoGapPrefill] = useState<{ prefill: GapCreateArticlePrefill; nonce: number } | null>(null);
   const [guideFeedbackMap, setGuideFeedbackMap] = useState<Map<string, GuideFeedbackStats>>(
     () => new Map(),
   );
@@ -546,6 +554,8 @@ export function AdminDashboardView({
 
   useEffect(() => {
     if (initialFocus?.section) {
+      setSeoEditArticle(null);
+      setSeoGapPrefill(null);
       setSection(initialFocus.section);
     }
   }, [initialFocus?.section, initialFocus?.nonce]);
@@ -3394,8 +3404,23 @@ export function AdminDashboardView({
             <AdminSeoHealthPanel
               guides={guides}
               problems={problems}
+              vehicles={vehicles}
+              adminUid={firebaseUser?.uid}
+              adminName={profile?.username || 'Admin'}
+              platformConfig={platformConfig}
+              onPlatformConfigSaved={setPlatformConfig}
               onOpenGuide={onOpenGuide}
               onEditGuide={onEditGuide}
+              onEditArticle={(article) => {
+                setSeoEditArticle({ article, nonce: Date.now() });
+                setSection('articles');
+              }}
+              onCreateGapArticle={(prefill) => {
+                setSeoGapPrefill({ prefill, nonce: Date.now() });
+                setSection('articles');
+              }}
+              onNavigatePath={onNavigatePath}
+              onRefreshCatalog={onRefreshCatalog}
             />
           )}
 
@@ -3403,6 +3428,16 @@ export function AdminDashboardView({
             <AdminArticlesPanel
               adminUid={firebaseUser.uid}
               adminName={profile?.username || 'Admin'}
+              initialEditArticle={
+                seoEditArticle?.article ||
+                (initialFocus?.section === 'articles' ? initialFocus.article || null : null)
+              }
+              editArticleNonce={
+                seoEditArticle?.nonce ||
+                (initialFocus?.section === 'articles' ? initialFocus.nonce : 0)
+              }
+              initialGapPrefill={seoGapPrefill?.prefill || null}
+              gapPrefillNonce={seoGapPrefill?.nonce || 0}
             />
           )}
 

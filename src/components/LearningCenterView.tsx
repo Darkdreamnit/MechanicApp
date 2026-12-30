@@ -20,6 +20,7 @@ import {
   CalendarCheck,
   MessageSquare,
   Package,
+  Edit3,
 } from 'lucide-react';
 import {
   DIAGNOSTICS_IMAGE_PATH,
@@ -51,6 +52,7 @@ interface LearningCenterViewProps {
   onNavigatePath?: (path: string) => void;
   isAdmin?: boolean;
   onOpenAdminArticles?: () => void;
+  onEditArticle?: (article: Article) => void;
 }
 
 interface ContextualToolLink {
@@ -213,6 +215,7 @@ export function LearningCenterView({
   onNavigatePath,
   isAdmin = false,
   onOpenAdminArticles,
+  onEditArticle,
 }: LearningCenterViewProps) {
   const [selectedCategory, setSelectedCategory] = useState<'All' | 'Saved' | ArticleCategory>('All');
   const [searchQuery, setSearchQuery] = useState('');
@@ -495,7 +498,18 @@ export function LearningCenterView({
               </span>
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              {isAdmin && onEditArticle && (
+                <button
+                  type="button"
+                  onClick={() => onEditArticle(activeArticle)}
+                  className="inline-flex items-center gap-1.5 min-h-[40px] px-3.5 rounded-xl text-sm font-semibold border bg-blue-600/15 hover:bg-blue-600/25 border-blue-500/35 text-blue-700 dark:text-blue-300 transition-colors cursor-pointer"
+                  aria-label={`Edit ${activeArticle.title}`}
+                >
+                  <Edit3 className="w-4 h-4" />
+                  Edit Article
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => handleToggleBookmark(activeArticle.id)}
@@ -614,22 +628,39 @@ export function LearningCenterView({
                 const itemSlug = item.slug || item.id;
                 const itemHref = `/tips/${encodeURIComponent(itemSlug)}`;
                 return (
-                  <a
+                  <div
                     key={item.id}
-                    href={itemHref}
-                    onClick={handleArticleAnchorClick(itemSlug)}
-                    className="group text-left bg-white dark:bg-[#131720] border border-slate-200 dark:border-slate-800 hover:border-orange-500/50 rounded-xl p-4 transition-colors block"
+                    className="group text-left bg-white dark:bg-[#131720] border border-slate-200 dark:border-slate-800 hover:border-orange-500/50 rounded-xl p-4 transition-colors flex flex-col justify-between gap-3"
                   >
-                    <p className="text-xs font-medium text-orange-600 dark:text-orange-400 mb-1">
-                      {item.category} · {item.readingMinutes} min read
-                    </p>
-                    <p className="font-semibold text-slate-900 dark:text-white group-hover:text-orange-600 dark:group-hover:text-orange-400 transition-colors leading-snug mb-1.5">
-                      {item.title}
-                    </p>
-                    <p className="text-sm text-slate-600 dark:text-slate-400 line-clamp-2">
-                      {item.summary}
-                    </p>
-                  </a>
+                    <a
+                      href={itemHref}
+                      onClick={handleArticleAnchorClick(itemSlug)}
+                      className="block"
+                    >
+                      <p className="text-xs font-medium text-orange-600 dark:text-orange-400 mb-1">
+                        {item.category} · {item.readingMinutes} min read
+                      </p>
+                      <p className="font-semibold text-slate-900 dark:text-white group-hover:text-orange-600 dark:group-hover:text-orange-400 transition-colors leading-snug mb-1.5">
+                        {item.title}
+                      </p>
+                      <p className="text-sm text-slate-600 dark:text-slate-400 line-clamp-2">
+                        {item.summary}
+                      </p>
+                    </a>
+                    {isAdmin && onEditArticle && (
+                      <div className="pt-2 border-t border-slate-100 dark:border-slate-800">
+                        <button
+                          type="button"
+                          onClick={() => onEditArticle(item)}
+                          className="inline-flex items-center gap-1 min-h-[32px] px-2.5 rounded-lg bg-blue-600/15 hover:bg-blue-600/25 border border-blue-500/30 text-xs font-medium text-blue-700 dark:text-blue-300 transition-colors cursor-pointer"
+                          aria-label={`Edit ${item.title}`}
+                        >
+                          <Edit3 className="w-3.5 h-3.5" />
+                          Edit
+                        </button>
+                      </div>
+                    )}
+                  </div>
                 );
               })}
             </div>
@@ -925,18 +956,31 @@ export function LearningCenterView({
                         Read article
                         <ArrowRight className="w-4 h-4" />
                       </a>
-                      <button
-                        type="button"
-                        aria-label={isSaved ? 'Remove bookmark' : 'Bookmark article'}
-                        onClick={() => handleToggleBookmark(article.id)}
-                        className={`min-h-[36px] min-w-[36px] inline-flex items-center justify-center rounded-lg border transition-colors cursor-pointer ${
-                          isSaved
-                            ? 'bg-orange-500/15 border-orange-500/40 text-orange-600 dark:text-orange-300'
-                            : 'border-slate-200 dark:border-slate-700 text-slate-500 hover:text-orange-500'
-                        }`}
-                      >
-                        {isSaved ? <BookmarkCheck className="w-4 h-4" /> : <Bookmark className="w-4 h-4" />}
-                      </button>
+                      <div className="flex items-center gap-2">
+                        {isAdmin && onEditArticle && (
+                          <button
+                            type="button"
+                            onClick={() => onEditArticle(article)}
+                            className="inline-flex items-center gap-1 min-h-[36px] px-2.5 rounded-lg bg-blue-600/15 hover:bg-blue-600/25 border border-blue-500/30 text-xs font-medium text-blue-700 dark:text-blue-300 transition-colors cursor-pointer"
+                            aria-label={`Edit ${article.title}`}
+                          >
+                            <Edit3 className="w-3.5 h-3.5" />
+                            Edit
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          aria-label={isSaved ? 'Remove bookmark' : 'Bookmark article'}
+                          onClick={() => handleToggleBookmark(article.id)}
+                          className={`min-h-[36px] min-w-[36px] inline-flex items-center justify-center rounded-lg border transition-colors cursor-pointer ${
+                            isSaved
+                              ? 'bg-orange-500/15 border-orange-500/40 text-orange-600 dark:text-orange-300'
+                              : 'border-slate-200 dark:border-slate-700 text-slate-500 hover:text-orange-500'
+                          }`}
+                        >
+                          {isSaved ? <BookmarkCheck className="w-4 h-4" /> : <Bookmark className="w-4 h-4" />}
+                        </button>
+                      </div>
                     </div>
                   </div>
                 </article>

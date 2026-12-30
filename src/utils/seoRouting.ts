@@ -8,6 +8,7 @@ import type {
 } from '../types/adminControls';
 import type { Article, EstimatedTime, Problem, RepairGuide, Vehicle } from '../types/repair';
 import { OBD_CODE_DICTIONARY } from '../types/repair';
+import { getBundledObdGuide } from '../data/obdCodeGuides';
 
 export const SITE_ORIGIN = 'https://wrenchitguide.com';
 export const DEFAULT_TITLE = 'WrenchItGuide — Vehicle Repair Guides & Common Problems';
@@ -870,9 +871,11 @@ export function syncDocumentSeo(state: RouteSeoState): void {
   } else if (tab === 'obd-codes' && activeObdCode) {
     const code = activeObdCode.toUpperCase();
     const override = obdOverrides?.find((o) => o.code.toUpperCase() === code);
-    const def = override?.title || OBD_CODE_DICTIONARY[code];
+    const bundled = getBundledObdGuide(code);
+    const def = override?.title || bundled?.title || OBD_CODE_DICTIONARY[code];
     const summaryText =
       override?.summary ||
+      bundled?.summary ||
       (def
         ? `Meaning, common causes, and vehicle repair guides for OBD-II trouble code ${code} (${def}) on ${siteName}.`
         : `Look up OBD-II diagnostic trouble code ${code} and linked vehicle repair guides on ${siteName}.`);
@@ -881,14 +884,51 @@ export function syncDocumentSeo(state: RouteSeoState): void {
     canonicalPath = buildObdCodePath(code);
     ogType = 'article';
     ogImageAlt = `${code} OBD-II trouble code guide`;
-    keywords = [code, 'OBD-II code', 'check engine light', def || '', override?.system || ''].filter(Boolean).join(', ');
+    keywords = [code, 'OBD-II code', 'check engine light', def || '', override?.system || bundled?.system || ''].filter(Boolean).join(', ');
 
-    const causesText = override?.causes?.length
-      ? override.causes.join('; ')
+    const effectiveCauses = override?.causes?.length ? override.causes : bundled?.causes || [];
+    const effectiveSteps = override?.nextSteps?.length ? override.nextSteps : bundled?.nextSteps || [];
+    const causesText = effectiveCauses.length
+      ? effectiveCauses.join('; ')
       : 'Common causes vary by vehicle; check related repair guides and inspect wiring, sensors, and mechanical components.';
-    const stepsText = override?.nextSteps?.length
-      ? override.nextSteps.join(' ')
+    const stepsText = effectiveSteps.length
+      ? effectiveSteps.join(' ')
       : 'Scan for companion codes, inspect visible hoses and connectors, and consult vehicle-specific repair guides before replacing parts.';
+    const faqEntities = bundled?.faqs?.length
+      ? bundled.faqs.map((f) => ({
+          '@type': 'Question',
+          name: f.question,
+          acceptedAnswer: {
+            '@type': 'Answer',
+            text: f.answer,
+          },
+        }))
+      : [
+          {
+            '@type': 'Question',
+            name: `What does OBD-II code ${code} mean?`,
+            acceptedAnswer: {
+              '@type': 'Answer',
+              text: override?.summary || def || `${code} is a diagnostic trouble code reported by the vehicle ECU.`,
+            },
+          },
+          {
+            '@type': 'Question',
+            name: `What are common causes of ${code}?`,
+            acceptedAnswer: {
+              '@type': 'Answer',
+              text: causesText,
+            },
+          },
+          {
+            '@type': 'Question',
+            name: `How should I diagnose ${code}?`,
+            acceptedAnswer: {
+              '@type': 'Answer',
+              text: stepsText,
+            },
+          },
+        ];
 
     jsonLd = {
       '@context': 'https://schema.org',
@@ -906,32 +946,7 @@ export function syncDocumentSeo(state: RouteSeoState): void {
         },
         {
           '@type': 'FAQPage',
-          mainEntity: [
-            {
-              '@type': 'Question',
-              name: `What does OBD-II code ${code} mean?`,
-              acceptedAnswer: {
-                '@type': 'Answer',
-                text: override?.summary || def || `${code} is a diagnostic trouble code reported by the vehicle ECU.`,
-              },
-            },
-            {
-              '@type': 'Question',
-              name: `What are common causes of ${code}?`,
-              acceptedAnswer: {
-                '@type': 'Answer',
-                text: causesText,
-              },
-            },
-            {
-              '@type': 'Question',
-              name: `How should I diagnose ${code}?`,
-              acceptedAnswer: {
-                '@type': 'Answer',
-                text: stepsText,
-              },
-            },
-          ],
+          mainEntity: faqEntities,
         },
       ],
     };

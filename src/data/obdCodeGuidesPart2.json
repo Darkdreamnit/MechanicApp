@@ -1,0 +1,897 @@
+{
+  "P0420": {
+    "code": "P0420",
+    "title": "Catalyst System Efficiency Below Threshold (Bank 1)",
+    "system": "Powertrain / Emissions & Exhaust",
+    "severity": "Low",
+    "canDrive": "Yes, you can usually keep driving normally. It won't leave you stranded—unless the converter core actually breaks apart and clogs the exhaust (which makes the car feel choked and sluggish).",
+    "summary": "The downstream oxygen sensor behind the bank 1 catalytic converter is mirroring the upstream sensor too closely, meaning the converter isn't storing oxygen like it used to. Don't run out and buy a $900 cat without checking first: exhaust leaks before the rear sensor, oil burning, or old misfires kill converters and fake P0420 all the time.",
+    "symptoms": [
+      "Steady amber check engine light with zero obvious drivability change",
+      "Failed state emissions inspection",
+      "Sulfur / rotten-egg odor out the tailpipe on hard acceleration",
+      "Rattling heat shield noise—or rattling ceramic chunks inside the exhaust"
+    ],
+    "causes": [
+      "Aged or poisoned catalytic converter (most common on high-mileage cars)",
+      "Small exhaust leak at the flex pipe or gasket ahead of the downstream O2 sensor",
+      "Past misfires or rich running (P030x/P0172) melting the converter core",
+      "Oil or coolant leaks contaminating the ceramic substrate",
+      "Sluggish or failed downstream O2 sensor (less common, still worth graphing)"
+    ],
+    "nextSteps": [
+      "Graph upstream vs. downstream O2 sensor voltage at a warm steady cruise. A healthy downstream sensor stays fairly flat (~0.6–0.7V); if it bounces up and down matching the front sensor, the cat isn't doing its job.",
+      "Listen and feel safely around the flex pipe, manifold gasket, and O2 bungs for exhaust leaks on a cold start.",
+      "Fix any active misfire, oil-burning, or lean/rich codes FIRST—installing a brand-new converter behind an unfixed misfire will ruin the new one too.",
+      "Skip miracle 'cat cleaner' bottles expecting permanent magic; they rarely revive a worn-out core.",
+      "Tap the underside of the converter gently (cold) to listen for loose broken rattling ceramic inside."
+    ],
+    "tools": ["OBD-II scanner with live O2 graphing", "Flashlight", "Rubber mallet (cold rattle check)", "Infrared thermometer"],
+    "safetyNote": "Catalytic converters run blazing hot—only inspect exhaust leaks and tap the shell when it's cold.",
+    "relatedCodes": ["P0171", "P0172", "P0300", "P0456"],
+    "relatedTopics": ["check-engine-light"],
+    "relatedTips": ["why-check-engine-light-turns-on-what-to-do-first", "smart-ways-to-lower-car-repair-bills"],
+    "faqs": [
+      {
+        "question": "Can I just replace both O2 sensors to fix P0420?",
+        "answer": "Usually no—people spend $250 on sensors only to see P0420 come straight back 60 miles later. Graph the O2 waves first."
+      },
+      {
+        "question": "Will P0420 hurt my engine if I keep driving?",
+        "answer": "Generally no, unless the substrate cracks and blocks exhaust flow. The bigger headaches are emissions failure and poor mileage if it clogs."
+      },
+      {
+        "question": "Should I buy a super cheap universal converter?",
+        "answer": "Ultra-cheap aftermarket cats often lack enough precious metal coating and trip P0420 again within a year—and CARB states won't accept them."
+      }
+    ]
+  },
+  "P0442": {
+    "code": "P0442",
+    "title": "Evaporative Emission System Small Leak Detected",
+    "system": "Powertrain / EVAP Emissions",
+    "severity": "Low",
+    "canDrive": "Yes, completely safe to drive. You might lose a tiny whiff of fuel vapor or fail a smog check, so fix it before inspection, no emergency tow needed.",
+    "summary": "The fuel tank vapor system failed its self-test with a leak around 0.040 inches wide (roughly the tip of a ballpoint pen). Everyone blames the gas cap first—and sometimes it really is a cracked cap seal—otherwise expect a brittle hose, weeping purge valve, or corroded filler neck.",
+    "symptoms": [
+      "Steady check engine light—often right after getting gas",
+      "Faint raw gas smell around the rear fender or gas door",
+      "Zero noticeable change in how the engine runs",
+      "Fails emissions testing"
+    ],
+    "causes": [
+      "Worn, dry-rotted, or cross-threaded gas cap seal",
+      "Cracked rubber EVAP vent hose or dry-rotted vapor line under the car",
+      "Leaking EVAP purge solenoid (under hood) or stuck vent valve (near tank)",
+      "Rusted metal fuel filler neck (very common in salt-belt states)",
+      "Cracked plastic charcoal canister or loose fuel tank lock-ring seal"
+    ],
+    "nextSteps": [
+      "Check the gas cap rubber O-ring for cracks or grit, wipe the tank neck clean, and tighten until it clicks. Give the car a few cold-soak drive cycles to self-test.",
+      "Inspect visible EVAP hoses under the hood connected to the purge solenoid—look for split ends.",
+      "Sniff and inspect the metal filler neck behind the wheel-well liner for rust pinholes.",
+      "If nothing jumps out visually, run a low-pressure EVAP smoke test (1–2 psi max) instead of guessing valves randomly.",
+      "Check the purge valve: with the engine off and line unhooked, you shouldn't be able to blow straight through it."
+    ],
+    "tools": ["Low-pressure EVAP smoke machine", "OBD-II scanner", "Flashlight", "Inspection mirror"],
+    "safetyNote": "Never pressurize an EVAP system with shop air! More than 1–2 psi can pop tank sensors and seals. Use a dedicated smoke machine.",
+    "relatedCodes": ["P0456", "P0455", "P1450"],
+    "relatedTopics": ["check-engine-light"],
+    "relatedTips": ["why-check-engine-light-turns-on-what-to-do-first", "smart-ways-to-lower-car-repair-bills"],
+    "faqs": [
+      {
+        "question": "If I replace my gas cap, how fast does P0442 turn off?",
+        "answer": "If you don't clear it manually, the EVAP monitor only runs when fuel is roughly 15–85% full and after an overnight cool-down—often taking 3–7 days of driving."
+      },
+      {
+        "question": "Does topping off the gas tank after the click cause P0442?",
+        "answer": "It can soak the charcoal canister and stick vent valves, triggering EVAP codes fast."
+      },
+      {
+        "question": "Is P0442 urgent?",
+        "answer": "No mechanical risk—just an emissions code and occasionally a slight gas odor."
+      }
+    ]
+  },
+  "P0455": {
+    "code": "P0455",
+    "title": "Evaporative Emission System Large Leak Detected",
+    "system": "Powertrain / EVAP Emissions",
+    "severity": "Low",
+    "canDrive": "Yes, you can drive normally. Check your gas cap right away—that fixes a surprising number of P0455 lights for free.",
+    "summary": "A large leak means the EVAP system couldn't hold vacuum or pressure at all—think a loose gas cap, knocked-off vapor hose, cracked charcoal canister, or a purge/vent valve hanging wide open. Because the opening is big, visual inspection and smoke testing usually catch P0455 in five minutes.",
+    "symptoms": [
+      "Check engine light appearing right after refueling",
+      "Noticeable fuel odor parked near the rear of the vehicle",
+      "Rough idle briefly right after filling the tank (if the purge valve is stuck open)",
+      "Usually drives completely fine otherwise"
+    ],
+    "causes": [
+      "Gas cap left loose, forgotten, or cracked O-ring",
+      "EVAP vent valve stuck wide open (loaded with road grit or mud)",
+      "Purge valve stuck wide open under the hood",
+      "Disconnected vapor hose after recent engine, exhaust, or fuel work",
+      "Cracked charcoal canister housing (common if mounted low underneath the trunk)"
+    ],
+    "nextSteps": [
+      "Check the gas cap first—make sure it actually seals tightly and clicks.",
+      "Trace the vapor lines from the purge solenoid on the intake to the firewall; look for a popped-off plastic quick-connect.",
+      "Peek under the rear bumper at the charcoal canister for smashed plastic, loose lines, or spider/mud clogs around the vent box.",
+      "Disconnect the tank-side line at the purge solenoid and check for vacuum while idling—no vacuum should pull through a closed purge valve.",
+      "Run a quick low-pressure smoke test if all hoses look hooked up."
+    ],
+    "tools": ["OBD-II scanner", "Low-pressure EVAP smoke tester", "Flashlight", "Pliers (quick-connect clips)"],
+    "safetyNote": "Do not smoke around open EVAP hoses or damaged canisters—raw fuel vapors vent out directly.",
+    "relatedCodes": ["P0442", "P0456", "P1450", "P0172"],
+    "relatedTopics": ["check-engine-light"],
+    "relatedTips": ["why-check-engine-light-turns-on-what-to-do-first", "10-things-every-car-owner-should-check-once-a-month"],
+    "faqs": [
+      {
+        "question": "Why does my car hesitate right after getting gas with P0455?",
+        "answer": "A purge valve stuck wide open sucks raw fuel vapors straight into the engine during refueling and floods the intake briefly."
+      },
+      {
+        "question": "Could a bad canister cause P0455?",
+        "answer": "Yes. Road debris kicks up into underbody canisters, cracking the plastic seam and letting vapor pour straight out."
+      },
+      {
+        "question": "Can I clear P0455 right before emissions?",
+        "answer": "No—clearing codes resets the EVAP readiness monitor, and the station will fail it as 'not ready' until the self-test finishes."
+      }
+    ]
+  },
+  "P0456": {
+    "code": "P0456",
+    "title": "Evaporative Emission System Very Small Leak Detected",
+    "system": "Powertrain / EVAP Emissions",
+    "severity": "Low",
+    "canDrive": "Yes—totally drivable. It's a tiny vapor pinhole (~0.020 inches) that won't harm the engine; just sort it before inspection.",
+    "summary": "The computer caught the tiniest leak it knows how to measure—about half a millimeter wide. P0456 drives DIYers crazy because you almost never see it with a flashlight alone. Try a genuine gas cap seal if yours is old, and if it returns, go straight to a smoke machine instead of swapping random valves.",
+    "symptoms": [
+      "Intermittent or steady check engine light",
+      "Almost never causes rough running or a strong gas smell",
+      "Frequently comes back weeks after clearing",
+      "Blocks passing emissions tests"
+    ],
+    "causes": [
+      "Slightly flattened or cracked gas cap gasket",
+      "Tiny seepage through a weak purge valve or canister vent valve O-ring",
+      "Hairline crack in a nylon EVAP line or plastic quick-connect seal",
+      "Early surface rust around the fuel tank filler neck or fuel pump lock ring",
+      "Failed ESIM / leak detection pump seal (especially common on Jeep/Dodge/Chrysler)"
+    ],
+    "nextSteps": [
+      "Wipe the filler neck rim clean and inspect the gas cap seal under bright light for hairline cracks or flattened rubber.",
+      "Replace with an OEM gas cap if the old rubber feels stiff—cheap $8 universal caps often leak right out of the box and trigger P0456 again.",
+      "Run the engine briefly and inspect EVAP quick-connect fittings for oily dampness where dirt sticks.",
+      "Have a shop smoke-test the system at 1 psi with a UV dye or thick mineral-oil smoke while commanding the vent valve shut.",
+      "On FCA/Jeep/RAM models, inspect the white plastic ESIM switch sitting on the canister—they fail constantly."
+    ],
+    "tools": ["OBD-II scanner", "EVAP smoke machine (with flow gauge)", "Bright flashlight"],
+    "safetyNote": "Never blow regulated compressed air into the EVAP line—you'll damage the fuel tank pressure sensor instantly.",
+    "relatedCodes": ["P0442", "P0455", "P1450"],
+    "relatedTopics": ["check-engine-light"],
+    "relatedTips": ["why-check-engine-light-turns-on-what-to-do-first", "smart-ways-to-lower-car-repair-bills"],
+    "faqs": [
+      {
+        "question": "Why does P0456 keep turning off and coming back weeks later?",
+        "answer": "Temperature shifts expand and shrink tiny rubber seals, and the car only runs the very-small-leak monitor under very specific fuel level and overnight temp conditions."
+      },
+      {
+        "question": "Are aftermarket gas caps worth buying?",
+        "answer": "For EVAP codes, buy OEM. Off-brand gas caps cause endless phantom P0456 headaches."
+      },
+      {
+        "question": "Is there any risk driving with P0456?",
+        "answer": "No engine damage risk at all—just an emissions nuisance."
+      }
+    ]
+  },
+  "P0507": {
+    "code": "P0507",
+    "title": "Idle Air Control System RPM Higher Than Expected",
+    "system": "Powertrain / Air & Idle",
+    "severity": "Low",
+    "canDrive": "Usually fine for short drives, though high idle makes shifting into Drive/Reverse clunk and forces you to hold the brake harder at stops. Fix it soon so it doesn't creep worse.",
+    "summary": "At idle the engine is spinning faster than the computer wants—usually 200+ RPM above target—even with the throttle closed as far as it can go. Extra air sneaking past the throttle plate (vacuum leak) or a gummed-up throttle body sticking open slightly causes almost every P0507.",
+    "symptoms": [
+      "Engine idles noticeably fast (often 1,100–1,800 RPM) in Park",
+      "Car creeps forward faster than usual when you let off the brake",
+      "Thump/clunk shifting from Park into Drive",
+      "Check engine light, frequently paired with P0171 or P2187"
+    ],
+    "causes": [
+      "Unmetered vacuum leak past the throttle body (split PCV hose, intake gasket, or stuck brake booster)",
+      "Heavy black carbon buildup holding the throttle butterfly slightly open",
+      "Sticking idle air control (IAC) valve on older cable-throttle vehicles",
+      "Stuck-open EVAP purge valve feeding extra air/vapor at idle",
+      "Throttle body replaced or cleaned without performing an idle air relearn"
+    ],
+    "nextSteps": [
+      "Look for companion codes—P0171 or P2187 next to P0507 screams vacuum leak.",
+      "Listen under the hood at idle for a steady hiss around the PCV valve, intake boots, and brake booster hose.",
+      "Pull the rubber intake tube off and inspect the throttle body blade edges for thick black grime.",
+      "Clean the bore and blade gently with throttle-body-safe cleaner and a lint-free rag (don't jam the electronic blade open aggressively with your fingers).",
+      "Perform the manufacturer's idle relearn procedure after cleaning—some cars (like Nissan and GM) need a scan-tool or pedal-dance reset to drop RPM back down."
+    ],
+    "tools": ["OBD-II scanner", "Throttle body cleaner spray", "Shop rags", "Smoke leak tester", "Metric socket set"],
+    "safetyNote": "Hold the brake firmly when shifting out of Park with an elevated idle so the car doesn't lunge unexpectedly.",
+    "relatedCodes": ["P0171", "P2187", "P0556"],
+    "relatedTopics": ["check-engine-light"],
+    "relatedTips": ["why-check-engine-light-turns-on-what-to-do-first", "easy-diy-car-jobs-under-an-hour"],
+    "faqs": [
+      {
+        "question": "Why did P0507 start right after I cleaned my throttle body?",
+        "answer": "The ECU had learned to compensate for old carbon sludge. Once it's clean, too much air passes through until you run an idle relearn."
+      },
+      {
+        "question": "Can I use regular carburetor cleaner on an electronic throttle body?",
+        "answer": "Skip old-school carb cleaner—it strips protective coatings off modern throttle bores. Use throttle-body-safe spray."
+      },
+      {
+        "question": "Does a high idle hurt the transmission?",
+        "answer": "Repeatedly slamming from Park into Drive at 1,500 RPM puts extra shock on mounts and clutches, so don't put it off forever."
+      }
+    ]
+  },
+  "P0520": {
+    "code": "P0520",
+    "title": "Engine Oil Pressure Sensor / Switch Circuit",
+    "system": "Powertrain / Lubrication",
+    "severity": "High",
+    "canDrive": "Shut it down right away and check the oil level first. Never gamble on whether it's 'just a bad sensor'—until you confirm oil is full and the engine sounds quiet, treat oil pressure warnings seriously.",
+    "summary": "The computer isn't getting a sane electrical signal from the engine oil pressure sensor or switch (open, shorted, or out of range). On plenty of GM, Jeep, Dodge, and Honda engines, the sensor itself fails internally or leaks oil straight out through the plug pins—still, always verify real oil level and listen for lifter clatter before assuming it's harmless.",
+    "symptoms": [
+      "Check engine light, often alongside a red oil can light or oil gauge pegged at 0 or max",
+      "Oil visibly weeping right out of the electrical connector on the sensor",
+      "Normal quiet engine sound if it's purely a sensor/wiring glitch",
+      "Loud ticking, tapping, or knocking if oil is genuinely low or pressure is gone"
+    ],
+    "causes": [
+      "Failed oil pressure sensor / sending unit (very common)",
+      "Oil leaking internally through the sensor into the pigtail connector",
+      "Broken or heat-baked wire right at the sensor plug",
+      "Low engine oil level or severely degraded oil",
+      "Clogged tiny mesh filter screen sitting underneath the sensor (notorious on GM LS/Vortec V8s)"
+    ],
+    "nextSteps": [
+      "Shut off the engine, wait two minutes, and pull the dipstick. If it's barely wet or bone dry, DO NOT restart until you find the leak and refill.",
+      "Unplug the oil pressure sensor connector and look inside—if it's dripping wet with oil, the sensor diaphragm has blown through.",
+      "Look closely at the harness wires near exhaust manifolds or intake runners for chafing.",
+      "If the oil level is full and you hear ANY unusual knocking or ticking, hook up a mechanical oil pressure gauge right into the sensor port before driving another foot.",
+      "Replace any failed sensor with an OEM unit (and clean/replace the tiny under-sensor filter screen if your engine uses one)."
+    ],
+    "tools": ["Oil pressure sensor socket", "Mechanical oil pressure gauge kit", "Digital multimeter", "OBD-II scanner", "Shop towels"],
+    "safetyNote": "Never drive with a lit red oil pressure lamp and a ticking engine. Low actual oil pressure destroys rod and main bearings in under a minute.",
+    "relatedCodes": ["P0524", "P0016", "P0017"],
+    "relatedTopics": ["oil-leaks"],
+    "relatedTips": ["fluid-check-basics-oil-coolant-brake-fluid", "dashboard-warning-lights-explained-plain-english"],
+    "faqs": [
+      {
+        "question": "What's the difference between P0520 and P0524?",
+        "answer": "P0520 is an electrical/circuit problem with the oil pressure sensor or wiring. P0524 means the computer thinks actual oil pressure has dropped dangerously low."
+      },
+      {
+        "question": "Why did my oil gauge peg straight to the top with P0520?",
+        "answer": "When the sending unit opens up internally or loses signal, many dashboards slam the needle straight past max."
+      },
+      {
+        "question": "Do I need to drain all the oil to swap an oil pressure sensor?",
+        "answer": "Usually not—only a dribble comes out from the upper port when the engine is off. Put a rag underneath and swap it quickly."
+      }
+    ]
+  },
+  "P0524": {
+    "code": "P0524",
+    "title": "Engine Oil Pressure Too Low",
+    "system": "Powertrain / Lubrication",
+    "severity": "Safety Critical",
+    "canDrive": "No—shut the engine off as soon as it's safe and do not keep driving it. If oil pressure is genuinely low, you can wreck crankshaft and rod bearings in minutes.",
+    "summary": "This is one of the few trouble codes where you don't 'see how it drives home.' P0524 means the engine computer read oil pressure below its safe floor while the engine was running. Sometimes it really is a cheap oil pressure switch lying to you, a collapsed aftermarket oil filter, or the wrong thin oil—other times it's a clogged pickup screen, failing O-ring, or worn bearings. You don't know which one until you check the dipstick and verify pressure with a mechanical gauge.",
+    "symptoms": [
+      "Red oil can warning light flashing or glowing steady at idle or hot stop-and-go driving",
+      "Dashboard oil pressure gauge dipping near zero once the engine warms up",
+      "Sharp ticking, tapping, or valvetrain clatter right after startup or at stoplights",
+      "Check engine light with P0524—sometimes paired with P0016/P0017 or engine limp mode"
+    ],
+    "causes": [
+      "Dangerously low engine oil level from a leak or heavy oil burning",
+      "Skewed or failing oil pressure sensor / clogged tiny filter screen beneath the sensor",
+      "Wrong viscosity oil, severely overdue sludged oil, or fuel-diluted oil thinning out when hot",
+      "Collapsed or cheap defective oil filter restricting flow (surprisingly common right after an oil change)",
+      "Hardened oil pump pickup tube O-ring sucking air (classic GM 5.3L/6.0L issue)",
+      "Clogged oil pickup screen packed with sludge, plastic timing-guide chunks, or RTV silicone",
+      "Failing oil pump relief valve or worn main/rod bearings losing pressure hot"
+    ],
+    "nextSteps": [
+      "Shut the engine down safely. Pull the dipstick on level ground and check both the level and smell—look for gritty sludge, glittery metal specs, or raw gas smell.",
+      "Think back: did this start right after an oil change? Double-check that the right viscosity went in, the drain plug isn't dripping, and swap the oil filter if a cheap off-brand filter was used.",
+      "Unplug the oil pressure sensor and check for oil leaking straight through the electrical pins; a bad sending unit can fake low pressure, though you still shouldn't bet an engine on guesswork.",
+      "Thread a real mechanical oil pressure gauge into the sensor port and check cold and hot idle pressure against your engine's factory spec. That single test separates a $35 sensor fix from an internal mechanical failure.",
+      "If mechanical pressure truly reads low when warm, drop the oil pan before condemning the whole motor—inspect the pickup screen for sludge/debris and check the pickup tube O-ring."
+    ],
+    "tools": ["Mechanical oil pressure gauge kit", "Oil pressure sensor socket", "OBD-II scanner", "Drain pan & fresh oil/filter", "Flashlight & magnet (metal flake check)"],
+    "safetyNote": "Never try to 'make it a few more miles' with P0524 and a red oil light—especially if you hear ticking or knocking. Tow it, verify real pressure with a mechanical gauge, and protect the bottom end.",
+    "relatedCodes": ["P0520", "P0016", "P0017"],
+    "relatedTopics": ["oil-leaks"],
+    "relatedTips": ["fluid-check-basics-oil-coolant-brake-fluid", "dashboard-warning-lights-explained-plain-english", "simple-habits-that-help-any-car-last-past-200000-miles"],
+    "faqs": [
+      {
+        "question": "Can I clear P0524 and just drive carefully?",
+        "answer": "No. Clearing the code doesn't add oil pressure. If the bearings are starving for oil, driving gently still scores the crankshaft quickly."
+      },
+      {
+        "question": "Why does P0524 only show up once the engine is hot at a red light?",
+        "answer": "Hot oil thins out and idle RPM turns the oil pump slowest. A leaking pickup O-ring, clogged screen, diluted oil, or worn bearing clearance shows up right there first."
+      },
+      {
+        "question": "Could a fresh oil change fix P0524?",
+        "answer": "It can if the code came from severely overdue oil, fuel dilution, wrong weight oil, or a collapsed/wrong oil filter—just check real pressure with a mechanical gauge afterward to be sure."
+      }
+    ]
+  },
+  "P0556": {
+    "code": "P0556",
+    "title": "Brake Booster Pressure Sensor Circuit Range / Performance",
+    "system": "Powertrain / Brakes & Vacuum",
+    "severity": "High",
+    "canDrive": "You can still stop the car, though a hard brake pedal takes much more leg force if vacuum assist disappears. Take it straight to get checked—don't ignore sudden heavy pedal effort.",
+    "summary": "The engine computer reads the vacuum pressure sensor mounted in the brake booster hose or booster shell to make sure you always have power braking assist. P0556 means that sensor's reading doesn't match manifold vacuum—either a torn vacuum hose/check valve, a leaking booster diaphragm, or a dying sensor itself.",
+    "symptoms": [
+      "Brake pedal feels unusually stiff or takes extra foot force after sitting or pumping",
+      "Soft hissing noise coming from right behind the brake pedal inside the cabin",
+      "Check engine light, sometimes with P0171 or slightly raised idle RPM",
+      "Auto start-stop disabled on newer cars"
+    ],
+    "causes": [
+      "Failed brake booster pressure sensor (very common on VW/Audi, Ford, and GM platforms)",
+      "Cracked plastic brake booster vacuum line or sticking one-way check valve",
+      "Vacuum leak at the booster grommet or torn internal booster diaphragm",
+      "Failing electric auxiliary vacuum pump (common on turbo/diesel/hybrid vehicles)",
+      "Corroded sensor connector or chafed wire"
+    ],
+    "nextSteps": [
+      "Check pedal feel right after shutting the engine off: pump the pedal slowly—if it turns rock-hard immediately on the first pump, vacuum is bleeding out.",
+      "Inspect the hard plastic hose running between the intake manifold (or vacuum pump) and the brake booster for hairline splits near the elbows.",
+      "Pull the one-way check valve and make sure air passes only toward the engine, never back into the booster.",
+      "With a scan tool, check live brake booster pressure voltage—it should drop cleanly under vacuum and move with throttle blips.",
+      "Listen under the dash around the brake pedal boot for continuous hissing when the engine idles."
+    ],
+    "tools": ["OBD-II scanner with live data", "Hand vacuum pump / gauge", "Flashlight", "Digital multimeter"],
+    "safetyNote": "Test brake pedal effort gently at low speed before pulling into traffic. A rock-hard pedal stops the car, it just takes significantly more leg force.",
+    "relatedCodes": ["P0171", "P0507", "C0035"],
+    "relatedTopics": ["brake-noises", "check-engine-light"],
+    "relatedTips": ["why-cars-squeak-rattle-hum-urgent-vs-normal", "dashboard-warning-lights-explained-plain-english"],
+    "faqs": [
+      {
+        "question": "Does P0556 mean my brakes will fail completely?",
+        "answer": "No—hydraulic braking remains connected. What you can lose is power-vacuum assist, making the pedal feel stiff like a car with the engine turned off."
+      },
+      {
+        "question": "Why does a turbo car trigger P0556 more often?",
+        "answer": "Under boost there's no manifold vacuum, so turbo cars rely heavily on extra check valves and an electric/mechanical vacuum pump to feed the booster."
+      },
+      {
+        "question": "Can I replace just the sensor instead of the whole hose?",
+        "answer": "On some models yes, while others (especially VW/Audi/Ford) sell the sensor molded right into the hard vacuum line assembly."
+      }
+    ]
+  },
+  "P0562": {
+    "code": "P0562",
+    "title": "System Voltage Low (Charging / Alternator)",
+    "system": "Powertrain / Charging & Electrical",
+    "severity": "High",
+    "canDrive": "Not far. Once charging voltage drops low, the battery drains rapidly—expect dashboard lights to flicker, power steering to go heavy, and the engine to die soon after.",
+    "summary": "The engine computer measured system voltage sagging below roughly 10–11.5 volts while running. Don't toss a battery at it automatically: a dying alternator, slipping serpentine belt, or crusty corroded terminal cable causes P0562 just as often.",
+    "symptoms": [
+      "Red battery warning icon glowing on the dashboard",
+      "Dim headlights, flickering dash screens, or sluggish power windows",
+      "Electric power steering warning or heavy steering wheel",
+      "Slow cranking or dead battery the next morning"
+    ],
+    "causes": [
+      "Weak or failed alternator / internal voltage regulator",
+      "Slipping, glazed, or snapped serpentine belt",
+      "Loose or heavily corroded battery terminals or engine ground strap",
+      "Aging 12V battery with an internal shorted cell dragging voltage down",
+      "High resistance on the B+ charge cable running from alternator to battery"
+    ],
+    "nextSteps": [
+      "Check battery posts first—give each clamp a firm twist by hand; loose or crusted terminals drop voltage fast.",
+      "Inspect the serpentine belt for cracks, glazing, or a weak tensioner.",
+      "Measure DC voltage across the battery with a multimeter: ~12.4–12.7V engine off, and ~13.7–14.6V idling with headlights and blower turned on.",
+      "If voltage sits around 11.8–12.2V running, check voltage right on the alternator output stud vs. the battery post to rule out a bad cable or blown mega-fuse.",
+      "Load-test the battery after charging it up—a shorted battery cell can kill a fresh alternator too."
+    ],
+    "tools": ["Digital multimeter", "10mm wrench / socket", "Wire terminal brush", "Battery load tester", "Safety glasses"],
+    "safetyNote": "Wear eye protection around batteries and always disconnect the negative (-) clamp first. Keep hands clear of moving belts when testing charging voltage.",
+    "relatedCodes": ["P0563", "B0001", "P0615"],
+    "relatedTopics": ["battery-problems", "starting-problems"],
+    "relatedTips": ["simple-tricks-to-make-your-car-battery-last-longer", "dashboard-warning-lights-explained-plain-english"],
+    "faqs": [
+      {
+        "question": "If I jump-start the car and P0562 stays on, can I drive home?",
+        "answer": "If voltage is below 12.5V running, the car is surviving strictly off battery charge and will stall once the battery drains—sometimes in 10 to 20 minutes."
+      },
+      {
+        "question": "Why did P0562 show up with a bunch of random ABS and transmission codes?",
+        "answer": "Every computer module panics when voltage sags below 10.5V. Fix the charging problem first and clear the cascade before chasing phantom codes."
+      },
+      {
+        "question": "Do I need to register a new battery on newer cars?",
+        "answer": "Many BMW, Audi, VW, Ford, and Mercedes vehicles need a quick battery registration/reset so the smart alternator doesn't undercharge or overcharge it."
+      }
+    ]
+  },
+  "P0563": {
+    "code": "P0563",
+    "title": "System Voltage High",
+    "system": "Powertrain / Charging & Electrical",
+    "severity": "High",
+    "canDrive": "Stop driving if voltage climbs past 15.5V—overcharging boils the battery, blows bulbs, and can fry expensive electronic modules quickly.",
+    "summary": "The opposite of P0562: system voltage spiked too high (often above 15.5–16 volts). When an alternator's voltage regulator fails wide open—or the battery sense wire breaks—the alternator pumps unregulated power straight into your battery and computers.",
+    "symptoms": [
+      "Headlights and dome lights flare unusually bright when you rev the engine",
+      "Rotten-egg sulfur odor from a boiling overcharged battery",
+      "Battery light flickering alongside sudden random gauge warnings",
+      "Frequently popped headlight bulbs or blown fuses"
+    ],
+    "causes": [
+      "Failed voltage regulator inside the alternator (most common)",
+      "Broken or corroded battery voltage sense wire tricking the alternator into max output",
+      "Bad ground strap or loose battery cable causing voltage spikes",
+      "Jump-start surge or wrong alternator installed",
+      "PCM charging control driver fault (on computer-regulated alternators)"
+    ],
+    "nextSteps": [
+      "Put a multimeter right across the battery posts while idling and watch it as someone gently raises RPM to 2,000. Anything over ~14.9–15.0V steady is too high.",
+      "Sniff and inspect the battery case—if it's swollen, steaming, or leaking acid out the vents, stop immediately.",
+      "Clean and tighten both battery clamps and check the alternator's small sense-wire pigtail for broken insulation.",
+      "If voltage runs away above 15.5V even with clean tight cables, the alternator/regulator is almost certainly done.",
+      "Have the battery tested afterward—prolonged overcharging often ruins the battery plates."
+    ],
+    "tools": ["Digital multimeter", "Safety glasses & nitrile gloves", "10mm wrench", "Terminal brush"],
+    "safetyNote": "An overcharging battery vents explosive hydrogen gas and corrosive acid. Wear eye protection and keep sparks away while checking it.",
+    "relatedCodes": ["P0562", "P0615"],
+    "relatedTopics": ["battery-problems"],
+    "relatedTips": ["simple-tricks-to-make-your-car-battery-last-longer", "dashboard-warning-lights-explained-plain-english"],
+    "faqs": [
+      {
+        "question": "What normal voltage should a running car show?",
+        "answer": "Most healthy charging systems settle between 13.7V and 14.6V (smart alternators sometimes briefly touch 14.9V in cold weather). Steady 15.5V+ is trouble."
+      },
+      {
+        "question": "Can a bad battery alone cause P0563?",
+        "answer": "Rarely. Bad batteries drag voltage down (P0562); a runaway regulator or open sense wire drives voltage dangerously high."
+      },
+      {
+        "question": "Can I fix just the voltage regulator?",
+        "answer": "On some European alternators the regulator bolts cleanly on the back. On most domestic and Asian cars, swapping the whole alternator is quicker and more reliable."
+      }
+    ]
+  },
+  "P0615": {
+    "code": "P0615",
+    "title": "Starter Relay Circuit",
+    "system": "Powertrain / Starting System",
+    "severity": "High",
+    "canDrive": "If the car already started, you can drive home or straight to a shop—just don't shut it off anywhere you'd hate to be stranded, because it might not crank again.",
+    "summary": "The computer isn't seeing the expected electrical circuit through the starter relay coil. That can be as simple as a $15 dead relay, oxidized fuse-box pin, or loose clutch/neutral safety switch—you don't need to crawl under the car for a starter until you test the relay slot first.",
+    "symptoms": [
+      "Nothing happens at all—complete silence—when turning the key or pushing Start",
+      "Dashboard lights stay bright while starter never engages",
+      "Intermittent no-crank that randomly starts working when shifting Park-to-Neutral",
+      "Clicking noise coming from the under-hood fuse box"
+    ],
+    "causes": [
+      "Failed starter relay (most common quick win)",
+      "Blown starter fuse or corroded relay socket pin",
+      "Faulty brake pedal switch or neutral safety / clutch interlock switch",
+      "Broken signal wire between ignition switch/PCM and relay box",
+      "Failing starter solenoid drawing excessive current (less common for coil-side P0615)"
+    ],
+    "nextSteps": [
+      "Put your foot firmly on the brake, make sure the shifter is fully jammed into Park, and try shifting to Neutral to rule out a tired neutral safety switch.",
+      "Open the under-hood fuse box, check the starter fuse, and swap the starter relay with an identical relay like the horn or blower relay.",
+      "Inspect the relay socket pins for green crust or burnt plastic.",
+      "Listen with the hood open while a helper hits Start—one sharp click from the relay with silence below points to the high-current starter path; zero click points upstream to the relay, switch, or PCM control.",
+      "Verify battery resting voltage is above 12.2V before chasing complex wiring."
+    ],
+    "tools": ["Test light or digital multimeter", "Fuse/relay puller", "Wiring diagram", "OBD-II scanner"],
+    "safetyNote": "Never jump starter relay terminals blindly unless the car is firmly in Park/Neutral with parking brake set and wheels chocked—jumping the wrong pin can lunge the car forward.",
+    "relatedCodes": ["P0562", "P0230", "P0335"],
+    "relatedTopics": ["starting-problems", "battery-problems"],
+    "relatedTips": ["what-to-keep-in-your-car-emergency-kit", "essential-starter-tool-kit-for-car-owners"],
+    "faqs": [
+      {
+        "question": "Is P0615 usually the starter motor itself?",
+        "answer": "Usually not. P0615 specifically watches the starter relay circuit in the fuse box—check the fuse, relay, and Neutral switch before swapping the starter."
+      },
+      {
+        "question": "Why does trying Neutral sometimes let the car start?",
+        "answer": "A worn transmission range (neutral safety) switch can fail to close in Park while still making contact in Neutral."
+      },
+      {
+        "question": "Could a dead key fob battery cause P0615?",
+        "answer": "No—a dead fob battery sets an immobilizer/key-not-detected message, not a relay circuit fault."
+      }
+    ]
+  },
+  "P0700": {
+    "code": "P0700",
+    "title": "Transmission Control System (MIL Request)",
+    "system": "Powertrain / Transmission",
+    "severity": "High",
+    "canDrive": "Only short gentle trips if it shifts okay. If it locks into one gear (limp mode), slips hard, or revs without moving, park it and tow it before you cook internal clutches.",
+    "summary": "Think of P0700 as a sticky note from the transmission computer to the engine computer saying: 'Hey, turn the check engine light on—I stored a fault.' P0700 NEVER tells you what's actually broken. You MUST scan the Transmission Control Module (TCM) to pull the real companion codes underneath it.",
+    "symptoms": [
+      "Check engine light glowing, often alongside flashing Drive indicator or wrench light",
+      "Harsh clunking shifts or delayed engagement into Drive/Reverse",
+      "Transmission stuck in 2nd or 3rd gear (limp home mode)",
+      "Sometimes shifts fine until warmed up"
+    ],
+    "causes": [
+      "Any underlying TCM trouble code (shift solenoid, speed sensor, fluid pressure switch, TCC fault)",
+      "Low or burnt transmission fluid",
+      "Corroded wiring harness plug on the side of the transmission",
+      "Weak charging system / low voltage triggering glitchy module comms",
+      "Internal valve body or clutch wear (revealed by the specific TCM code)"
+    ],
+    "nextSteps": [
+      "Plug in an OBD-II scanner that actually reads TCM / enhanced manufacturer codes—a bare-bones $20 reader may ONLY show P0700 and hide the real answer.",
+      "Write down every single companion P07xx/P08xx/P27xx code before clearing anything.",
+      "Check transmission fluid level, color, and burnt smell (follow the exact cold/hot procedure for your model).",
+      "Inspect the big round transmission connector underneath for fluid wicking or water corrosion.",
+      "Fix the specific underlying TCM code; once that's solved, P0700 clears right along with it."
+    ],
+    "tools": ["Scanner with TCM / enhanced code support", "Flashlight", "Shop towels", "Jack stands (if inspecting underside connector)"],
+    "safetyNote": "Never throw transmission parts at P0700 alone—it's just a messenger code. Driving in limp mode for miles generates severe heat inside the gearbox.",
+    "relatedCodes": ["P0730", "P0741", "P0756", "P0842"],
+    "relatedTopics": ["transmission-problems", "check-engine-light"],
+    "relatedTips": ["fluid-check-basics-oil-coolant-brake-fluid", "smart-ways-to-lower-car-repair-bills"],
+    "faqs": [
+      {
+        "question": "Can I fix P0700 by clearing it?",
+        "answer": "No—it comes right back as soon as the transmission module sees its real underlying fault again."
+      },
+      {
+        "question": "Why does my cheap scanner only show P0700 and nothing else?",
+        "answer": "Many budget engine-only scanners can't query the Transmission Control Module. Any shop or mid-range bi-directional tool pulls the full code list immediately."
+      },
+      {
+        "question": "Could low fluid alone cause P0700?",
+        "answer": "Yes. Low fluid triggers pressure-switch or ratio codes in the TCM, which immediately asks the engine computer to turn on P0700."
+      }
+    ]
+  },
+  "P0730": {
+    "code": "P0730",
+    "title": "Incorrect Gear Ratio",
+    "system": "Powertrain / Transmission",
+    "severity": "High",
+    "canDrive": "Minimize driving immediately. Slipping clutches generate extreme heat fast—if it flares hard between gears or refuses to pull uphill, get it towed.",
+    "summary": "The transmission computer compares input shaft RPM to output shaft RPM—and the math doesn't match the gear it commanded. Basically, something is slipping internally, fluid pressure is too low to clamp the clutches, or a speed sensor is sending garbage numbers.",
+    "symptoms": [
+      "Engine RPM jumps/flares up suddenly between gears with no extra speed",
+      "Harsh clunking shifts or hesitation engaging Drive/Reverse",
+      "Transmission locks into limp mode (usually 3rd gear)",
+      "Dark brown or burnt-smelling transmission fluid"
+    ],
+    "causes": [
+      "Low transmission fluid level from a pan or cooler line leak (check this FIRST)",
+      "Heavily worn or burnt transmission fluid losing friction properties",
+      "Failed input or output transmission speed sensor skewing RPM math",
+      "Sticking shift solenoid or leaking valve body seal",
+      "Worn internal clutch packs, bands, or torque converter"
+    ],
+    "nextSteps": [
+      "Check the transmission fluid level and smell right away using the exact temperature procedure for your vehicle. Never assume a 'lifetime' gearbox doesn't leak.",
+      "Look under the pan seam and cooler lines running into the radiator for wet red/amber seepage.",
+      "Check for companion speed-sensor or solenoid codes (like P0700, P0756, P0842) before condemning the whole gearbox.",
+      "If fluid is slightly low and clean, fix the leak and top off with the EXACT OEM-spec fluid—wrong ATF wrecks modern valve bodies.",
+      "If the fluid smells burnt with silver clutch shimmer in the pan, get an honest estimate from a reputable transmission specialist before spending on band-aid flushes."
+    ],
+    "tools": ["Scanner with TCM live data", "Infrared thermometer", "Drain pan", "Flashlight"],
+    "safetyNote": "Avoid aggressive power-flushing machines on an already slipping high-mileage transmission—it often finishes off borderline clutches.",
+    "relatedCodes": ["P0700", "P0741", "P0756", "P0842"],
+    "relatedTopics": ["transmission-problems"],
+    "relatedTips": ["fluid-check-basics-oil-coolant-brake-fluid", "smart-ways-to-lower-car-repair-bills"],
+    "faqs": [
+      {
+        "question": "Will changing the transmission fluid fix P0730?",
+        "answer": "Only if the fluid was just low or badly degraded and caught early. If clutch plates are already burned bare, fresh fluid won't rebuild them."
+      },
+      {
+        "question": "Should I use universal 'multi-vehicle' ATF?",
+        "answer": "Stick strictly to the exact OEM-approved fluid spec—modern ZF, DSG, CVT, and Honda/Toyota boxes are very picky."
+      },
+      {
+        "question": "Can a bad speed sensor fake P0730?",
+        "answer": "Yes. If the input or output shaft sensor glitches out, the TCM thinks the gear ratio jumped even when the gearbox is physically fine."
+      }
+    ]
+  },
+  "P0741": {
+    "code": "P0741",
+    "title": "Torque Converter Clutch Circuit Performance / Stuck Off",
+    "system": "Powertrain / Transmission",
+    "severity": "Medium",
+    "canDrive": "Short-to-medium drives usually work fine, though fuel economy drops and transmission fluid runs hotter on highway trips. Avoid towing and heavy grades until diagnosed.",
+    "summary": "At steady highway speeds, your torque converter is supposed to lock mechanically so the engine couples directly to the transmission—saving gas and cutting heat. P0741 means the computer told the torque converter clutch (TCC) to lock up, and it still saw slip. That can be a sticking TCC solenoid, worn fluid, valve body leak, or worn converter clutch.",
+    "symptoms": [
+      "Highway cruising RPM sits 200–400 RPM higher than normal",
+      "Mild shudder or rumble feeling around 35–55 mph (like driving over rumble strips)",
+      "Noticeable drop in highway MPG",
+      "Transmission runs hotter than usual on long climbs"
+    ],
+    "causes": [
+      "Old, sheared, or low transmission fluid",
+      "Sticking TCC solenoid or clogged solenoid filter screen",
+      "Worn bore inside the valve body letting lockup pressure bleed away (very common on GM/Ford/ZF boxes)",
+      "Worn-out friction lining inside the torque converter clutch",
+      "Sticky brake light switch falsely telling the TCM you tapped the brake (unlocking TCC)"
+    ],
+    "nextSteps": [
+      "Verify transmission fluid level and color—burnt/black fluid or low level comes first every time.",
+      "Watch live TCC slip RPM and brake switch status on a scan tool during a steady 50 mph cruise (with a helper driving).",
+      "Check for companion TCC electrical codes like P2764—electrical faults point straight to solenoids or wiring rather than a worn converter.",
+      "Drop the pan and inspect for metallic grit or fine clutch paste before replacing solenoids blindly.",
+      "If replacing the torque converter, ALWAYS flush/replace the cooler lines and inspect the valve body bore so debris doesn't ruin the new unit."
+    ],
+    "tools": ["Scanner with TCM live data (TCC slip)", "Drain pan", "Infrared temp gun", "Metric sockets"],
+    "safetyNote": "Never tow heavy loads with P0741 active—an unlocked torque converter pours intense heat directly into the transmission fluid.",
+    "relatedCodes": ["P2764", "P0700", "P0730", "P0756"],
+    "relatedTopics": ["transmission-problems"],
+    "relatedTips": ["fluid-check-basics-oil-coolant-brake-fluid", "car-maintenance-fixes-that-stop-wasting-fuel"],
+    "faqs": [
+      {
+        "question": "Why does my car feel fine around town with P0741?",
+        "answer": "TCC lockup mostly happens during steady highway cruising, so stop-and-go city driving feels nearly normal."
+      },
+      {
+        "question": "Can a drain-and-fill fix torque converter shudder?",
+        "answer": "Sometimes—if caught early before the clutch lining flakes away, fresh OEM-spec fluid resolves shudder and restores lockup pressure."
+      },
+      {
+        "question": "What does P2764 mean alongside P0741?",
+        "answer": "P2764 flags an electrical/circuit problem in the TCC solenoid itself, which is far better news than needing the transmission pulled for a converter."
+      }
+    ]
+  },
+  "P0756": {
+    "code": "P0756",
+    "title": "Shift Solenoid B Performance / Stuck Off",
+    "system": "Powertrain / Transmission",
+    "severity": "High",
+    "canDrive": "Short low-speed drives only if it shifts reliably into forward gears. Skip highway speeds and towing—missing shifts cook clutches quickly.",
+    "summary": "Shift solenoid B directs fluid pressure to engage specific gears, and the computer saw it fail to switch cleanly (stuck off or sluggish). On a lot of automatics, you can reach the solenoid pack right after dropping the transmission pan—still check fluid condition and harness wiring before buying parts.",
+    "symptoms": [
+      "Transmission refuses to shift into higher gears (often skipping 2nd/3rd or stuck in 3rd)",
+      "Harsh jerk or delayed engagement shifting gears",
+      "Check engine light with P0700 stored right beside it",
+      "Revving higher than normal before an abrupt shift"
+    ],
+    "causes": [
+      "Varnished or sticking shift solenoid B caused by overdue fluid",
+      "Low transmission fluid level",
+      "Frayed wiring, bad internal harness, or fluid-soaked connector",
+      "Debris sticking a spool valve inside the valve body",
+      "Internal mechanical failure downstream of solenoid B (worst case)"
+    ],
+    "nextSteps": [
+      "Check transmission fluid level, color, and smell first.",
+      "Inspect the external transmission wiring plug for fluid wicking or damaged pins.",
+      "Pull the full TCM code list—if multiple solenoids fault together, suspect the internal harness or main connector before buying five solenoids.",
+      "Drop the pan and inspect the magnet for fuzz vs. metal chunks. If the pan looks clean, replacing solenoid B (and a fresh filter/fluid) is a very solid repair.",
+      "Bench-test solenoid B resistance and apply 12V briefly to listen for a sharp mechanical click."
+    ],
+    "tools": ["TCM-capable OBD-II scanner", "Drain pan & fluid pump", "Digital multimeter", "Torque wrench (pan bolts)"],
+    "safetyNote": "Always support the vehicle securely on rated jack stands before crawling beneath the transmission pan.",
+    "relatedCodes": ["P0700", "P0730", "P0842", "P0741"],
+    "relatedTopics": ["transmission-problems"],
+    "relatedTips": ["safe-jacking-and-lifting-rules-for-diy-drivers", "fluid-check-basics-oil-coolant-brake-fluid"],
+    "faqs": [
+      {
+        "question": "Do I have to pull the transmission out to replace Shift Solenoid B?",
+        "answer": "On most automatics, no—solenoid B sits right behind the transmission pan or valve body cover and can be swapped in the driveway."
+      },
+      {
+        "question": "Should I replace the transmission filter while the pan is off?",
+        "answer": "Yes—never seal a transmission pan back up with an old dirty filter inside."
+      },
+      {
+        "question": "Can bad fluid alone stick a shift solenoid?",
+        "answer": "Yes. Thick varnished fluid or fine metal grit easily jams tiny solenoid pintles."
+      }
+    ]
+  },
+  "P0842": {
+    "code": "P0842",
+    "title": "Transmission Fluid Pressure Sensor / Switch A Circuit Low",
+    "system": "Powertrain / Transmission",
+    "severity": "High",
+    "canDrive": "Short cautious drives to get it checked are usually okay if it isn't slipping, though low line pressure or a bad pressure switch can trigger harsh shifts or limp mode.",
+    "summary": "The transmission computer sees a low-voltage signal on fluid pressure switch/sensor A. Very often—especially on Honda, Acura, Dodge/Chrysler, and GM platforms—the external screw-in pressure switch simply fails internally and sets P0842 even when hydraulic pressure is completely fine.",
+    "symptoms": [
+      "Check engine light, often with flashing D/Drive indicator",
+      "Harsh clunking shifts or hesitation switching between gears",
+      "Transmission stuck in a single limp-mode gear",
+      "Fluid visibly leaking out through the external pressure switch body"
+    ],
+    "causes": [
+      "Failed transmission fluid pressure switch/sensor A (very common)",
+      "Low transmission fluid level causing actual low line pressure",
+      "Fluid seepage corroding the switch connector plug",
+      "Short to ground or chafed wire on the transmission harness",
+      "Clogged transmission filter starving the pump"
+    ],
+    "nextSteps": [
+      "Check fluid level and color first—never swap a pressure switch on an underfilled gearbox.",
+      "Look up where pressure switch A sits on your exact transmission (on many Honda/Acura models, it threads straight into the outside of the case!).",
+      "Unplug the connector and check for oil/ATF wicking up into the pins or frayed wire insulation.",
+      "Check switch resistance / live scan-tool state against factory spec.",
+      "Always buy an OEM replacement pressure switch—cheap aftermarket switches frequently read slightly off and bring P0842 right back."
+    ],
+    "tools": ["TCM-capable scan tool", "Digital multimeter", "Line/deep socket set", "Drain pan & shop rags"],
+    "safetyNote": "Support the car on jack stands and avoid hot exhaust pipes when reaching external transmission switches.",
+    "relatedCodes": ["P0700", "P0730", "P0756"],
+    "relatedTopics": ["transmission-problems"],
+    "relatedTips": ["safe-jacking-and-lifting-rules-for-diy-drivers", "fluid-check-basics-oil-coolant-brake-fluid"],
+    "faqs": [
+      {
+        "question": "Is P0842 usually a full transmission rebuild?",
+        "answer": "Not usually—especially on Honda/Acura/Chrysler models where external screw-in pressure switches fail routinely."
+      },
+      {
+        "question": "Will I dump all the ATF removing the switch?",
+        "answer": "On external upper switches, usually only a small splash leaks out—still put a catch pan down and verify fluid level after swapping."
+      },
+      {
+        "question": "Do I need to clear the code after swapping the switch?",
+        "answer": "Yes, clear TCM codes and confirm shifting feels smooth on a gentle warm-up drive."
+      }
+    ]
+  },
+  "P1450": {
+    "code": "P1450",
+    "title": "Unable to Bleed Up Fuel Tank Vacuum (EVAP Purge Valve)",
+    "system": "Powertrain / EVAP Emissions",
+    "severity": "Medium",
+    "canDrive": "Drivable in the short term, just don't ignore it forever—excess vacuum slowly strains fuel tank seals and makes the car stumble badly right after filling up.",
+    "summary": "This classic Ford/Lincoln/Mazda manufacturer code means engine vacuum is sucking the gas tank into a deep vacuum and the EVAP system can't vent air back in to equalize it. Nine times out of ten it's a stuck-open purge valve under the hood—especially if your car stalls or struggles to start right after pumping gas.",
+    "symptoms": [
+      "Hard starting or stalling right after filling up at the gas station",
+      "Loud hollow 'pop' or hiss of rushing air when opening the fuel door",
+      "Check engine light, sometimes with P0456, P0455, or P0172",
+      "Slightly sluggish rough idle"
+    ],
+    "causes": [
+      "EVAP purge valve stuck wide open (vast majority of P1450 fixes)",
+      "Blocked/clogged EVAP vent solenoid or dust filter near the charcoal canister",
+      "Pinched or kinked fuel tank vent hose underneath the vehicle",
+      "Failed fuel tank pressure (FTP) sensor reading wrong vacuum",
+      "Capless fuel filler flap jammed or dusty (on Ford Easy Fuel necks)"
+    ],
+    "nextSteps": [
+      "Test the purge valve right under the hood: unplug the electrical connector and pull the tank-side vapor hose off. Start the engine—if you feel suction pulling on your fingertip at the valve port, it's stuck open and needs replacing.",
+      "Notice if the engine stumbles right after adding gas—classic confirmation of a failed purge valve.",
+      "Inspect the EVAP vent hose/filter box near the rear tank for spider webs, mud, or kinked rubber.",
+      "On capless fuel necks, wipe the flap clean and lube lightly with a tiny spray of silicone (check Ford's funnel procedure).",
+      "Replace the faulty purge solenoid and clear the code before your next fill-up."
+    ],
+    "tools": ["OBD-II scanner", "Basic pliers (quick-connect clips)", "Flashlight", "Socket set"],
+    "safetyNote": "Never test fuel vapor lines near open sparks or cigarettes. Unplug the purge hose only when the engine is cool.",
+    "relatedCodes": ["P0456", "P0455", "P0442", "P0172"],
+    "relatedTopics": ["check-engine-light"],
+    "relatedTips": ["why-check-engine-light-turns-on-what-to-do-first", "easy-diy-car-jobs-under-an-hour"],
+    "faqs": [
+      {
+        "question": "Why does my Ford crank forever only right after pumping gas?",
+        "answer": "A stuck-open purge valve forces raw gas fumes straight into the intake while you pump, temporarily flooding the engine on restart."
+      },
+      {
+        "question": "Can I replace the P1450 purge valve myself?",
+        "answer": "Usually yes—it sits right on top of the engine bay with two hoses and one electrical plug. It's a genuine 20-minute driveway fix on most models."
+      },
+      {
+        "question": "Does a bad purge valve hurt the gas tank?",
+        "answer": "Left alone for months, constant negative tank vacuum can flex plastic tanks or crack fuel pump seals."
+      }
+    ]
+  },
+  "P2187": {
+    "code": "P2187",
+    "title": "System Too Lean at Idle (Bank 1)",
+    "system": "Powertrain / Fuel & Air",
+    "severity": "Medium",
+    "canDrive": "Short gentle trips are okay if it idles steadily enough not to stall. Don't ignore it indefinitely—running lean raises combustion heat and ruins fuel trims.",
+    "summary": "Similar to P0171, except P2187 specifically flags a lean condition AT IDLE while cruising trims stay mostly normal. That tiny clue saves hours of guessing: an issue that vanishes when the throttle opens is almost always a vacuum leak, torn PCV diaphragm, or stuck purge valve—NOT a fuel pump.",
+    "symptoms": [
+      "Rough or hunting idle at traffic lights, smooths out the second you accelerate",
+      "High-pitched whistling or hissing under the hood (classic torn PCV valve on VW/Audi 2.0T)",
+      "Check engine light, frequently paired with P0507",
+      "Slight stall on cold-start warm-up"
+    ],
+    "causes": [
+      "Torn PCV / oil separator diaphragm (extremely common on VW, Audi, BMW, and Volvo engines)",
+      "Cracked intake hose, loose clamp, or leaking oil filler cap/dipstick seal",
+      "Rear main seal leaking vacuum into the crankcase",
+      "EVAP purge valve stuck slightly open at idle",
+      "Intake manifold gasket leaking when cold"
+    ],
+    "nextSteps": [
+      "Check the simple stuff while idling: try gently pulling the oil filler cap off—huge suction pulling the cap down hard screams a bad PCV diaphragm.",
+      "Listen for whistling near the PCV breather box, dipstick O-ring, and throttle body hose.",
+      "Watch live short-term + long-term fuel trims at idle vs. 2,500 RPM—if trims plunge toward 0% as RPM rises, you just proved it's an idle vacuum leak.",
+      "Smoke-test the intake and crankcase to catch hidden rear main or intake manifold leaks without guessing.",
+      "Test the EVAP purge valve for unwanted suction while unplugged."
+    ],
+    "tools": ["OBD-II scanner with live fuel trims", "Smoke leak tester", "Flashlight", "Socket set"],
+    "safetyNote": "Skip flammable spray cans around hot engine bays—smoke testing finds tiny PCV and rear main leaks way more cleanly.",
+    "relatedCodes": ["P0171", "P0507", "P0420"],
+    "relatedTopics": ["check-engine-light", "engine-misfire"],
+    "relatedTips": ["why-check-engine-light-turns-on-what-to-do-first", "car-maintenance-fixes-that-stop-wasting-fuel"],
+    "faqs": [
+      {
+        "question": "Why does P2187 only happen at idle and not at highway speed?",
+        "answer": "A small vacuum leak adds a huge percentage of air when the throttle butterfly is nearly shut at idle, but becomes tiny compared to highway airflow."
+      },
+      {
+        "question": "Can a loose oil cap or cracked dipstick tube cause P2187?",
+        "answer": "Yes! On engines that tie crankcase ventilation into the intake, any unsealed cap or tube sucks unmetered air straight past the MAF sensor."
+      },
+      {
+        "question": "Should I replace the upstream O2 sensor first?",
+        "answer": "No—check PCV, intake leaks, and the purge valve first. P2187 is almost always an air leak, not a sensor failure."
+      }
+    ]
+  },
+  "P2764": {
+    "code": "P2764",
+    "title": "Torque Converter Clutch Pressure Control Solenoid Control Circuit Low",
+    "system": "Powertrain / Transmission",
+    "severity": "High",
+    "canDrive": "Short low-speed drives are okay if the car moves normally, though highway trips without TCC lockup run hot and burn extra fuel. Avoid towing until repaired.",
+    "summary": "Unlike P0741 (mechanical lockup slip), P2764 is specifically an ELECTRICAL fault: the transmission computer detected low voltage or a short to ground on the torque converter clutch (TCC) pressure control solenoid circuit. On Subaru CVT models in particular, P2764 is famously caused by an open/shorted TCC solenoid sitting inside the upper valve body.",
+    "symptoms": [
+      "Check engine light with AT Oil Temp, traction control, and ABS/hill-holder lights all flashing together (classic Subaru symptom)",
+      "Mild jerk, shudder, or stalled feeling coming to a stop",
+      "Higher highway cruising RPM and worse MPG",
+      "Transmission shifts into limp/safe mode on some makes"
+    ],
+    "causes": [
+      "Failed internal TCC lockup solenoid coil (extremely common on Subaru TR580/TR690 CVTs)",
+      "Shorted or chafed wiring harness between the TCM and transmission plug",
+      "Fluid-contaminated transmission bulk connector pins",
+      "Internal transmission ribbon/sub-harness fault",
+      "Rarely: TCM driver failure"
+    ],
+    "nextSteps": [
+      "Read ohm resistance of the TCC solenoid circuit right at the external transmission connector using your exact factory pinout—no need to tear the valve body apart first.",
+      "Compare resistance to spec (many Subaru TCC solenoids fail open or jump way outside the typical ~10–14 ohm range once hot).",
+      "Inspect the big external transmission plug for water intrusion, corrosion, or rubbed harness wires near the firewall or subframe.",
+      "If resistance checks out cold, warm the transmission up and test again—failing solenoid coils love to break contact only when hot.",
+      "Confirm whether your model lets you replace the single lockup solenoid vs. the complete upper valve body assembly."
+    ],
+    "tools": ["TCM-capable OBD-II scanner", "Digital multimeter", "Factory pinout diagram", "Drain pan & exact OEM CVT/ATF fluid"],
+    "safetyNote": "Never refill a CVT or modern automatic with generic ATF after pulling a valve body cover—use only the exact manufacturer-specified fluid.",
+    "relatedCodes": ["P0741", "P0700", "P0730"],
+    "relatedTopics": ["transmission-problems"],
+    "relatedTips": ["dashboard-warning-lights-explained-plain-english", "smart-ways-to-lower-car-repair-bills"],
+    "faqs": [
+      {
+        "question": "Why did my ABS, traction, and AT Oil Temp lights all come on with P2764?",
+        "answer": "Many modern vehicles (especially Subaru) automatically disable cruise, traction, and stability control whenever a transmission fault sets."
+      },
+      {
+        "question": "Does P2764 mean I need a brand-new CVT transmission?",
+        "answer": "Usually no! It's typically a failed lockup solenoid or upper valve body—far less money than swapping the entire gearbox."
+      },
+      {
+        "question": "How is P2764 different from P0741?",
+        "answer": "P2764 points straight to the solenoid's electrical circuit; P0741 means the lockup clutch physically slipped despite being commanded on."
+      }
+    ]
+  }
+}

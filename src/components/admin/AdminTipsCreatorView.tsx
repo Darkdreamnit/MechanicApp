@@ -99,10 +99,24 @@ export function AdminTipsCreatorView({
   adminUid,
   adminName,
   onChanged,
+  initialEditArticle = null,
+  editArticleNonce = 0,
+  initialGapPrefill = null,
+  gapPrefillNonce = 0,
 }: {
   adminUid: string;
   adminName: string;
   onChanged?: () => void;
+  initialEditArticle?: Article | null;
+  editArticleNonce?: number;
+  initialGapPrefill?: {
+    topic: string;
+    category: string;
+    primaryKeyword: string;
+    secondaryKeywords: string[];
+    outline: string[];
+  } | null;
+  gapPrefillNonce?: number;
 }) {
   const [activeTab, setActiveTab] = useState<CreatorTab>('dashboard');
   const [articles, setArticles] = useState<Article[]>([]);
@@ -160,6 +174,8 @@ export function AdminTipsCreatorView({
   const [loadingIdeas, setLoadingIdeas] = useState(false);
 
   const heroFileRef = useRef<HTMLInputElement | null>(null);
+  const handledEditNonceRef = useRef<number>(0);
+  const handledGapNonceRef = useRef<number>(0);
 
   const allCategories = useMemo(
     () => Array.from(new Set<string>([...TIPS_CREATOR_CATEGORIES, ...customCategories])),
@@ -404,7 +420,7 @@ export function AdminTipsCreatorView({
     });
   }, [articles, categoryFilter, search, statusFilter]);
 
-  const openArticleInEditor = (article: Article) => {
+  const openArticleInEditor = useCallback((article: Article) => {
     const parsed = parseMarkdownToDraftSections(article);
     setDraft(parsed);
     setSelectedSectionId(parsed.sections[0]?.id || null);
@@ -435,7 +451,36 @@ export function AdminTipsCreatorView({
       }),
     );
     setActiveTab('editor');
-  };
+  }, []);
+
+  useEffect(() => {
+    if (!initialEditArticle || !editArticleNonce) return;
+    if (handledEditNonceRef.current === editArticleNonce) return;
+    handledEditNonceRef.current = editArticleNonce;
+    openArticleInEditor(initialEditArticle);
+  }, [initialEditArticle, editArticleNonce, openArticleInEditor]);
+
+  useEffect(() => {
+    if (!initialGapPrefill || !gapPrefillNonce) return;
+    if (handledGapNonceRef.current === gapPrefillNonce) return;
+    handledGapNonceRef.current = gapPrefillNonce;
+    setGenTopic(initialGapPrefill.topic || '');
+    const matchedCat = allCategories.find(
+      (c) => c.toLowerCase() === (initialGapPrefill.category || '').toLowerCase(),
+    );
+    if (matchedCat) setGenCategory(matchedCat);
+    setGenOutline(Array.isArray(initialGapPrefill.outline) ? initialGapPrefill.outline : []);
+    const kwNote = [
+      initialGapPrefill.primaryKeyword ? `Target primary keyword: ${initialGapPrefill.primaryKeyword}.` : '',
+      initialGapPrefill.secondaryKeywords?.length
+        ? `Include helpful context on: ${initialGapPrefill.secondaryKeywords.join(', ')}.`
+        : '',
+    ]
+      .filter(Boolean)
+      .join(' ');
+    setGenInstructions(kwNote);
+    setActiveTab('generator');
+  }, [allCategories, gapPrefillNonce, initialGapPrefill]);
 
   const handleDuplicate = async (article: Article) => {
     setError(null);

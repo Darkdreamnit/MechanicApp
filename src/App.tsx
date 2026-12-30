@@ -1,5 +1,5 @@
 import React, { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
-import { AlertCircle, BookMarked, ChevronDown, ChevronUp, ExternalLink, Eye, Lock, Star, X } from 'lucide-react';
+import { AlertCircle, BookMarked, ChevronDown, ChevronUp, Edit3, ExternalLink, Eye, Lock, Star, X } from 'lucide-react';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { type ActiveTab, Header } from './components/Header';
 import { MobileNav } from './components/MobileNav';
@@ -370,8 +370,9 @@ function WrenchItGuideShell() {
   const [signupEvents, setSignupEvents] = useState<SignupEvent[]>([]);
   const { activeTheme, isManagedThemeActive, isDraftPreviewing, stopDraftPreview } = useThemeManager();
   const [adminFocus, setAdminFocus] = useState<{
-    section: 'signup-alerts' | 'theme-manager';
+    section: 'signup-alerts' | 'theme-manager' | 'articles';
     nonce: number;
+    article?: Article | null;
   } | null>(null);
   const [initialHomeStats] = useState<HomeSummaryStats | null>(() => readCachedHomeStats());
   const [walletSavingsSummary, setWalletSavingsSummary] = useState<WalletSavingsSummary>(() =>
@@ -1185,6 +1186,12 @@ function WrenchItGuideShell() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
+  function handleEditArticle(article: Article) {
+    if (!effectiveIsAdmin) return;
+    setAdminFocus({ section: 'articles', nonce: Date.now(), article });
+    handleNavigate('admin');
+  }
+
   useEffect(() => {
     const path = window.location.pathname || '/';
     trackAnalyticsEvent('page_view', path, path, { tab: activeTab }, `pv:${path}`);
@@ -1487,6 +1494,7 @@ function WrenchItGuideShell() {
       category: ProblemCategory;
       title: string;
       symptoms: string;
+      symptomTags?: SymptomTag[];
       dtcCodes: string[];
       severity: ProblemSeverity;
     };
@@ -2347,6 +2355,14 @@ function WrenchItGuideShell() {
               siteSettings={effectiveSiteSettings}
               guides={guides}
               onOpenGuide={openGuidePage}
+              isAdmin={effectiveIsAdmin}
+              onEditGuide={
+                effectiveIsAdmin
+                  ? (g) => {
+                      void openEditGuideModal(g);
+                    }
+                  : undefined
+              }
             />
 
             {/* Collapsible Featured Repair Guides Shelf (below the hero so search stays first) */}
@@ -2393,22 +2409,41 @@ function WrenchItGuideShell() {
                     {featuredOpen && (
                       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 pt-1">
                         {pinned.map((g) => (
-                          <button
+                          <div
                             key={g.id}
-                            type="button"
-                            onClick={() => openGuidePage(g)}
-                            className="p-3.5 rounded-xl bg-[#0B0D10] border border-white/10 hover:border-orange-500/40 text-left transition-colors cursor-pointer space-y-1"
+                            className="p-3.5 rounded-xl bg-[#0B0D10] border border-white/10 hover:border-orange-500/40 text-left transition-colors space-y-1.5 flex flex-col justify-between"
                           >
-                            <div className="text-[11px] font-semibold text-orange-400 truncate">
-                              {g.vehicleLabel}
-                            </div>
-                            <div className="text-sm font-bold text-white line-clamp-2">
-                              {g.title}
-                            </div>
-                            <div className="text-[11px] text-slate-400">
-                              {g.difficulty} · {g.estimatedTime} · {g.authorName}
-                            </div>
-                          </button>
+                            <button
+                              type="button"
+                              onClick={() => openGuidePage(g)}
+                              className="text-left space-y-1 cursor-pointer w-full"
+                            >
+                              <div className="text-[11px] font-semibold text-orange-400 truncate">
+                                {g.vehicleLabel}
+                              </div>
+                              <div className="text-sm font-bold text-white line-clamp-2">
+                                {g.title}
+                              </div>
+                              <div className="text-[11px] text-slate-400">
+                                {g.difficulty} · {g.estimatedTime} · {g.authorName}
+                              </div>
+                            </button>
+                            {effectiveIsAdmin && (
+                              <div className="pt-1.5 border-t border-white/10">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    void openEditGuideModal(g);
+                                  }}
+                                  className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-blue-600/15 hover:bg-blue-600/25 border border-blue-500/30 text-[11px] font-medium text-blue-300 cursor-pointer transition-colors"
+                                  aria-label={`Edit ${g.title}`}
+                                >
+                                  <Edit3 className="w-3 h-3" />
+                                  Edit Guide
+                                </button>
+                              </div>
+                            )}
+                          </div>
                         ))}
                       </div>
                     )}
@@ -2456,24 +2491,41 @@ function WrenchItGuideShell() {
                         </div>
                         <div className="space-y-1.5">
                           {colGuides.slice(0, 5).map((g) => (
-                            <button
+                            <div
                               key={g.id}
-                              type="button"
-                              onClick={() => openGuidePage(g)}
-                              className="w-full px-3 py-2 rounded-xl bg-[#0B0D10] border border-white/10 hover:border-orange-500/40 text-left transition-colors cursor-pointer flex items-center justify-between gap-2"
+                              className="w-full px-3 py-2 rounded-xl bg-[#0B0D10] border border-white/10 hover:border-orange-500/40 text-left transition-colors flex items-center justify-between gap-2"
                             >
-                              <div className="min-w-0">
+                              <button
+                                type="button"
+                                onClick={() => openGuidePage(g)}
+                                className="min-w-0 flex-1 text-left cursor-pointer"
+                              >
                                 <div className="text-xs font-semibold text-white truncate">
                                   {g.title}
                                 </div>
                                 <div className="text-[11px] text-slate-400 truncate">
                                   {g.vehicleLabel} · {g.difficulty}
                                 </div>
+                              </button>
+                              <div className="flex items-center gap-2 shrink-0">
+                                <span className="text-[11px] text-slate-500">
+                                  {g.estimatedTime}
+                                </span>
+                                {effectiveIsAdmin && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      void openEditGuideModal(g);
+                                    }}
+                                    className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-blue-600/15 hover:bg-blue-600/25 border border-blue-500/30 text-[11px] font-medium text-blue-300 cursor-pointer transition-colors"
+                                    aria-label={`Edit ${g.title}`}
+                                  >
+                                    <Edit3 className="w-3 h-3" />
+                                    Edit
+                                  </button>
+                                )}
                               </div>
-                              <span className="text-[11px] text-slate-500 shrink-0">
-                                {g.estimatedTime}
-                              </span>
-                            </button>
+                            </div>
                           ))}
                         </div>
                       </div>
@@ -2513,6 +2565,8 @@ function WrenchItGuideShell() {
               userId={firebaseUser?.uid}
               username={profile?.username || firebaseUser?.displayName || undefined}
               onRequireSignIn={() => setAuthModalOpen(true)}
+              isAdmin={effectiveIsAdmin}
+              onEditArticle={effectiveIsAdmin ? handleEditArticle : undefined}
             />
           </div>
         ) : (
@@ -2539,6 +2593,14 @@ function WrenchItGuideShell() {
                 }}
                 onNavigateHome={() => handleNavigate('lookup')}
                 onOpenGuide={openGuidePage}
+                isAdmin={effectiveIsAdmin}
+                onEditGuide={
+                  effectiveIsAdmin
+                    ? (g) => {
+                        void openEditGuideModal(g);
+                      }
+                    : undefined
+                }
                 onOpenObdCode={(code) => {
                   setActiveObdCode(code);
                   setActiveTab('obd-codes');
@@ -2617,6 +2679,7 @@ function WrenchItGuideShell() {
                 onNavigatePath={handleNavigateByPath}
                 isAdmin={effectiveIsAdmin}
                 onOpenAdminArticles={() => handleNavigate('admin')}
+                onEditArticle={effectiveIsAdmin ? handleEditArticle : undefined}
               />
             ) : activeTab === 'parts-tools' ? (
               <PartsToolsView
@@ -2647,12 +2710,21 @@ function WrenchItGuideShell() {
               window.scrollTo({ top: 0, behavior: 'smooth' });
             }}
             onAddProblem={handleAddProblem}
+            onAddVehicle={handleAddVehicle}
             onOpenPostFix={handleOpenPostFix}
             onNavigateNeedsHelp={() => handleNavigate('needs-help')}
             onRequireAuth={() => setAuthModalOpen(true)}
             isSignedIn={Boolean(firebaseUser)}
             guides={guides}
             onOpenGuide={openGuidePage}
+            isAdmin={effectiveIsAdmin}
+            onEditGuide={
+              effectiveIsAdmin
+                ? (g) => {
+                    void openEditGuideModal(g);
+                  }
+                : undefined
+            }
           />
         ) : activeTab === 'photo-assistant' ? (
           <PhotoAssistantView
@@ -2739,10 +2811,14 @@ function WrenchItGuideShell() {
               walletSavingsSummary={walletSavingsSummary}
               onClearProblemFilter={() => setSelectedProblem(null)}
               onOpenGuide={openGuidePage}
-              isAdmin={isAdmin}
-              onEditGuide={(g) => {
-                void openEditGuideModal(g);
-              }}
+              isAdmin={effectiveIsAdmin}
+              onEditGuide={
+                effectiveIsAdmin
+                  ? (g) => {
+                      void openEditGuideModal(g);
+                    }
+                  : undefined
+              }
               onOpenAuthorProfile={(uid) => {
                 setViewingProfileUid(uid);
                 setActiveTab('profile');

@@ -59,6 +59,8 @@ interface DiagnosticCenterViewProps {
   onSelectTopic?: (topicId: string | null) => void;
   onNavigateHome?: () => void;
   onOpenGuide: (guide: RepairGuide) => void;
+  isAdmin?: boolean;
+  onEditGuide?: (guide: RepairGuide) => void;
   onOpenObdCode: (code: string) => void;
   onOpenPhotoAssistant?: () => void;
   onRequireAuth: () => void;
@@ -85,6 +87,8 @@ export function DiagnosticCenterView({
   onSelectTopic,
   onNavigateHome,
   onOpenGuide,
+  isAdmin = false,
+  onEditGuide,
   onOpenObdCode,
   onOpenPhotoAssistant,
   onRequireAuth,
@@ -552,6 +556,8 @@ export function DiagnosticCenterView({
             subtitle={`Guides matched to ${activeTopic.title}${selectedVehicleId ? ' and your selected vehicle' : ''}.`}
             matches={relatedGuides}
             onOpenGuide={onOpenGuide}
+            isAdmin={isAdmin}
+            onEditGuide={isAdmin ? onEditGuide : undefined}
             onOpenObdCode={onOpenObdCode}
             placement="diagnostic_center"
           />

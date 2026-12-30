@@ -7,6 +7,7 @@ import net from 'net';
 import { createServer as createViteServer } from 'vite';
 import { registerGuideWriterRoutes } from './serverGuideWriter.ts';
 import { registerPhotoAssistantRoutes } from './serverPhotoAssistant.ts';
+import { registerSeoSuiteRoutes } from './serverSeoSuite.ts';
 import { registerTipsCreatorRoutes } from './serverTipsCreator.ts';
 import { AUTOMOTIVE_TIPS_LIBRARY } from './src/data/automotiveTipsLibrary.ts';
 
@@ -27,6 +28,8 @@ const ROOT_DIR = process.cwd();
 const UPLOADS_DIR = path.resolve(ROOT_DIR, 'uploads');
 const CONFIG_PATH = path.resolve(ROOT_DIR, 'firebase-applet-config.json');
 const OBD_CODES_PATH = path.resolve(ROOT_DIR, 'src/data/obdCodes.json');
+const OBD_GUIDES_PART1_PATH = path.resolve(ROOT_DIR, 'src/data/obdCodeGuidesPart1.json');
+const OBD_GUIDES_PART2_PATH = path.resolve(ROOT_DIR, 'src/data/obdCodeGuidesPart2.json');
 const DIAGNOSTIC_TOPICS_PATH = path.resolve(ROOT_DIR, 'src/data/diagnosticTopics.json');
 
 if (!fs.existsSync(UPLOADS_DIR)) {
@@ -145,8 +148,103 @@ function loadBundledDiagnosticTopics(): SeoDiagnosticTopic[] {
   return [];
 }
 
+interface ServerObdGuide {
+  code: string;
+  title: string;
+  system: string;
+  severity: string;
+  canDrive: string;
+  summary: string;
+  symptoms: string[];
+  causes: string[];
+  nextSteps: string[];
+  tools: string[];
+  safetyNote?: string;
+  relatedCodes: string[];
+  relatedTopics: string[];
+  relatedTips: string[];
+  faqs: Array<{ question: string; answer: string }>;
+}
+
+function loadObdCodeGuides(): Record<string, ServerObdGuide> {
+  const out: Record<string, ServerObdGuide> = {};
+  for (const filePath of [OBD_GUIDES_PART1_PATH, OBD_GUIDES_PART2_PATH]) {
+    try {
+      if (fs.existsSync(filePath)) {
+        Object.assign(out, JSON.parse(fs.readFileSync(filePath, 'utf-8')) as Record<string, ServerObdGuide>);
+      }
+    } catch {
+      // Ignore read errors
+    }
+  }
+  return out;
+}
+
 const OBD_CODE_DICTIONARY = loadObdCodeDictionary();
+const OBD_CODE_GUIDES = loadObdCodeGuides();
 const BUNDLED_DIAGNOSTIC_TOPICS = loadBundledDiagnosticTopics();
+
+function buildObdStaticBodyHtml(code: string, guide: ServerObdGuide): string {
+  const li = (items: string[]) => items.map((s) => `<li>${escapeHtml(s)}</li>`).join('');
+  const topicTitles = new Map(BUNDLED_DIAGNOSTIC_TOPICS.map((t) => [t.id, t.title]));
+  const tipTitles = new Map(AUTOMOTIVE_TIPS_LIBRARY.filter((a) => a.slug).map((a) => [a.slug!, a.title]));
+
+  const relatedCodesHtml = guide.relatedCodes.length
+    ? `<section><h2>Related Trouble Codes</h2><ul>${guide.relatedCodes
+        .map((rc) => `<li><a href="/obd-codes/${escapeHtml(rc)}">${escapeHtml(rc)}: ${escapeHtml(OBD_CODE_DICTIONARY[rc] || '')}</a></li>`)
+        .join('')}</ul></section>`
+    : '';
+  const relatedTopicsHtml = guide.relatedTopics.length
+    ? `<section><h2>Related Diagnostic Guides</h2><ul>${guide.relatedTopics
+        .map((tid) => `<li><a href="/diagnostics/${escapeHtml(tid)}">${escapeHtml(topicTitles.get(tid) || tid)}</a></li>`)
+        .join('')}</ul></section>`
+    : '';
+  const relatedTipsHtml = guide.relatedTips.length
+    ? `<section><h2>Helpful Reading</h2><ul>${guide.relatedTips
+        .map((slug) => `<li><a href="/tips/${escapeHtml(slug)}">${escapeHtml(tipTitles.get(slug) || slug)}</a></li>`)
+        .join('')}</ul></section>`
+    : '';
+  const faqsHtml = guide.faqs.length
+    ? `<section><h2>Common Questions About ${escapeHtml(code)}</h2>${guide.faqs
+        .map((f) => `<h3>${escapeHtml(f.question)}</h3><p>${escapeHtml(f.answer)}</p>`)
+        .join('')}</section>`
+    : '';
+
+  return `<main style="max-width:960px;margin:0 auto;padding:24px;color:#f1f5f9;font-family:sans-serif">
+<nav><a href="/">Home</a> / <a href="/obd-codes">OBD-II Codes</a> / <span>${escapeHtml(code)}</span></nav>
+<article>
+<h1>${escapeHtml(code)}: ${escapeHtml(guide.title)}</h1>
+<p><strong>System:</strong> ${escapeHtml(guide.system)} · <strong>Severity:</strong> ${escapeHtml(guide.severity)}</p>
+<section><h2>Can I Keep Driving With ${escapeHtml(code)}?</h2><p>${escapeHtml(guide.canDrive)}</p></section>
+<section><h2>What ${escapeHtml(code)} Actually Means</h2><p>${escapeHtml(guide.summary)}</p></section>
+<section><h2>Symptoms to Look For</h2><ul>${li(guide.symptoms)}</ul></section>
+<section><h2>Most Likely Causes</h2><ul>${li(guide.causes)}</ul></section>
+<section><h2>How to Check It Before Buying Parts</h2><ol>${li(guide.nextSteps)}</ol></section>
+<section><h2>Tools Needed</h2><ul>${li(guide.tools)}</ul></section>
+${guide.safetyNote ? `<section><h2>Safety Warning</h2><p>${escapeHtml(guide.safetyNote)}</p></section>` : ''}
+${relatedCodesHtml}
+${relatedTopicsHtml}
+${relatedTipsHtml}
+${faqsHtml}
+</article>
+</main>`;
+}
+
+function buildObdDirectoryStaticBodyHtml(): string {
+  const entries = Object.keys(OBD_CODE_DICTIONARY)
+    .sort()
+    .map(
+      (code) =>
+        `<li><a href="/obd-codes/${escapeHtml(code)}"><strong>${escapeHtml(code)}</strong> — ${escapeHtml(OBD_CODE_DICTIONARY[code])}</a></li>`,
+    )
+    .join('');
+  return `<main style="max-width:960px;margin:0 auto;padding:24px;color:#f1f5f9;font-family:sans-serif">
+<nav><a href="/">Home</a> / <span>OBD-II Codes</span></nav>
+<h1>OBD-II Diagnostic Trouble Code Lookup</h1>
+<p>Plain-English diagnostic guides for P, B, C, and U trouble codes—covering real symptoms, most likely causes, and what to check before buying parts.</p>
+<ul>${entries}</ul>
+</main>`;
+}
 
 function mergeServerDiagnosticTopics(overrides: SeoDiagnosticTopic[]): SeoDiagnosticTopic[] {
   const map = new Map<string, SeoDiagnosticTopic>();
@@ -255,7 +353,15 @@ function normalizeIsoDate(raw?: string): string {
 }
 
 async function fetchPublicCollectionDocs(
-  collection: 'vehicles' | 'guides' | 'guide_summaries' | 'diagnostic_topics' | 'articles',
+  collection:
+    | 'vehicles'
+    | 'guides'
+    | 'guide_summaries'
+    | 'diagnostic_topics'
+    | 'articles'
+    | 'seo_overrides'
+    | 'url_redirects'
+    | 'seo_schema_configs',
   fieldMask?: string[],
 ): Promise<FirestoreRestDoc[]> {
   const cfg = getFirebaseConfig();
@@ -286,6 +392,130 @@ async function fetchPublicCollectionDocs(
     pageToken = data.nextPageToken;
   }
   return collected;
+}
+
+async function fetchPublicSingleDoc(collection: string, docId: string): Promise<FirestoreRestDoc | null> {
+  const cfg = getFirebaseConfig();
+  if (!cfg.projectId || !cfg.firestoreDatabaseId) return null;
+  try {
+    const url =
+      `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(cfg.projectId)}` +
+      `/databases/${encodeURIComponent(cfg.firestoreDatabaseId)}/documents/${encodeURIComponent(collection)}/${encodeURIComponent(docId)}`;
+    const resp = await fetch(url, { signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS) });
+    if (!resp.ok) return null;
+    return (await resp.json()) as FirestoreRestDoc;
+  } catch {
+    return null;
+  }
+}
+
+interface ServerSeoRuntimeRules {
+  fetchedAt: number;
+  redirects: Array<{ fromPath: string; toPath: string; statusCode: 301 | 302 }>;
+  noindexPaths: Set<string>;
+  overrides: Array<{
+    pathKey: string;
+    metaTitle: string;
+    metaDescription: string;
+    canonicalUrl: string;
+    ogImageUrl: string;
+    noindex: boolean;
+  }>;
+  schemas: Array<{ pathKey: string; jsonLdString: string }>;
+  sitemapExcludedPaths: string[];
+  robotsTxt: string;
+}
+
+let seoRuntimeRulesCache: ServerSeoRuntimeRules | null = null;
+
+function buildDefaultRobotsTxt(excludedPaths: string[], extraRules = ''): string {
+  const lines = [
+    'User-agent: *',
+    'Allow: /',
+    ...Array.from(new Set(['/admin', '/moderate', '/garage', '/messages', '/profile', '/maintenance', ...excludedPaths])).map(
+      (p) => `Disallow: ${p.startsWith('/') ? p : `/${p}`}`,
+    ),
+  ];
+  if (extraRules.trim()) lines.push(extraRules.trim());
+  lines.push('', `Sitemap: ${SITE_ORIGIN}/sitemap.xml`);
+  return lines.join('\n') + '\n';
+}
+
+async function getSeoRuntimeRules(force = false): Promise<ServerSeoRuntimeRules> {
+  if (!force && seoRuntimeRulesCache && Date.now() - seoRuntimeRulesCache.fetchedAt < 60_000) {
+    return seoRuntimeRulesCache;
+  }
+  const [redirDocs, ovDocs, schemaDocs, robotsDoc, platformDoc] = await Promise.all([
+    fetchPublicCollectionDocs('url_redirects').catch(() => []),
+    fetchPublicCollectionDocs('seo_overrides').catch(() => []),
+    fetchPublicCollectionDocs('seo_schema_configs').catch(() => []),
+    fetchPublicSingleDoc('seo_robots_versions', 'active').catch(() => null),
+    fetchPublicSingleDoc('platform_config', 'global').catch(() => null),
+  ]);
+
+  const redirects: ServerSeoRuntimeRules['redirects'] = [];
+  for (const d of redirDocs) {
+    if (d.fields?.enabled?.booleanValue === false) continue;
+    const fromPath = readFsString(d.fields, 'fromPath').trim();
+    const toPath = readFsString(d.fields, 'toPath').trim();
+    if (!fromPath || !toPath) continue;
+    const code = readFsInt(d.fields, 'statusCode') === 302 ? 302 : 301;
+    redirects.push({ fromPath, toPath, statusCode: code });
+  }
+
+  const noindexPaths = new Set<string>();
+  const overrides: ServerSeoRuntimeRules['overrides'] = [];
+  for (const d of ovDocs) {
+    const pathKey = readFsString(d.fields, 'pathKey').trim();
+    if (!pathKey) continue;
+    const noindex = d.fields?.noindex?.booleanValue === true;
+    if (noindex) noindexPaths.add(pathKey.toLowerCase());
+    overrides.push({
+      pathKey,
+      metaTitle: readFsString(d.fields, 'metaTitle').trim(),
+      metaDescription: readFsString(d.fields, 'metaDescription').trim(),
+      canonicalUrl: readFsString(d.fields, 'canonicalUrl').trim(),
+      ogImageUrl: readFsString(d.fields, 'ogImageUrl').trim(),
+      noindex,
+    });
+  }
+
+  const schemas: ServerSeoRuntimeRules['schemas'] = [];
+  for (const d of schemaDocs) {
+    if (d.fields?.enabled?.booleanValue === false) continue;
+    const pathKey = readFsString(d.fields, 'pathKey').trim();
+    const jsonLdString = readFsString(d.fields, 'jsonLdString').trim();
+    if (pathKey && jsonLdString) schemas.push({ pathKey, jsonLdString });
+  }
+
+  let sitemapExcludedPaths: string[] = ['/admin', '/moderate'];
+  let extraRobots = '';
+  const sitemapJson = readFsString(platformDoc?.fields, 'sitemapConfigJson');
+  if (sitemapJson) {
+    try {
+      const parsed = JSON.parse(sitemapJson) as { excludedPaths?: string[]; robotsExtraRules?: string };
+      if (Array.isArray(parsed.excludedPaths)) sitemapExcludedPaths = parsed.excludedPaths.map(String);
+      if (typeof parsed.robotsExtraRules === 'string') extraRobots = parsed.robotsExtraRules;
+    } catch {
+      // ignore malformed
+    }
+  }
+
+  const activeRobotsContent = readFsString(robotsDoc?.fields, 'content').trim();
+  const robotsTxt = activeRobotsContent
+    ? `${activeRobotsContent.replace(/\s+$/, '')}\n`
+    : buildDefaultRobotsTxt(sitemapExcludedPaths, extraRobots);
+
+  seoRuntimeRulesCache = {
+    fetchedAt: Date.now(),
+    redirects,
+    noindexPaths,
+    overrides,
+    schemas,
+    sitemapExcludedPaths,
+    robotsTxt,
+  };
+  return seoRuntimeRulesCache;
 }
 
 const SEO_VEHICLE_MASK = ['id', 'year', 'make', 'model', 'engine', 'guideCount', 'problemCount'];
@@ -571,6 +801,7 @@ function buildRouteMetaTags(
   ogImageAlt: string;
   keywords: string;
   jsonLd: Record<string, unknown> | null;
+  staticHtml: string;
 } {
   const pathClean = pathname.replace(/\/+$/, '') || '/';
   let title = DEFAULT_SEO_TITLE;
@@ -582,6 +813,7 @@ function buildRouteMetaTags(
   let ogImageAlt = 'WrenchItGuide automotive diagnostics and repair guides';
   let keywords = '';
   let jsonLd: Record<string, unknown> | null = null;
+  let staticHtml = '';
 
   if (pathClean === '/terms') {
     title = 'Terms of Service — WrenchItGuide';
@@ -811,37 +1043,57 @@ function buildRouteMetaTags(
     }
   } else if (pathClean === '/obd-codes') {
     title = 'OBD-II Code Lookup — WrenchItGuide';
-    description = 'Search common P, B, C, and U check engine light trouble codes and jump straight to verified vehicle repair guides.';
+    description = 'Search P, B, C, and U check engine light trouble codes with plain-English symptoms, causes, and diagnostic checks.';
     canonicalPath = '/obd-codes';
+    staticHtml = buildObdDirectoryStaticBodyHtml();
   } else if (pathClean.startsWith('/obd-codes/')) {
     const code = decodeURIComponent(pathClean.slice('/obd-codes/'.length)).toUpperCase();
     if (VALID_OBD_RE.test(code)) {
-      const def = OBD_CODE_DICTIONARY[code];
+      const guide = OBD_CODE_GUIDES[code];
+      const def = guide?.title || OBD_CODE_DICTIONARY[code];
       title = def ? `${code}: ${def} — WrenchItGuide` : `${code} OBD-II Code — WrenchItGuide`;
       description = clampDescription(
-        def
-          ? `Meaning, common causes, and vehicle repair guides for OBD-II trouble code ${code} (${def}) on WrenchItGuide.`
-          : `Look up OBD-II diagnostic trouble code ${code} and linked vehicle repair guides on WrenchItGuide.`,
+        guide?.summary ||
+          (def
+            ? `Meaning, common causes, and vehicle repair guides for OBD-II trouble code ${code} (${def}) on WrenchItGuide.`
+            : `Look up OBD-II diagnostic trouble code ${code} and linked vehicle repair guides on WrenchItGuide.`),
       );
       canonicalPath = `/obd-codes/${code}`;
       ogType = 'article';
       ogImageAlt = `${code} OBD-II trouble code guide`;
-      keywords = [code, 'OBD-II code', 'check engine light', def || ''].filter(Boolean).join(', ');
+      keywords = [code, 'OBD-II code', 'check engine light', def || '', guide?.system || ''].filter(Boolean).join(', ');
+      if (guide) {
+        staticHtml = buildObdStaticBodyHtml(code, guide);
+      }
+      const graph: Array<Record<string, unknown>> = [
+        buildServerBreadcrumb([
+          { name: 'Home', path: '/' },
+          { name: 'OBD-II Codes', path: '/obd-codes' },
+          { name: code, path: canonicalPath },
+        ]),
+        {
+          '@type': 'TechArticle',
+          headline: def ? `${code}: ${def}` : `OBD-II Code ${code}`,
+          description,
+          url: `${SITE_ORIGIN}${canonicalPath}`,
+        },
+      ];
+      if (guide?.faqs?.length) {
+        graph.push({
+          '@type': 'FAQPage',
+          mainEntity: guide.faqs.map((f) => ({
+            '@type': 'Question',
+            name: f.question,
+            acceptedAnswer: {
+              '@type': 'Answer',
+              text: f.answer,
+            },
+          })),
+        });
+      }
       jsonLd = {
         '@context': 'https://schema.org',
-        '@graph': [
-          buildServerBreadcrumb([
-            { name: 'Home', path: '/' },
-            { name: 'OBD-II Codes', path: '/obd-codes' },
-            { name: code, path: canonicalPath },
-          ]),
-          {
-            '@type': 'TechArticle',
-            headline: def ? `${code}: ${def}` : `OBD-II Code ${code}`,
-            description,
-            url: `${SITE_ORIGIN}${canonicalPath}`,
-          },
-        ],
+        '@graph': graph,
       };
     }
   } else if (pathClean === '/tips') {
@@ -963,6 +1215,7 @@ function buildRouteMetaTags(
     ogImageAlt,
     keywords,
     jsonLd,
+    staticHtml,
   };
 }
 
@@ -1043,6 +1296,9 @@ function injectRouteMetaIntoHtml(
   }
   if (extraTags.length > 0) {
     out = out.replace(/<\/head>/i, () => `    ${extraTags.join('\n    ')}\n  </head>`);
+  }
+  if (meta.staticHtml) {
+    out = out.replace(/<div id="root"><\/div>/i, () => `<div id="root">${meta.staticHtml}</div>`);
   }
   return out;
 }
@@ -1232,6 +1488,12 @@ async function startServer() {
   registerGuideWriterRoutes(app, requireAdmin);
   registerPhotoAssistantRoutes(app, verifyFirebaseToken);
   registerTipsCreatorRoutes(app, requireAdmin);
+  registerSeoSuiteRoutes(app, requireAdmin, {
+    port: PORT,
+    siteOrigin: SITE_ORIGIN,
+    getSeoCatalog,
+    getActiveRobotsTxt: async () => (await getSeoRuntimeRules(true)).robotsTxt,
+  });
 
   app.use(express.json({ limit: '64kb' }));
 
@@ -1340,10 +1602,55 @@ async function startServer() {
     res.status(200).json({ ok: true });
   });
 
-  // Dynamic sitemap listing all public pages, OBD-II codes, vehicles, and repair guides
+  // Dynamic robots.txt honoring SEO Command Center Robots Editor
+  app.get('/robots.txt', async (_req, res) => {
+    const rules = await getSeoRuntimeRules();
+    res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+    res.setHeader('Cache-Control', 'public, max-age=120');
+    res.status(200).send(rules.robotsTxt);
+  });
+
+  // Sitemap Index endpoint for enterprise crawl discovery
+  app.get('/sitemap-index.xml', (_req, res) => {
+    const today = new Date().toISOString().slice(0, 10);
+    const xml =
+      `<?xml version="1.0" encoding="UTF-8"?>\n` +
+      `<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n` +
+      `  <sitemap>\n` +
+      `    <loc>${escapeXml(`${SITE_ORIGIN}/sitemap.xml`)}</loc>\n` +
+      `    <lastmod>${today}</lastmod>\n` +
+      `  </sitemap>\n` +
+      `</sitemapindex>\n`;
+    res.setHeader('Content-Type', 'application/xml; charset=utf-8');
+    res.setHeader('Cache-Control', 'public, max-age=300');
+    res.status(200).send(xml);
+  });
+
+  // Dynamic sitemap listing all public pages, OBD-II codes, vehicles, and repair guides (excluding noindex & redirected URLs)
   app.get('/sitemap.xml', async (_req, res) => {
     const today = new Date().toISOString().slice(0, 10);
-    const catalog = await getSeoCatalog();
+    const [catalog, runtimeRules] = await Promise.all([getSeoCatalog(), getSeoRuntimeRules()]);
+    const redirectedFrom = new Set(
+      runtimeRules.redirects.map((r) => (r.fromPath.startsWith('/') ? r.fromPath : `/${r.fromPath}`).replace(/\/+$/, '').toLowerCase()),
+    );
+    const excludedPrefixes = runtimeRules.sitemapExcludedPaths.map((p) =>
+      (p.startsWith('/') ? p : `/${p}`).replace(/\/+$/, '').toLowerCase(),
+    );
+
+    const isEligiblePath = (fullUrl: string) => {
+      try {
+        const pathname = new URL(fullUrl).pathname.replace(/\/+$/, '').toLowerCase() || '/';
+        if (runtimeRules.noindexPaths.has(pathname)) return false;
+        if (redirectedFrom.has(pathname)) return false;
+        if (excludedPrefixes.some((ex) => ex && ex !== '/' && (pathname === ex || pathname.startsWith(`${ex}/`)))) {
+          return false;
+        }
+        return true;
+      } catch {
+        return true;
+      }
+    };
+
     const urls: Array<{ loc: string; lastmod: string; changefreq: string; priority: string }> = [
       { loc: `${SITE_ORIGIN}/`, lastmod: today, changefreq: 'daily', priority: '1.0' },
       { loc: `${SITE_ORIGIN}/guides`, lastmod: today, changefreq: 'daily', priority: '0.9' },
@@ -1375,7 +1682,10 @@ async function startServer() {
       });
     }
 
-    const codeSet = new Set<string>(Object.keys(OBD_CODE_DICTIONARY).map((c) => c.toUpperCase()));
+    const codeSet = new Set<string>([
+      ...Object.keys(OBD_CODE_DICTIONARY).map((c) => c.toUpperCase()),
+      ...Object.keys(OBD_CODE_GUIDES).map((c) => c.toUpperCase()),
+    ]);
     for (const topic of topics) {
       for (const c of topic.sampleCodes || []) codeSet.add(c.toUpperCase());
     }
@@ -1408,10 +1718,12 @@ async function startServer() {
       });
     }
 
+    const filteredUrls = urls.filter((u) => isEligiblePath(u.loc));
+
     const xml =
       `<?xml version="1.0" encoding="UTF-8"?>\n` +
       `<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n` +
-      urls
+      filteredUrls
         .map(
           (u) =>
             `  <url>\n` +
@@ -1427,6 +1739,35 @@ async function startServer() {
     res.setHeader('Content-Type', 'application/xml; charset=utf-8');
     res.setHeader('Cache-Control', 'public, max-age=300');
     res.status(200).send(xml);
+  });
+
+  // Enforce active 301/302 redirects safely on GET HTML navigation routes
+  app.use(async (req, res, next) => {
+    if (req.method !== 'GET' || req.path.startsWith('/api/') || req.path.startsWith('/assets/') || req.path.startsWith('/uploads/')) {
+      next();
+      return;
+    }
+    try {
+      const rules = await getSeoRuntimeRules();
+      const normReq = req.path.replace(/\/+$/, '') || '/';
+      const match = rules.redirects.find((r) => {
+        const fromNorm = (r.fromPath.startsWith('/') ? r.fromPath : `/${r.fromPath}`).replace(/\/+$/, '') || '/';
+        return fromNorm.toLowerCase() === normReq.toLowerCase();
+      });
+      if (match) {
+        const target = match.toPath.trim();
+        const isSafeTarget =
+          (target.startsWith('/') && !target.startsWith('//')) ||
+          target.startsWith(SITE_ORIGIN);
+        if (isSafeTarget && target !== normReq) {
+          res.redirect(match.statusCode, target);
+          return;
+        }
+      }
+    } catch {
+      // Never block normal requests on redirect lookup failure
+    }
+    next();
   });
 
   const httpServer = http.createServer(app);
@@ -1462,16 +1803,46 @@ async function startServer() {
         req.path.startsWith('/vehicles/') ||
         req.path.startsWith('/diagnostics') ||
         req.path.startsWith('/tips/');
-      const catalog = needsDynamicSeo
-        ? await getSeoCatalog()
-        : seoCatalogCache || {
-            vehicles: [],
-            guides: [],
-            diagnosticTopics: BUNDLED_DIAGNOSTIC_TOPICS,
-            articles: [],
-          };
+      const [catalog, runtimeRules] = await Promise.all([
+        needsDynamicSeo
+          ? getSeoCatalog()
+          : Promise.resolve(
+              seoCatalogCache || {
+                vehicles: [],
+                guides: [],
+                diagnosticTopics: BUNDLED_DIAGNOSTIC_TOPICS,
+                articles: [],
+              },
+            ),
+        getSeoRuntimeRules(),
+      ]);
       const meta = buildRouteMetaTags(req.path, catalog);
-      const html = injectRouteMetaIntoHtml(cachedIndexHtml, meta);
+      const pathNorm = (req.path.replace(/\/+$/, '') || '/').toLowerCase();
+      const matchedOv = runtimeRules.overrides.find((o) => {
+        const k = o.pathKey.trim().toLowerCase();
+        return k === pathNorm || (pathNorm === '/' && k === 'home');
+      });
+      if (matchedOv) {
+        if (matchedOv.metaTitle) meta.title = matchedOv.metaTitle;
+        if (matchedOv.metaDescription) meta.description = clampDescription(matchedOv.metaDescription);
+        if (matchedOv.canonicalUrl && /^https?:\/\//i.test(matchedOv.canonicalUrl)) meta.canonicalUrl = matchedOv.canonicalUrl;
+        if (matchedOv.ogImageUrl && /^https?:\/\//i.test(matchedOv.ogImageUrl)) meta.ogImage = matchedOv.ogImageUrl;
+        if (matchedOv.noindex) meta.robots = 'noindex, nofollow';
+      }
+      const customSchemas = runtimeRules.schemas.filter((s) => {
+        const k = s.pathKey.trim().toLowerCase();
+        return k === '*' || k === pathNorm || (pathNorm === '/' && k === 'home');
+      });
+      let html = injectRouteMetaIntoHtml(cachedIndexHtml, meta);
+      if (customSchemas.length > 0) {
+        const scripts = customSchemas
+          .map((s, idx) => {
+            const safe = s.jsonLdString.replace(/<\/script/gi, '<\\/script');
+            return `<script id="wig-custom-jsonld-${idx}" type="application/ld+json">${safe}</script>`;
+          })
+          .join('\n    ');
+        html = html.replace(/<\/head>/i, () => `    ${scripts}\n  </head>`);
+      }
       res.setHeader('Content-Type', 'text/html; charset=utf-8');
       res.setHeader('Cache-Control', 'public, max-age=60, stale-while-revalidate=300');
       res.status(200).send(html);

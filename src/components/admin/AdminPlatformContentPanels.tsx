@@ -31,6 +31,8 @@ import {
   type PartToolItem,
 } from '../../types/repair';
 
+import type { Article } from '../../types/repair';
+
 // ============================================================================
 // 1. ARTICLES MANAGER (Automotive Tips & Learning Center)
 // ============================================================================
@@ -38,16 +40,34 @@ export function AdminArticlesPanel({
   adminUid,
   adminName,
   onChanged,
+  initialEditArticle = null,
+  editArticleNonce = 0,
+  initialGapPrefill = null,
+  gapPrefillNonce = 0,
 }: {
   adminUid: string;
   adminName: string;
   onChanged?: () => void;
+  initialEditArticle?: Article | null;
+  editArticleNonce?: number;
+  initialGapPrefill?: {
+    topic: string;
+    category: string;
+    primaryKeyword: string;
+    secondaryKeywords: string[];
+    outline: string[];
+  } | null;
+  gapPrefillNonce?: number;
 }) {
   return (
     <AdminTipsCreatorView
       adminUid={adminUid}
       adminName={adminName}
       onChanged={onChanged}
+      initialEditArticle={initialEditArticle}
+      editArticleNonce={editArticleNonce}
+      initialGapPrefill={initialGapPrefill}
+      gapPrefillNonce={gapPrefillNonce}
     />
   );
 }

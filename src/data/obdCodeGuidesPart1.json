@@ -1,0 +1,1130 @@
+{
+  "B0001": {
+    "code": "B0001",
+    "title": "Driver Frontal Stage 1 Deployment Control (Clock Spring / SRS)",
+    "system": "Body / SRS Airbag",
+    "severity": "Safety Critical",
+    "canDrive": "The car will run normally, but treat the driver airbag as off until this is fixed. Don't ignore a lit SRS light—in a crash, the system may shut down the driver bag completely.",
+    "summary": "The airbag module saw an open circuit, high resistance, or a short on the first-stage driver steering wheel inflator line. Nine times out of ten it's a worn clock spring behind the wheel, not a bad airbag. Once the ribbon cable inside cracks from years of turning the wheel, the SRS light stays on until it's replaced.",
+    "symptoms": [
+      "Airbag / SRS light stays solid on the dash",
+      "Horn cuts out or only works at certain steering wheel angles",
+      "Steering wheel audio or cruise buttons stop responding",
+      "Light flickers on and off right after turning lock to lock"
+    ],
+    "causes": [
+      "Broken or cracked steering wheel clock spring (most common by far)",
+      "Loose or heat-stressed yellow SRS connector under the steering column or airbag pad",
+      "Chafed airbag harness wiring inside the steering column",
+      "Faulty driver airbag inflator module (rare compared to clock spring faults)",
+      "Previous wheel removal where the clock spring wasn't centered"
+    ],
+    "nextSteps": [
+      "Scan the SRS module (a cheap basic OBD reader usually can't see B-codes) and write down whether it says high resistance, open, or short to ground.",
+      "Test the horn and steering wheel buttons while slowly turning the wheel—dead buttons almost always point straight to the clock spring.",
+      "Disconnect the negative battery cable and wait at least 10–15 minutes before touching anything yellow.",
+      "Inspect the steering column SRS plug for bent pins or a connector lock that isn't fully clicked home.",
+      "Check if the vehicle has an open airbag or clock spring recall before spending your own money."
+    ],
+    "tools": ["SRS-capable scan tool", "10mm socket (battery)", "Torx bit set (airbag clips)", "Trim tool", "Torque wrench"],
+    "safetyNote": "Never probe an airbag inflator connector with a regular multimeter or test light—the meter's voltage can fire the bag. Disconnect the battery, wait for capacitors to bleed down, and set any removed airbag face-up.",
+    "relatedCodes": ["B0002", "P0562"],
+    "relatedTopics": [],
+    "relatedTips": ["dashboard-warning-lights-explained-plain-english", "smart-ways-to-lower-car-repair-bills"],
+    "faqs": [
+      {
+        "question": "Will B0001 go away if I disconnect the battery?",
+        "answer": "No. Airbag modules latch hard faults until the bad clock spring or connector is repaired, and on most cars the SRS light clears automatically once resistance is back in spec."
+      },
+      {
+        "question": "Do I really need to replace the airbag itself for B0001?",
+        "answer": "Usually not. A worn clock spring or loose column connector causes the vast majority of B0001 codes."
+      },
+      {
+        "question": "Can I drive with B0001 on?",
+        "answer": "The engine and brakes work fine, so it won't strand you, but the driver frontal airbag likely won't deploy in an accident until the circuit is repaired."
+      }
+    ]
+  },
+  "B0002": {
+    "code": "B0002",
+    "title": "Driver Frontal Stage 2 Deployment Control (SRS)",
+    "system": "Body / SRS Airbag",
+    "severity": "Safety Critical",
+    "canDrive": "You can drive to a shop, just assume the dual-stage driver airbag isn't ready to protect you properly in a hard hit until the fault is cleared.",
+    "summary": "Most modern steering wheel airbags have two inflator stages so the computer can tailor deployment force to crash severity. B0002 flags a resistance or wiring problem on stage 2 specifically. If you see B0001 and B0002 together, stop guessing and look right at the clock spring first.",
+    "symptoms": [
+      "Red airbag / SRS indicator stays lit after startup",
+      "B0001 often stored right alongside B0002",
+      "Dead horn or flaky steering wheel controls on high-mileage cars",
+      "Failed state safety inspection where SRS faults are checked"
+    ],
+    "causes": [
+      "Damaged clock spring ribbon affecting stage 2 conductors",
+      "Connector tab or retainer clip broken on the back of the driver airbag",
+      "Pinched wiring behind the wheel after a steering rack or column repair",
+      "Corrosion inside column plugs from a leaking windshield or sunroof drain",
+      "Failed stage 2 airbag squib or SRS control module (least likely)"
+    ],
+    "nextSteps": [
+      "Pull the full SRS code list—if stage 1, horn, or cruise buttons also act up, the clock spring is almost certainly done.",
+      "Disconnect the battery negative terminal and wait 15 minutes before removing the airbag retaining clips.",
+      "Check the colored secondary lock tabs on the stage 2 plug; if someone snapped one during a past repair, the terminals wiggle loose.",
+      "If replacing the clock spring, keep the centering pin locked until the wheel goes straight back on with the tires pointed dead ahead.",
+      "Clear codes with an SRS scanner and confirm the light stays off while turning lock to lock."
+    ],
+    "tools": ["SRS-capable scan tool", "10mm wrench", "Torx/hex bits for airbag mount", "Plastic trim pry tool"],
+    "safetyNote": "Do not test airbag squib pins with a standard ohmmeter. Always check VIN recalls first—several brands extended warranties on clock springs.",
+    "relatedCodes": ["B0001", "P0562"],
+    "relatedTopics": [],
+    "relatedTips": ["dashboard-warning-lights-explained-plain-english"],
+    "faqs": [
+      {
+        "question": "What's the difference between B0001 and B0002?",
+        "answer": "Stage 1 (B0001) handles lower-force deployment; stage 2 (B0002) fires for stronger impacts. Both run through the same steering wheel clock spring."
+      },
+      {
+        "question": "Why did B0002 show up right after an alignment or steering rack job?",
+        "answer": "If the steering wheel spun while disconnected from the rack, the clock spring can easily tear on the next full turn."
+      },
+      {
+        "question": "Can a basic $25 code reader clear B0002?",
+        "answer": "Usually no. Most pocket OBD-II readers only talk to the engine computer, not the SRS airbag module."
+      }
+    ]
+  },
+  "C0035": {
+    "code": "C0035",
+    "title": "Left Front Wheel Speed Sensor Circuit Malfunction",
+    "system": "Chassis / ABS & Brakes",
+    "severity": "High",
+    "canDrive": "Regular hydraulic braking still works, so you can drive home carefully. Just know your ABS, traction control, and stability control are disabled—on wet or icy roads the wheels can lock up.",
+    "summary": "The ABS module lost a clean speed reading from the driver-side front wheel. Because that sensor lives right behind the rotor getting blasted with brake dust, road salt, and potholes, wiring breaks and rust-jacked mounts cause more C0035 codes than anything else.",
+    "symptoms": [
+      "ABS, traction control, and sometimes stability lights all turn on together",
+      "False ABS pulsing in the pedal right before coming to a stop",
+      "Cruise control disables itself automatically",
+      "Speedometer drops out on older vehicles that read speed from the LF wheel"
+    ],
+    "causes": [
+      "Frayed or snapped wheel speed sensor harness where it flexes with suspension travel",
+      "Dead left front wheel speed sensor",
+      "Rust buildup pushing the sensor away from the tone ring ('rust jacking')",
+      "Cracked reluctor/tone ring or metal shavings stuck to a magnetic sensor tip",
+      "Play in the front wheel bearing letting the hub wobble out of gap spec"
+    ],
+    "nextSteps": [
+      "Pull the left front wheel and trace the sensor wire all the way up into the inner fender—look for rubbing marks from the tire or brake line.",
+      "Grab the tire at 12 and 6 o'clock to check for wheel bearing play before buying a sensor.",
+      "Unbolt the sensor if it isn't seized solid and check the tip for rust chunks or metallic fuzz.",
+      "With an ABS-capable scanner, graph all four wheel speeds on a slow test drive; the LF trace will drop to zero or spike erratically.",
+      "Unplug the wheel-well connector and look for green corrosion from salt water."
+    ],
+    "tools": ["ABS-capable scan tool", "Floor jack & jack stands", "Wheel chocks", "Wire brush", "Socket set", "Digital multimeter"],
+    "safetyNote": "Support the car on rated jack stands—never trust a floor jack alone. Keep extra stopping distance on wet pavement while the ABS light is on.",
+    "relatedCodes": ["C0040", "C1234", "P0556"],
+    "relatedTopics": ["brake-noises"],
+    "relatedTips": ["safe-jacking-and-lifting-rules-for-diy-drivers", "dashboard-warning-lights-explained-plain-english"],
+    "faqs": [
+      {
+        "question": "Which wheel is C0035?",
+        "answer": "Left front (driver side on left-hand-drive vehicles)."
+      },
+      {
+        "question": "Why did my ABS pedal buzz at 5 mph before throwing C0035?",
+        "answer": "Rust swelling under the sensor widens the air gap so the signal drops out at low speed, tricking the ABS pump into thinking that wheel just locked up."
+      },
+      {
+        "question": "Can I clean a dirty sensor instead of replacing it?",
+        "answer": "If the sensor body isn't cracked and the wire is intact, brushing rust off the mounting face and wiping the tip often cures low-speed dropouts."
+      }
+    ]
+  },
+  "C0040": {
+    "code": "C0040",
+    "title": "Right Front Wheel Speed Sensor Circuit Malfunction",
+    "system": "Chassis / ABS & Brakes",
+    "severity": "High",
+    "canDrive": "Normal braking still stops the car, so you aren't stuck, but ABS and traction control are offline. Take it easy on slick roads and get it checked soon.",
+    "summary": "C0040 is the mirror image of C0035—only on the passenger-side front wheel. Curbs, slush, and rusted hub assemblies take a heavy toll on the right front corner, so check the harness and bearing clearance before swapping the sensor blindly.",
+    "symptoms": [
+      "ABS and traction control lights glowing steady",
+      "Stability control warning message on the cluster",
+      "ABS pump kicks on unnecessarily at low parking-lot speeds",
+      "Cruise control disabled"
+    ],
+    "causes": [
+      "Chafed or broken sensor lead inside the right front wheel well",
+      "Failed right front wheel speed sensor",
+      "Loose wheel bearing changing the gap between hub and sensor",
+      "Corroded connector tucked behind the fender liner",
+      "Rust-swollen mount or damaged magnetic encoder inside the hub bearing"
+    ],
+    "nextSteps": [
+      "Safely lift the right front corner and tug the tire at 12 and 6 o'clock—if the bearing is loose, replacing the sensor alone won't last.",
+      "Follow the wire from the knuckle to the body plug; flex it gently while watching live wheel speed if a helper has the scanner.",
+      "Check if your car uses a bolt-on sensor or one molded directly into the hub bearing assembly (common on GM, Ford, and Subaru platforms).",
+      "Inspect the fender connector for water intrusion and green pin oxidation.",
+      "If the sensor sits against rust scale, clean the knuckle bore flat so the air gap returns to factory spec."
+    ],
+    "tools": ["ABS scan tool", "Floor jack & jack stands", "Wheel chocks", "Digital multimeter", "Wire brush", "Metric sockets"],
+    "safetyNote": "Avoid hard panic braking tests on public streets while traction and ABS systems are disabled.",
+    "relatedCodes": ["C0035", "C1234", "P0556"],
+    "relatedTopics": ["brake-noises"],
+    "relatedTips": ["safe-jacking-and-lifting-rules-for-diy-drivers", "why-cars-squeak-rattle-hum-urgent-vs-normal"],
+    "faqs": [
+      {
+        "question": "Which wheel is C0040?",
+        "answer": "Right front (passenger side on left-hand-drive vehicles)."
+      },
+      {
+        "question": "Why does C0040 come on after hitting a puddle?",
+        "answer": "A cracked sensor housing or worn connector seal lets water short the low-voltage signal until it dries back out."
+      },
+      {
+        "question": "Should I replace both front wheel speed sensors at once?",
+        "answer": "Not necessary unless the other side's cable is visibly frayed or the hub bearings are worn out together."
+      }
+    ]
+  },
+  "C1234": {
+    "code": "C1234",
+    "title": "Wheel Speed Sensor / Tone Ring Signal Fault",
+    "system": "Chassis / ABS & Brakes",
+    "severity": "High",
+    "canDrive": "You still have regular brakes, though ABS, traction control, and stability assist are shut off. Drive carefully in rain or snow and avoid putting off the repair.",
+    "summary": "C1234 flags a missing or erratic speed signal from a wheel speed sensor or its tone ring. Exact wheel position varies by automaker—on Ford/Mazda it usually means the right front corner, while on other brands it maps to a rear wheel—so always read the full scanner description before ordering parts.",
+    "symptoms": [
+      "ABS light and traction/stability icon illuminated",
+      "Erratic brake pedal chatter right before coming to a stop",
+      "Traction control cutting power randomly on dry pavement",
+      "Code clears at startup and comes back once you roll past 10–15 mph"
+    ],
+    "causes": [
+      "Cracked, rusted, or missing teeth on the axle tone (reluctor) ring",
+      "Dead wheel speed sensor or broken wire inside the insulation",
+      "Wrong air gap caused by rust scale under the sensor foot",
+      "Metal debris stuck on a magnetic wheel speed sensor tip",
+      "Bad wheel bearing letting the magnetic ring drift away from the pickup"
+    ],
+    "nextSteps": [
+      "Confirm which exact wheel your scanner assigns to C1234—never guess the corner across different makes.",
+      "Graph live wheel speeds at 10–20 mph to verify which corner drops out or reads spiky.",
+      "Inspect the CV axle tone ring with a bright flashlight for a single cracked tooth (a hairline crack widens the gap and wrecks the signal).",
+      "Check the sensor cable for pinched clips near the strut mount or control arm.",
+      "Measure sensor resistance or live AC/digital output while spinning the hub by hand."
+    ],
+    "tools": ["ABS scan tool", "Floor jack & jack stands", "Flashlight", "Digital multimeter", "Wire brush"],
+    "safetyNote": "With ABS disabled, hard braking on wet roads can lock the front tires and kill steering control. Keep extra following distance.",
+    "relatedCodes": ["C0035", "C0040", "P0556"],
+    "relatedTopics": ["brake-noises"],
+    "relatedTips": ["safe-jacking-and-lifting-rules-for-diy-drivers", "why-cars-squeak-rattle-hum-urgent-vs-normal"],
+    "faqs": [
+      {
+        "question": "Does C1234 always mean the right front wheel?",
+        "answer": "No. Many Ford and Lincoln models use C1234 for right front, but some manufacturers map it differently. Let the scanner name the corner."
+      },
+      {
+        "question": "Why does C1234 only trigger above 15 mph?",
+        "answer": "A cracked tone ring or slightly wide air gap still produces a weak pulse while crawling, then misses teeth as wheel speed rises."
+      },
+      {
+        "question": "Can I replace just the tone ring instead of the whole CV axle?",
+        "answer": "On many cars, yes—aftermarket slip-on rings cost far less than a complete axle, provided the CV boots and joints are still healthy."
+      }
+    ]
+  },
+  "P0016": {
+    "code": "P0016",
+    "title": "Crankshaft / Camshaft Position Correlation (Bank 1 Sensor A)",
+    "system": "Powertrain / Timing & VVT",
+    "severity": "High",
+    "canDrive": "Keep driving to an absolute minimum—just straight to a shop if it runs smoothly with no rattling. If you hear metallic timing chain noise at startup or while running, shut it off and tow it.",
+    "summary": "The engine computer compares where the crankshaft is against where the bank 1 intake camshaft (Sensor A) actually sits—and those two numbers don't line up anymore. On modern cars, low or filthy engine oil can jam a variable valve timing (VVT) solenoid and trigger P0016, or a stretched timing chain can literally jump a tooth. Treat it seriously before it turns into bent valves.",
+    "symptoms": [
+      "Check engine light with sluggish acceleration or rough idle",
+      "Loud rattle from the timing cover for a few seconds on cold start",
+      "Hard starting or long cranking times",
+      "Engine stalling at stops or running noticeably rich/poor MPG"
+    ],
+    "causes": [
+      "Low, sludged, or overdue engine oil starving the VVT phaser or timing tensioner",
+      "Stretched timing chain, collapsed tensioner, or broken plastic chain guide",
+      "Sticking bank 1 intake VVT oil control solenoid",
+      "Worn camshaft phaser gear unable to lock back at base timing",
+      "Faulty cam or crank position sensor (worth checking, though actual timing drift is more common)"
+    ],
+    "nextSteps": [
+      "Check the oil dipstick before anything else—being two quarts low on oil triggers VVT correlation codes constantly.",
+      "Listen on a cold start with the hood open for a sharp metallic chain rattle during the first 3–5 seconds.",
+      "Pull the bank 1 intake VVT solenoid and check its tiny mesh screen for sludge or shiny metal flakes.",
+      "Read live data with a scan tool to compare commanded vs. actual intake cam angle at idle.",
+      "If the oil is clean and solenoids click properly, stop guessing and check physical timing marks / chain stretch."
+    ],
+    "tools": ["OBD-II scanner with live data", "10mm socket set", "Flashlight", "Digital multimeter", "Timing pin/alignment kit (if checking mechanical timing)"],
+    "safetyNote": "Never clear P0016 and keep ignoring a rattling chain. On an interference engine, a jumped timing chain can destroy valves and pistons instantly.",
+    "relatedCodes": ["P0017", "P0524", "P0335"],
+    "relatedTopics": ["check-engine-light", "oil-leaks"],
+    "relatedTips": ["fluid-check-basics-oil-coolant-brake-fluid", "why-cars-squeak-rattle-hum-urgent-vs-normal"],
+    "faqs": [
+      {
+        "question": "Can low oil really cause P0016?",
+        "answer": "Yes. Variable valve timing phasers and chain tensioners run strictly on oil pressure—low or thickened oil slows them down enough to throw correlation off."
+      },
+      {
+        "question": "Is P0016 usually just a bad camshaft sensor?",
+        "answer": "Unfortunately, no. A dead sensor usually throws a circuit code (like P0340). P0016 means the two signals are readable—they just disagree on timing."
+      },
+      {
+        "question": "What does Bank 1 Sensor A mean?",
+        "answer": "Bank 1 is the cylinder bank containing cylinder 1. Sensor A refers to the intake camshaft side."
+      }
+    ]
+  },
+  "P0017": {
+    "code": "P0017",
+    "title": "Crankshaft / Camshaft Position Correlation (Bank 1 Sensor B)",
+    "system": "Powertrain / Timing & VVT",
+    "severity": "High",
+    "canDrive": "Avoid long trips and hard acceleration. If there's rattling under the front cover or rough misfiring, park it and get a tow—timing chain failures get expensive fast.",
+    "summary": "P0017 is the exhaust-cam version of P0016. The crank sensor and bank 1 exhaust camshaft (Sensor B) aren't matching the computer's timing map anymore. Because most setups run both intake and exhaust cams off one timing chain, seeing P0016 and P0017 together strongly points to chain stretch or a weak tensioner.",
+    "symptoms": [
+      "Check engine light, often paired with P0016",
+      "Metallic rattle on cold start or deceleration",
+      "Rough idle, hesitation, or poor highway pull",
+      "Longer cranking before the engine fires"
+    ],
+    "causes": [
+      "Low or dirty engine oil restricting exhaust VVT oil control",
+      "Stretched timing chain or failing hydraulic chain tensioner",
+      "Clogged or sticking bank 1 exhaust VVT solenoid",
+      "Worn exhaust camshaft adjuster / phaser unit",
+      "Crank/cam sensor gap or debris issue (less frequent than mechanical drift)"
+    ],
+    "nextSteps": [
+      "Check oil level and look closely at the cap and dipstick for thick black sludge.",
+      "Inspect the exhaust VVT solenoid screen for varnish or metal shavings.",
+      "Swap the exhaust VVT solenoid with another identical solenoid (if your engine has one) and see if the code follows it.",
+      "Check live scan data for exhaust cam phase angle sticking out of range.",
+      "Have mechanical base timing verified if the chain rattles or oil and solenoids check out clean."
+    ],
+    "tools": ["OBD-II scanner with live data", "Metric socket set", "Flashlight", "Shop rags", "12V jumper leads (solenoid bench check)"],
+    "safetyNote": "Don't drive hard or rev an engine with suspected timing chain slack—valve-to-piston contact can ruin the entire motor.",
+    "relatedCodes": ["P0016", "P0524", "P0335"],
+    "relatedTopics": ["check-engine-light", "oil-leaks"],
+    "relatedTips": ["fluid-check-basics-oil-coolant-brake-fluid", "simple-habits-that-help-any-car-last-past-200000-miles"],
+    "faqs": [
+      {
+        "question": "Which camshaft is Sensor B?",
+        "answer": "Sensor B is always the exhaust camshaft on Bank 1 (the side with cylinder 1)."
+      },
+      {
+        "question": "If both P0016 and P0017 appear together, what does that mean?",
+        "answer": "Both cams slipping out of sync with the crank at the same time points strongly to a stretched timing chain, jumped tooth, or severe oil-pressure/sludge issue."
+      },
+      {
+        "question": "Can an oil change fix P0017?",
+        "answer": "Sometimes—if a sticking VVT solenoid was caused by dirty or low oil. It won't fix an already stretched timing chain."
+      }
+    ]
+  },
+  "P0118": {
+    "code": "P0118",
+    "title": "Engine Coolant Temperature Sensor 1 Circuit High",
+    "system": "Powertrain / Cooling & Fuel",
+    "severity": "Medium",
+    "canDrive": "Usually drivable for short errands, but watch the temperature gauge carefully. Because the computer defaults to a safe fallback value, cooling fans may scream constantly and fuel mileage drops.",
+    "summary": "The engine computer is seeing unusually high voltage (~5 volts) from the coolant temperature (ECT) sensor, which it reads as arctic-cold coolant—often -40°F even when the hood is warm. In practice that means an open wire, unplugged connector, or a sensor that finally failed internally.",
+    "symptoms": [
+      "Radiator fans run nonstop even on a cold morning",
+      "Dash temperature gauge pegs dead cold or drops straight to zero",
+      "Hard cold or warm starts with black smoke / rich fuel smell",
+      "Poor MPG and slightly elevated idle RPM"
+    ],
+    "causes": [
+      "Failed engine coolant temperature (ECT) sensor (open internally)",
+      "Unplugged or loose sensor plug after recent hose or intake work",
+      "Broken wire or corroded pin inside the two-wire ECT pigtail",
+      "Short to 5V reference wire inside the harness",
+      "Bad ground on the sensor return circuit"
+    ],
+    "nextSteps": [
+      "Look at live coolant temp on your scanner when the car has sat overnight. If it reads -40°F (or -40°C), the circuit is wide open.",
+      "Locate the ECT sensor (usually near the thermostat housing or cylinder head) and check if the plug is fully clicked in or soaked with coolant.",
+      "Inspect the pigtail wires right behind the plug—heat makes them brittle and snap right at the seal.",
+      "Jump the two harness pins briefly with a paperclip while watching live data (engine off, key on): if the reading swings from -40°F to ~280°F, your wiring and computer are fine and the sensor is bad.",
+      "If replacing the sensor, bleed trapped air from the cooling system after refilling lost coolant."
+    ],
+    "tools": ["OBD-II scanner with live data", "Digital multimeter", "Deep socket set", "Drain pan", "Coolant funnel"],
+    "safetyNote": "Never open the radiator cap or remove the coolant sensor while the engine is hot—pressurized coolant can scald you instantly.",
+    "relatedCodes": ["P0128", "P0217"],
+    "relatedTopics": ["engine-overheating", "check-engine-light"],
+    "relatedTips": ["summer-heat-car-care-cooling-ac-battery", "fluid-check-basics-oil-coolant-brake-fluid"],
+    "faqs": [
+      {
+        "question": "Why are my cooling fans stuck on high with P0118?",
+        "answer": "When the computer loses the coolant sensor signal, it runs the fans full blast as a fail-safe so the engine doesn't overheat silently."
+      },
+      {
+        "question": "Can P0118 cause hard starting?",
+        "answer": "Yes. Thinking the coolant is -40°F makes the computer dump extra fuel like it's freezing outside, which can flood a warm engine."
+      },
+      {
+        "question": "Is P0118 the same as overheating?",
+        "answer": "Not by itself—it's a circuit/sensor fault. Still, you shouldn't ignore it because you lose accurate overheating protection."
+      }
+    ]
+  },
+  "P0128": {
+    "code": "P0128",
+    "title": "Coolant Thermostat Temperature Below Regulating Temperature",
+    "system": "Powertrain / Cooling",
+    "severity": "Low",
+    "canDrive": "Yes, you can keep driving for now. It won't blow up your engine immediately—just plan to fix it soon so you don't burn extra gas, lose cabin heat, or fail an emissions test.",
+    "summary": "Your engine is taking too long to warm up, or it isn't reaching normal operating temp (~190–205°F) on the highway. Almost every time this pops up—especially when the weather first turns cold—the thermostat is stuck partially open and letting coolant circulate through the radiator before the engine is warm.",
+    "symptoms": [
+      "Cabin heater blows lukewarm air on chilly mornings",
+      "Temperature gauge hovers around one-quarter or drops when cruising downhill",
+      "Noticeably worse fuel economy",
+      "Check engine light appears on the first cold snap of fall or winter"
+    ],
+    "causes": [
+      "Thermostat stuck open or worn rubber seal inside the thermostat (most common)",
+      "Low coolant level creating air pockets around the sensor",
+      "Lazy/skewed coolant temperature sensor reading artificially low",
+      "Electric cooling fan stuck running constantly",
+      "Wrong low-temp aftermarket thermostat installed previously"
+    ],
+    "nextSteps": [
+      "Wait until the engine is cold and verify coolant level in the reservoir and radiator.",
+      "Start the car cold and watch live ECT temp on a scanner while gently resting a hand near (never on belts/fans) the upper radiator hose. If that hose warms up steadily right away, coolant is bypassing a stuck-open thermostat.",
+      "Compare the ECT sensor reading against ambient air temp after an overnight sit—both should be within a few degrees.",
+      "Check that the electric cooling fan isn't running nonstop with A/C switched off.",
+      "Replace the thermostat (and housing gasket if plastic) with an OE-temperature unit, then bleed out trapped air."
+    ],
+    "tools": ["OBD-II scanner with live data", "Infrared thermometer", "Drain pan", "Metric sockets", "No-spill coolant funnel"],
+    "safetyNote": "Let the engine cool fully before draining coolant. Keep hands and tools clear of moving fans and serpentine belts during warm-up checks.",
+    "relatedCodes": ["P0118", "P0217"],
+    "relatedTopics": ["engine-overheating", "check-engine-light"],
+    "relatedTips": ["winter-car-prep-checklist-cold-starts-tires-emergency-gear", "car-maintenance-fixes-that-stop-wasting-fuel"],
+    "faqs": [
+      {
+        "question": "Why does P0128 always turn on in winter?",
+        "answer": "Cold outside air cools the radiator way faster. A thermostat that barely leaked in July can no longer keep the engine hot once temperatures drop."
+      },
+      {
+        "question": "Can I pass smog/emissions with P0128?",
+        "answer": "No. Any active check engine light—or resetting it right before inspection without fixing the thermostat—fails readiness checks."
+      },
+      {
+        "question": "Is a stuck-open thermostat better than stuck closed?",
+        "answer": "It's definitely safer than overheating, which is why you can drive it to get fixed—but running cold still hurts fuel economy and heater performance."
+      }
+    ]
+  },
+  "P0171": {
+    "code": "P0171",
+    "title": "System Too Lean (Bank 1)",
+    "system": "Powertrain / Fuel & Air",
+    "severity": "Medium",
+    "canDrive": "Short drives are okay if it runs smoothly. If it stumbles badly or the check engine light starts flashing, stop driving so you don't overheat the catalytic converter.",
+    "summary": "Bank 1 is getting too much unmeasured air or not enough fuel, so the computer has maxed out its fuel trims (+25% or so) trying to keep the mix balanced. Drivers love replacing O2 sensors for P0171, and they're usually wasting money—the O2 sensor is just tattling on a vacuum leak, dirty MAF sensor, or weak fuel supply.",
+    "symptoms": [
+      "Rough or shaky idle, sometimes smoother once you give it gas",
+      "Hesitation or surging under light acceleration",
+      "Faint hissing sound under the hood",
+      "Check engine light, sometimes paired with P0174 on V6/V8 engines or P2187 at idle"
+    ],
+    "causes": [
+      "Cracked intake boot, split vacuum hose, or torn PCV breather tube",
+      "Dirty or oil-contaminated mass airflow (MAF) sensor",
+      "Leaking intake manifold gasket (classic culprit on cold-start lean codes)",
+      "Weak fuel pump, clogged fuel filter, or partially clogged injector",
+      "Exhaust leak right before the upstream O2 sensor pulling fresh air in"
+    ],
+    "nextSteps": [
+      "Watch short-term and long-term fuel trims at idle, then raise RPM to 2,500. If high trims drop toward zero at higher RPM, you almost certainly have a vacuum leak.",
+      "Inspect the rubber intake hose between the airbox and throttle body—flex the accordion ribs to spot hidden splits underneath.",
+      "Check PCV hoses, EVAP purge line, and brake booster hose for cracking or loose clamps.",
+      "Spray the MAF wire element ONLY with dedicated MAF cleaner if live grams/sec readings look lazy or low.",
+      "If trims stay high under load instead of only at idle, test fuel pressure before blaming sensors."
+    ],
+    "tools": ["OBD-II scanner with live fuel trims", "Dedicated MAF cleaner spray", "Smoke tester (huge help for hidden leaks)", "Flashlight", "Fuel pressure gauge"],
+    "safetyNote": "Skip spraying flammable brake cleaner around hot exhaust manifolds to hunt vacuum leaks—a cheap smoke leak test is way safer and actually finds hairline cracks.",
+    "relatedCodes": ["P2187", "P0172", "P0507", "P0420"],
+    "relatedTopics": ["check-engine-light", "engine-misfire"],
+    "relatedTips": ["why-check-engine-light-turns-on-what-to-do-first", "car-maintenance-fixes-that-stop-wasting-fuel"],
+    "faqs": [
+      {
+        "question": "Should I replace the Bank 1 O2 sensor for P0171?",
+        "answer": "Almost never as your first move. A lean code usually means the O2 sensor is doing its job and reporting extra air or low fuel."
+      },
+      {
+        "question": "Why does P0171 smooth out when I hit the highway?",
+        "answer": "A small vacuum leak is huge compared to idle airflow, but tiny compared to the air rushing in at highway throttle."
+      },
+      {
+        "question": "Can a bad gas cap cause P0171?",
+        "answer": "Rarely. A loose gas cap sets EVAP codes (P0455/P0456). A stuck-open EVAP purge valve can definitely trigger P0171, though."
+      }
+    ]
+  },
+  "P0172": {
+    "code": "P0172",
+    "title": "System Too Rich (Bank 1)",
+    "system": "Powertrain / Fuel & Air",
+    "severity": "Medium",
+    "canDrive": "Short drives are fine if there's no heavy stumbling or flashing light. Long-term rich running washes oil off cylinder walls and cooks the catalytic converter, so don't let it drag on.",
+    "summary": "The opposite of P0171: bank 1 is running heavy on fuel (or starved for air), forcing the computer to pull fuel trims sharply negative (-25% or worse). Before spending cash, look at basics like a flooded EVAP purge valve, dirty air filter, weeping injector, or skewed coolant sensor.",
+    "symptoms": [
+      "Strong raw gas smell from the tailpipe",
+      "Noticeable drop in MPG",
+      "Black soot coating the exhaust tip or spark plugs",
+      "Sluggish idle or rough warm restarts"
+    ],
+    "causes": [
+      "EVAP purge solenoid stuck open flooding the intake with fuel vapor",
+      "Leaking or dripping fuel injector on bank 1",
+      "Over-reporting / contaminated MAF sensor",
+      "High fuel rail pressure (failed regulator or fuel pressure sensor)",
+      "Restricted air filter or stuck-cold coolant temperature sensor"
+    ],
+    "nextSteps": [
+      "Check the air filter—easy 30-second check that actually matters on severely neglected cars.",
+      "Verify live coolant temperature matches a warm engine (a sensor reading -40°F makes the computer pour fuel in).",
+      "Disconnect and cap the intake port side of the EVAP purge valve briefly to see if negative fuel trims instantly recover.",
+      "Check engine oil smell on the dipstick; raw gasoline odor can point to a leaking direct-injection high-pressure fuel pump.",
+      "Run a fuel rail leak-down test if a dripping injector is suspected."
+    ],
+    "tools": ["OBD-II scanner with live fuel trims", "Dedicated MAF cleaner", "Fuel pressure gauge", "Basic hand tools"],
+    "safetyNote": "If your oil level is climbing and smells heavily like raw gasoline, stop driving and change the oil right away—fuel-diluted oil won't protect bearings.",
+    "relatedCodes": ["P0171", "P0420", "P1450", "P0118"],
+    "relatedTopics": ["check-engine-light", "engine-misfire"],
+    "relatedTips": ["car-maintenance-fixes-that-stop-wasting-fuel", "fluid-check-basics-oil-coolant-brake-fluid"],
+    "faqs": [
+      {
+        "question": "Can a stuck purge valve really cause a rich code?",
+        "answer": "Yes—especially right after filling up the gas tank, when unmeasured fuel vapor pours straight into the intake."
+      },
+      {
+        "question": "Will P0172 hurt my catalytic converter?",
+        "answer": "Over time, yes. Unburned fuel finishes burning inside the converter core and overheats the substrate."
+      },
+      {
+        "question": "Could a bad spark plug cause P0172?",
+        "answer": "Usually a dead plug throws a misfire code first (P030x), though unburned fuel passing past the O2 sensor can drag trims rich."
+      }
+    ]
+  },
+  "P0217": {
+    "code": "P0217",
+    "title": "Engine Coolant Over Temperature Condition",
+    "system": "Powertrain / Cooling",
+    "severity": "Safety Critical",
+    "canDrive": "No—pull over safely and shut the engine off right away. Even a few extra minutes past the red zone can warp an aluminum cylinder head or blow a head gasket.",
+    "summary": "This isn't a harmless sensor glitch: the computer saw coolant temperature climb past its safe ceiling (often ~235–250°F+). Stop immediately, let the engine cool completely, and figure out whether you lost coolant, stopped moving air through the radiator, or stuck a thermostat shut.",
+    "symptoms": [
+      "Temperature gauge buried in the red or overheat warning chime",
+      "Steam billowing from under the hood",
+      "Sweet syrup-like coolant smell",
+      "A/C shuts off automatically and engine cuts power into limp mode"
+    ],
+    "causes": [
+      "Low coolant level from a burst hose, cracked plastic radiator tank, or leaking water pump",
+      "Thermostat stuck closed blocking flow to the radiator",
+      "Electric cooling fan, relay, or fan control module quit working",
+      "Sheared water pump impeller or thrown serpentine belt",
+      "Failed head gasket pushing combustion gas into the coolant"
+    ],
+    "nextSteps": [
+      "Shut the engine off and let it sit with the hood up until the hoses feel completely cool—never force the cap open hot.",
+      "Check the serpentine belt first (takes 5 seconds) and look underneath for green, pink, orange, or blue puddles.",
+      "Inspect the coolant overflow tank and radiator level once cool.",
+      "Look at the upper and lower hoses after starting briefly; a rock-hard upper hose with a cold lower hose points to a stuck-closed thermostat.",
+      "Pressure-test the cooling system and verify the electric fan actually spins up with A/C on."
+    ],
+    "tools": ["Cooling system pressure tester", "OBD-II scanner", "Infrared thermometer", "Flashlight", "Combustion leak block tester"],
+    "safetyNote": "Do NOT open a hot radiator or expansion tank cap. Pressurized coolant flashes straight into boiling steam and causes severe burns.",
+    "relatedCodes": ["P0128", "P0118"],
+    "relatedTopics": ["engine-overheating"],
+    "relatedTips": ["summer-heat-car-care-cooling-ac-battery", "fluid-check-basics-oil-coolant-brake-fluid"],
+    "faqs": [
+      {
+        "question": "Can I blast the cabin heater to limp home?",
+        "answer": "Running the heater on max helps dump a little heat if the gauge starts creeping up while you look for an exit—it is NOT a fix for P0217. Pull over before it hits red."
+      },
+      {
+        "question": "Why did my car overheat only in stop-and-go traffic?",
+        "answer": "If highway temps stay normal and it cooks at red lights, check the electric cooling fan, relay, or fan module first."
+      },
+      {
+        "question": "Should I check for head gasket damage after P0217?",
+        "answer": "If the needle hit the red zone, run a quick combustion-gas block test and check the dipstick for milky oil before assuming you're in the clear."
+      }
+    ]
+  },
+  "P0230": {
+    "code": "P0230",
+    "title": "Fuel Pump Primary Circuit",
+    "system": "Powertrain / Fuel Delivery",
+    "severity": "High",
+    "canDrive": "Usually the engine won't start at all—or dies unexpectedly mid-drive. Don't trust it in traffic until the relay, fuse, or wiring problem is sorted out.",
+    "summary": "The engine computer tried to command the fuel pump relay on, and the control circuit didn't respond properly. Notice the word 'primary'—P0230 usually points to the control side (relay, fuse, wiring, or PCM driver), not automatically an expensive in-tank pump replacement.",
+    "symptoms": [
+      "Engine cranks strongly and refuses to fire",
+      "No 2-second electric humming noise from the rear tank when turning the key to ON",
+      "Intermittent stalling over bumps or hot-soak no-starts",
+      "Blown fuel pump fuse in the under-hood box"
+    ],
+    "causes": [
+      "Failed or burnt fuel pump relay (very common and cheap to test)",
+      "Blown fuel pump fuse from a dying pump pulling too many amps",
+      "Corroded relay socket or melted pins inside the under-hood fuse box",
+      "Broken wire, bad ground near the fuel tank, or tripped inertia shutoff switch",
+      "Failing fuel pump control module (FPCM) or internal PCM driver fault"
+    ],
+    "nextSteps": [
+      "Turn the key to RUN (don't crank) and listen near the gas filler neck for a brief 2-second pump prime.",
+      "Open the under-hood fuse box, check the fuel pump fuse, and swap the fuel pump relay with an identical non-critical relay (like horn or A/C).",
+      "Inspect the underside of the relay pins for heat discoloration or melted plastic.",
+      "Check if your vehicle has a tripped inertia fuel cutoff switch (common on older Fords and some SUVs) in the trunk or kick panel.",
+      "Test for battery voltage and a clean ground right at the fuel pump connector before dropping the fuel tank."
+    ],
+    "tools": ["Digital multimeter or test light", "Relay puller", "Wiring diagram", "OBD-II scanner", "Fuel pressure gauge"],
+    "safetyNote": "Avoid sparks or open flames anywhere near the fuel tank or open fuel lines. Relieve rail pressure before disconnecting fuel fittings.",
+    "relatedCodes": ["P0335", "P0615", "P0171"],
+    "relatedTopics": ["starting-problems"],
+    "relatedTips": ["what-to-keep-in-your-car-emergency-kit", "essential-starter-tool-kit-for-car-owners"],
+    "faqs": [
+      {
+        "question": "Does P0230 mean I need a new fuel pump?",
+        "answer": "Not always. Start with the fuse, relay, socket pins, and inertia switch first—they fail far more cheaply and cleanly than dropping a tank."
+      },
+      {
+        "question": "What if swapping the relay fixes P0230, then it fails again a week later?",
+        "answer": "A fuel pump drawing excessive amps on its way out can repeatedly cook relays and pop fuses. Measure pump amp draw with a clamp meter."
+      },
+      {
+        "question": "Can a bad crank sensor cause P0230?",
+        "answer": "A dead crank sensor cuts fuel pump activation while cranking, though it normally sets P0335 rather than a primary relay circuit code like P0230."
+      }
+    ]
+  },
+  "P0299": {
+    "code": "P0299",
+    "title": "Turbocharger / Supercharger Underboost Condition",
+    "system": "Powertrain / Forced Induction",
+    "severity": "Medium",
+    "canDrive": "Short gentle drives are usually fine, though the car will feel sluggish and stay out of boost. Skip highway passing and towing until you fix the leak—pushing it hard can overwork the turbo.",
+    "summary": "The computer asked the turbo for boost pressure and actual manifold pressure came up noticeably short. Before anyone talks you into replacing a whole turbocharger, check every rubber boost hose, intercooler clamp, diverter valve, and wastegate rod—air leaks are far cheaper and far more common than cooked turbos.",
+    "symptoms": [
+      "Noticeably weak acceleration, especially uphill or merging",
+      "Loud whooshing, whistling, or screeching sound under throttle",
+      "Car drops into limp mode under hard acceleration and feels normal after a restart",
+      "Check engine light, sometimes with oily residue around charge pipes"
+    ],
+    "causes": [
+      "Split charge pipe, loose intercooler boot, or blown-off clamp",
+      "Torn diaphragm in the diverter / blow-off valve",
+      "Seized wastegate linkage or worn turbo wastegate pivot bushing (very common on VAG/Audi 2.0T and EcoBoost engines)",
+      "Faulty boost control solenoid (N75 / wastegate solenoid) or cracked vacuum line",
+      "Failed MAP/boost pressure sensor or clogged catalytic converter choking turbine spool"
+    ],
+    "nextSteps": [
+      "Visually inspect every silicone boost hose and clamp between the turbo outlet, intercooler, and throttle body—look for fresh oily spray around splits.",
+      "Smoke-test or gently pressure-test the charge air system (10–15 psi max) to hear hidden boost leaks immediately.",
+      "Check the diverter valve rubber diaphragm for tears.",
+      "Feel the mechanical wastegate actuator rod with the engine cool—excessive rattle or slop means boost bleeds straight past the flapper.",
+      "Log requested vs. actual boost pressure with a scan tool under light-to-moderate load."
+    ],
+    "tools": ["OBD-II scanner with live boost PIDs", "Boost/smoke leak tester", "7mm/10mm socket set & extensions", "Flashlight"],
+    "safetyNote": "Don't cap a boost pressure tester above ~15 psi or blow out plastic intercooler end tanks. Always check turbos and wastegates completely cool.",
+    "relatedCodes": ["P0171", "P0420", "P0507"],
+    "relatedTopics": ["check-engine-light"],
+    "relatedTips": ["smart-ways-to-lower-car-repair-bills", "why-cars-squeak-rattle-hum-urgent-vs-normal"],
+    "faqs": [
+      {
+        "question": "Does P0299 automatically mean my turbo is blown?",
+        "answer": "Not at all. Loose intercooler hoses, torn diverter valves, and stuck wastegate solenoids make up a huge share of P0299 repairs."
+      },
+      {
+        "question": "Why does P0299 clear itself briefly after turning the car off?",
+        "answer": "The ECU cuts boost into limp mode to protect the engine until the next key cycle, then drops back into limp mode once boost falls short again."
+      },
+      {
+        "question": "Can a clogged catalytic converter cause underboost?",
+        "answer": "Yes—if exhaust gas can't exit freely, the turbine wheel can't spin up fast enough to build target boost."
+      }
+    ]
+  },
+  "P0300": {
+    "code": "P0300",
+    "title": "Random / Multiple Cylinder Misfire Detected",
+    "system": "Powertrain / Ignition & Fuel",
+    "severity": "High",
+    "canDrive": "Steady light? Drive gently to get it diagnosed soon. Flashing check engine light? Pull over and stop—raw unburned gas will melt down the catalytic converter fast.",
+    "summary": "Instead of pointing at one specific cylinder, the crank sensor caught misfires bouncing across multiple cylinders. When every cylinder acts up together, think shared problems first: vacuum leak, fuel pressure, worn-out plugs, dirty MAF, or carbon buildup—not buying eight brand-new coils blindly.",
+    "symptoms": [
+      "Engine shakes or stumbles noticeably at idle or on acceleration",
+      "Check engine light glowing steady—or flashing under load",
+      "Raw fuel smell from the exhaust pipe",
+      "Poor throttle response and sudden dip in fuel economy"
+    ],
+    "causes": [
+      "Large vacuum leak or torn intake boot affecting all cylinders",
+      "Worn-out spark plugs far past replacement mileage",
+      "Weak fuel pump, bad fuel pressure, or water-contaminated gas",
+      "Heavy intake valve carbon buildup (especially on direct-injection engines)",
+      "Timing correlation issue, leaking head gasket, or bad ignition ground"
+    ],
+    "nextSteps": [
+      "Check every companion code—if P0171/P2187 is sitting next to P0300, chase the vacuum leak before touching ignition parts.",
+      "Look at live misfire counters on your scanner to see if it favors one bank, happens only on cold start, or hits every cylinder evenly.",
+      "Pull a couple spark plugs and inspect gap erosion, oil fouling, or coolant-washed ceramic tips.",
+      "Check fuel trims at idle vs. 2,500 RPM and verify fuel rail pressure under load.",
+      "If misfires only strike on chilly mornings and smooth out fast, look at intake valve carbon or coolant weeping into a cylinder."
+    ],
+    "tools": ["OBD-II scanner with misfire counts", "Spark plug socket & torque wrench", "Smoke tester", "Fuel pressure gauge"],
+    "safetyNote": "A flashing check engine light means active catalytic converter damage is happening right now—ease off immediately and arrange a tow.",
+    "relatedCodes": ["P0301", "P0302", "P0171", "P0420"],
+    "relatedTopics": ["engine-misfire", "check-engine-light"],
+    "relatedTips": ["why-check-engine-light-turns-on-what-to-do-first", "easy-diy-car-jobs-under-an-hour"],
+    "faqs": [
+      {
+        "question": "Why did I get P0300 after filling up at a cheap station?",
+        "answer": "Bad or water-contaminated fuel hits every cylinder randomly. Check if misfires started right after refueling."
+      },
+      {
+        "question": "Should I just replace all the ignition coils for P0300?",
+        "answer": "No—it's rare for multiple coils to die on the same day. Check plugs, vacuum leaks, and fuel pressure first."
+      },
+      {
+        "question": "What's the difference between a steady and flashing check engine light?",
+        "answer": "Steady means schedule a diagnosis soon. Flashing means active severe misfires are dumping raw fuel into the catalytic converter."
+      }
+    ]
+  },
+  "P0301": {
+    "code": "P0301",
+    "title": "Cylinder 1 Misfire Detected",
+    "system": "Powertrain / Ignition & Fuel",
+    "severity": "High",
+    "canDrive": "Short low-speed drives are okay if the light stays steady and it's just rough. If the light flashes, stop driving so you don't fry the catalytic converter.",
+    "summary": "Cylinder 1 is stumbling or dropping out. Good news: single-cylinder misfires are the easiest to nail down without throwing money at guessing. Swap the ignition coil from cylinder 1 with a healthy neighbor, clear the code, and see if the misfire follows it.",
+    "symptoms": [
+      "Shaking or vibration felt through the steering wheel and seat at idle",
+      "Stumble or hesitation pulling away from stops",
+      "Steady or flashing check engine light",
+      "Noticeable fuel odor out back"
+    ],
+    "causes": [
+      "Failing cylinder 1 ignition coil pack (very common)",
+      "Worn, cracked, or oil-fouled cylinder 1 spark plug",
+      "Clogged or stuck fuel injector on cylinder 1",
+      "Damaged coil connector clip or broken wire",
+      "Low cylinder 1 compression (burnt valve, worn ring, or head gasket)"
+    ],
+    "nextSteps": [
+      "Check which cylinder is #1 on your exact engine before pulling anything (usually front of the bank).",
+      "Swap cylinder 1's coil pack with cylinder 2 (or 3). Run the engine—if P0301 turns into P0302, replace the bad coil.",
+      "If the misfire stays on cylinder 1, pull the spark plug and inspect for wide gap, oil in the well, or a hairline porcelain crack. Swap the plug to a neighbor cylinder to test.",
+      "Check the coil plug wiring and ensure the boot isn't torn or arcing inside the tube.",
+      "If plug and coil don't move the misfire, move to injector pulse/balance testing and a compression check."
+    ],
+    "tools": ["OBD-II scanner", "Spark plug socket & extensions", "Torque wrench", "Compression tester", "Dielectric grease"],
+    "safetyNote": "Stop driving immediately if the check engine light flashes. Let hot aluminum heads cool before pulling spark plugs to avoid stripping threads.",
+    "relatedCodes": ["P0300", "P0302", "P0303", "P0304"],
+    "relatedTopics": ["engine-misfire"],
+    "relatedTips": ["easy-diy-car-jobs-under-an-hour", "why-check-engine-light-turns-on-what-to-do-first"],
+    "faqs": [
+      {
+        "question": "If a coil pack fails on cylinder 1, should I replace all of them?",
+        "answer": "If you're near 100k miles and the other coils are original, replacing the set prevents repeat trips under the hood—otherwise swapping the single dead coil with a quality OE brand is fine."
+      },
+      {
+        "question": "Why is there oil inside the cylinder 1 spark plug tube?",
+        "answer": "Hardened valve cover spark plug tube seals let oil pool around the boot and short spark energy straight to the head."
+      },
+      {
+        "question": "Do I need to re-gap iridium spark plugs?",
+        "answer": "Check them gently with a wire gauge, never pry hard on fine-wire iridium tips—factory pre-gapped OE plugs are usually right on."
+      }
+    ]
+  },
+  "P0302": {
+    "code": "P0302",
+    "title": "Cylinder 2 Misfire Detected",
+    "system": "Powertrain / Ignition & Fuel",
+    "severity": "High",
+    "canDrive": "If the light stays steady, you can limp gently to a shop or home. If it blinks under acceleration, back off and shut it down to save the catalytic converter.",
+    "summary": "Cylinder 2 isn't firing cleanly. Do the free swap test before spending a dime at the parts counter: move coil 2 to cylinder 3 (or 1), move the plug separately if needed, and watch which cylinder code comes back.",
+    "symptoms": [
+      "Uneven rhythmic shake at stoplights",
+      "Loss of pep merging onto the highway",
+      "Solid or blinking check engine light",
+      "Fuel smell from unburned mixture leaving the exhaust"
+    ],
+    "causes": [
+      "Weak or cracked ignition coil pack on cylinder 2",
+      "Oil-fouled, worn, or glazed cylinder 2 spark plug",
+      "Failed or dirty cylinder 2 fuel injector",
+      "Brittle coil connector locking tab backing off",
+      "Mechanical compression loss on cylinder 2"
+    ],
+    "nextSteps": [
+      "Swap cylinder 2's coil pack with an adjacent working cylinder and clear codes.",
+      "If the code follows the coil, you've proved it's the coil. If it stays P0302, inspect spark plug 2 and check the tube for oil.",
+      "Try swapping just the spark plug to another cylinder to rule out a cracked insulator.",
+      "Peek closely at coolant level—on some 4-cylinders, a small head gasket weep hits cylinders 2 or 3 first on cold starts.",
+      "Run a compression or leak-down test if spark and fuel both check out."
+    ],
+    "tools": ["OBD-II scanner", "Spark plug socket", "Torque wrench", "Inspection flashlight", "Compression gauge"],
+    "safetyNote": "Never pull spark plugs out of a blazing-hot aluminum head, and pull over safely if the MIL starts flashing.",
+    "relatedCodes": ["P0300", "P0301", "P0303", "P0304"],
+    "relatedTopics": ["engine-misfire"],
+    "relatedTips": ["easy-diy-car-jobs-under-an-hour", "fluid-check-basics-oil-coolant-brake-fluid"],
+    "faqs": [
+      {
+        "question": "Why did P0302 show up only when it rains?",
+        "answer": "Hairline cracks in an ignition coil boot or plug wire let moisture bleed spark straight to ground instead of jumping the plug gap."
+      },
+      {
+        "question": "Can I use a mechanic's stethoscope on the cylinder 2 injector?",
+        "answer": "Yes—a healthy injector clicks crisply like a tiny sewing machine. A dead coil won't stop it clicking, whereas a quiet injector points to power/ground or a stuck coil."
+      },
+      {
+        "question": "Will driving with P0302 ruin my engine?",
+        "answer": "It usually wrecks the catalytic converter long before the engine block—especially if the light flashes."
+      }
+    ]
+  },
+  "P0303": {
+    "code": "P0303",
+    "title": "Cylinder 3 Misfire Detected",
+    "system": "Powertrain / Ignition & Fuel",
+    "severity": "High",
+    "canDrive": "Easy short drives are okay with a steady light. Park it immediately if the check engine light starts flashing or the car shudders hard.",
+    "summary": "Cylinder 3 is missing power strokes. Like every single-cylinder misfire, swap the coil and plug separately to let the engine tell you which part failed instead of guessing.",
+    "symptoms": [
+      "Rough lumpy idle when stopped in Drive",
+      "Bucking or stumbling while climbing a hill",
+      "Check engine light steady or flashing",
+      "Higher fuel consumption"
+    ],
+    "causes": [
+      "Failing cylinder 3 ignition coil",
+      "Worn or fouled cylinder 3 spark plug",
+      "Stuck or leaking cylinder 3 fuel injector",
+      "Heat-damaged ignition harness pigtail",
+      "Internal compression issue or coolant intrusion on cylinder 3"
+    ],
+    "nextSteps": [
+      "Verify cylinder 3's exact location on your firing/cylinder diagram (especially on V6/V8 layouts).",
+      "Swap coil 3 with a healthy neighbor coil and watch live misfire counts.",
+      "Inspect the plug well for oil or coolant, and check the porcelain nose of plug 3 for carbon tracks or white blistering.",
+      "Check injector connector seating and listen for crisp clicking while running.",
+      "Test cylinder compression if ignition and injector swaps don't move the fault."
+    ],
+    "tools": ["OBD-II scanner with live misfire counts", "Spark plug socket", "Torque wrench", "Compression gauge"],
+    "safetyNote": "Never keep pushing throttle on a flashing check engine light—raw fuel cooks the cat core surprisingly fast.",
+    "relatedCodes": ["P0300", "P0301", "P0302", "P0304"],
+    "relatedTopics": ["engine-misfire"],
+    "relatedTips": ["easy-diy-car-jobs-under-an-hour", "why-check-engine-light-turns-on-what-to-do-first"],
+    "faqs": [
+      {
+        "question": "Is cylinder 3 always the third from the front?",
+        "answer": "On inline-4 and inline-6 engines, usually yes. On V6 and V8 engines, check your exact make's cylinder numbering diagram—odds and evens split by bank on many brands."
+      },
+      {
+        "question": "Can a carbon-fouled plug trigger P0303?",
+        "answer": "Yes, especially if the car mostly does short trips or burns oil on that cylinder."
+      },
+      {
+        "question": "Should I put anti-seize on spark plug threads?",
+        "answer": "Most plated NGK/Denso plugs say NOT to—anti-seize alters torque specs and can lead to overtightening in aluminum heads."
+      }
+    ]
+  },
+  "P0304": {
+    "code": "P0304",
+    "title": "Cylinder 4 Misfire Detected",
+    "system": "Powertrain / Ignition & Fuel",
+    "severity": "High",
+    "canDrive": "Short gentle trips are fine with a solid light. If the light blinks or it shakes violently, shut it down and get a tow.",
+    "summary": "Cylinder 4 is misfiring. On a lot of 4-cylinder engines, cylinder 4 sits tucked near the firewall or cowl where heat cooks coil packs and brittle plastic plugs fastest—swap parts with a front cylinder to confirm quickly.",
+    "symptoms": [
+      "Engine stumbles at idle and hesitates on tip-in throttle",
+      "Dashboard check engine light (steady or blinking)",
+      "Exhaust note sounds uneven or chugs",
+      "Smell of unburned gas around the rear"
+    ],
+    "causes": [
+      "Heat-stressed cylinder 4 ignition coil or boot",
+      "Worn, oil-fouled, or cracked spark plug on cylinder 4",
+      "Restricted or stuck fuel injector",
+      "Vacuum/intake runner leak right beside cylinder 4 (common near brake booster ports)",
+      "Low compression or coolant leak into cylinder 4"
+    ],
+    "nextSteps": [
+      "Check vacuum lines near cylinder 4—many brake booster and PCV fittings tap right into that runner.",
+      "Swap coil 4 with cylinder 1 or 2 and check if P0304 follows to the new cylinder.",
+      "Pull plug 4, check for oil leaking down the plug tube, and swap plugs if the coil test didn't move it.",
+      "Check injector clicking and wiring harness condition near the firewall.",
+      "Run a compression check if neither coil nor plug moves the misfire."
+    ],
+    "tools": ["OBD-II scanner", "Swivel spark plug socket & extensions", "Torque wrench", "Flashlight"],
+    "safetyNote": "Let the engine cool before leaning over hot manifolds near the firewall, and stop driving if the MIL flashes.",
+    "relatedCodes": ["P0300", "P0301", "P0303", "P0305"],
+    "relatedTopics": ["engine-misfire"],
+    "relatedTips": ["easy-diy-car-jobs-under-an-hour", "how-to-organize-a-clean-safe-home-garage-setup"],
+    "faqs": [
+      {
+        "question": "Why does cylinder 4 misfire more often than cylinder 1 on some inline-4s?",
+        "answer": "Rear cylinders near the firewall often run hotter, and vacuum leaks at the brake booster port lean out cylinder 4 first."
+      },
+      {
+        "question": "Can a torn rubber boot alone trigger P0304?",
+        "answer": "Yes. Spark jumps sideways through the tear to the head wall instead of firing inside the combustion chamber."
+      },
+      {
+        "question": "Do I need to clear codes after swapping coils?",
+        "answer": "Yes—clearing stored codes and watching fresh misfire counts confirms cleanly whether the fault moved."
+      }
+    ]
+  },
+  "P0305": {
+    "code": "P0305",
+    "title": "Cylinder 5 Misfire Detected",
+    "system": "Powertrain / Ignition & Fuel",
+    "severity": "High",
+    "canDrive": "Short drives only if the light stays solid and drivability feels manageable. Pull over right away if the light blinks.",
+    "summary": "Cylinder 5 (found on 5-, 6-, 8-, 10-, and 12-cylinder engines) is dropping fire. Always pull up your exact engine's cylinder layout diagram first—nothing wastes an afternoon faster than pulling cylinder 6 when you thought it was cylinder 5.",
+    "symptoms": [
+      "Rough vibrating idle on V6/V8/inline-5 engines",
+      "Hesitation accelerating uphill or towing",
+      "Solid or blinking check engine light",
+      "Drop in fuel economy"
+    ],
+    "causes": [
+      "Failing ignition coil or distributor/plug wire (on older engines)",
+      "Worn, fouled, or cracked spark plug on cylinder 5",
+      "Dirty, sticking, or electrically open fuel injector",
+      "Collapsed lifter or cam lobe wear (watch out on AFM/MDS cylinder-deactivation V8s)",
+      "Low cylinder 5 compression or intake gasket leak"
+    ],
+    "nextSteps": [
+      "Double-check your engine's cylinder numbering map—V6/V8 transverse layouts often hide bank 1 against the firewall.",
+      "Swap the coil pack (or plug wire) on cylinder 5 with an easily reached neighbor cylinder.",
+      "Inspect the spark plug condition and oil fouling inside the plug well.",
+      "Listen for an injector tick and watch live misfire counters while revving gently.",
+      "If coil, plug, and injector all check out—especially on a GM AFM or Dodge MDS V8—check for a collapsed lifter or flat cam lobe."
+    ],
+    "tools": ["OBD-II scanner with live data", "Spark plug socket & wobble extensions", "Torque wrench", "Compression tester"],
+    "safetyNote": "Never drive hard on a flashing check engine light—unburned fuel overheats the catalytic converter rapidly.",
+    "relatedCodes": ["P0300", "P0304", "P0306", "P0308"],
+    "relatedTopics": ["engine-misfire"],
+    "relatedTips": ["why-check-engine-light-turns-on-what-to-do-first", "smart-ways-to-lower-car-repair-bills"],
+    "faqs": [
+      {
+        "question": "Why is cylinder 5 so hard to reach on some V6 cars?",
+        "answer": "Transverse V6 engines tuck one bank under the intake plenum against the firewall—worth checking before ordering parts so you replace any hidden gaskets once."
+      },
+      {
+        "question": "Can a bad lifter cause P0305?",
+        "answer": "Yes, particularly on engines with Active Fuel Management / cylinder deactivation that disable specific cylinders at highway cruise."
+      },
+      {
+        "question": "How do I test if it's just a bad coil?",
+        "answer": "Swap it with a known-good cylinder and re-scan. If P0305 shifts to the new cylinder number, the coil is bad."
+      }
+    ]
+  },
+  "P0306": {
+    "code": "P0306",
+    "title": "Cylinder 6 Misfire Detected",
+    "system": "Powertrain / Ignition & Fuel",
+    "severity": "High",
+    "canDrive": "Short low-load drives only if the light stays steady. Stop right away if it flashes.",
+    "summary": "Cylinder 6 isn't contributing cleanly. On inline-6 and rear-bank V6 engines, cylinder 6 lives at the very back where heat builds up and oil leaks love to drip into the plug tube—check for oil or a split coil boot before assuming internal damage.",
+    "symptoms": [
+      "Engine shudders at idle and lacks smoothness",
+      "Check engine light steady or flashing under throttle",
+      "Raw fuel smell from exhaust",
+      "Hesitation off the line"
+    ],
+    "causes": [
+      "Failed ignition coil pack or cracked spark plug boot",
+      "Oil-soaked or worn cylinder 6 spark plug",
+      "Clogged or failed fuel injector on cylinder 6",
+      "Heat-brittle wiring connector near the rear firewall",
+      "Valve/compression loss or leaking rear intake gasket"
+    ],
+    "nextSteps": [
+      "Confirm cylinder 6 location on your exact engine before tearing into anything.",
+      "Swap coil 6 with an accessible front cylinder and check if the misfire number moves.",
+      "Pull plug 6 and check the tube for standing engine oil from a leaking valve cover gasket.",
+      "Inspect the injector harness and listen for crisp clicking.",
+      "Run a compression check if ignition and fuel both pass."
+    ],
+    "tools": ["OBD-II scanner", "Swivel spark plug socket", "Torque wrench", "Flashlight", "Compression gauge"],
+    "safetyNote": "Let the engine cool down completely before reaching near the firewall exhaust area, and shut down if the check engine light flashes.",
+    "relatedCodes": ["P0300", "P0305", "P0307", "P0308"],
+    "relatedTopics": ["engine-misfire", "oil-leaks"],
+    "relatedTips": ["why-check-engine-light-turns-on-what-to-do-first", "fluid-check-basics-oil-coolant-brake-fluid"],
+    "faqs": [
+      {
+        "question": "If I find oil in cylinder 6's spark plug well, do I just replace the plug?",
+        "answer": "Replace the valve cover gasket and spark plug tube seals too, or fresh oil will foul the new plug and coil boot right back out."
+      },
+      {
+        "question": "On a V6, is it smart to replace all rear-bank plugs together?",
+        "answer": "Yes—if you have to pull the upper intake plenum to reach cylinder 6, do all three rear plugs and coils while you're in there."
+      },
+      {
+        "question": "Can a cracked coil make P0306 come and go?",
+        "answer": "Very common—coils often break down only once thoroughly heat-soaked or under damp morning air."
+      }
+    ]
+  },
+  "P0307": {
+    "code": "P0307",
+    "title": "Cylinder 7 Misfire Detected",
+    "system": "Powertrain / Ignition & Fuel",
+    "severity": "High",
+    "canDrive": "Okay briefly at light throttle with a solid light. If the light blinks or you hear ticking/clacking from the valvetrain, shut it off right away.",
+    "summary": "Cylinder 7 (V8/V10/V12 engines) is misfiring. On GM LS/LT Vortec V8s, P0307 is famous for two wildly different extremes: a simple $20 plug wire / foul plug, or a collapsed AFM lifter—so always check ignition first and listen carefully for lifter tick.",
+    "symptoms": [
+      "Lumpy V8 idle and shaky cab at red lights",
+      "Check engine light steady or flashing under towing/climbing load",
+      "Metallic top-end tick if a lifter collapsed",
+      "Unburned fuel smell and lower MPG"
+    ],
+    "causes": [
+      "Worn spark plug or heat-baked spark plug wire",
+      "Failing cylinder 7 ignition coil",
+      "Stuck or clogged fuel injector",
+      "Collapsed hydraulic lifter / worn cam lobe (especially AFM/DOD V8 trucks)",
+      "Intake manifold or head gasket leak"
+    ],
+    "nextSteps": [
+      "Check cylinder 7's plug wire or coil boot for burn marks—rear V8 exhaust headers love to bake wires.",
+      "Swap the coil (and wire if equipped) with another cylinder to verify ignition health.",
+      "Inspect spark plug 7 for oil burning or heavy gap wear.",
+      "Listen with the hood open for a rhythmic metallic tap from the valve cover.",
+      "Run a compression or relative-compression check if fresh ignition parts don't clear it."
+    ],
+    "tools": ["OBD-II scanner", "Spark plug socket & swivel extensions", "Torque wrench", "Mechanic's stethoscope", "Compression tester"],
+    "safetyNote": "Stop driving immediately if the check engine light flashes or you hear loud knocking/clattering from the top end.",
+    "relatedCodes": ["P0300", "P0306", "P0308"],
+    "relatedTopics": ["engine-misfire"],
+    "relatedTips": ["why-cars-squeak-rattle-hum-urgent-vs-normal", "why-check-engine-light-turns-on-what-to-do-first"],
+    "faqs": [
+      {
+        "question": "Why does P0307 pop up so often on Chevy/GMC 5.3L V8s?",
+        "answer": "Cylinder 7 is one of the deactivated AFM cylinders and sits right by the firewall—both fouled plugs/wires and stuck lifters happen frequently there."
+      },
+      {
+        "question": "Can a bad spark plug wire still look fine on the outside?",
+        "answer": "Yes. Internal resistance breaks or hairline carbon tracks on the ceramic end often hide under the metal heat shield."
+      },
+      {
+        "question": "Should I run fuel injector cleaner first?",
+        "answer": "It rarely hurts, though swapping the coil/plug takes 15 minutes and gives you a real yes-or-no answer."
+      }
+    ]
+  },
+  "P0308": {
+    "code": "P0308",
+    "title": "Cylinder 8 Misfire Detected",
+    "system": "Powertrain / Ignition & Fuel",
+    "severity": "High",
+    "canDrive": "Easy short trips only if the light stays solid. Stop immediately if it flashes or the engine starts ticking loudly.",
+    "summary": "Cylinder 8 is dropping combustion on a V8/V10/V12 engine. Like cylinder 7, cylinder 8 lives buried at the back corner next to hot exhaust headers—burned plug boots, oil leaks, and hard-to-reach spark plugs people skipped during the last tune-up are constant culprits.",
+    "symptoms": [
+      "Shaky uneven V8 idle and hesitation under load",
+      "Check engine light glowing solid or blinking",
+      "Strong raw gas smell from the tailpipe",
+      "Noticeable power drop while towing or passing"
+    ],
+    "causes": [
+      "Old skipped spark plug (back-corner plugs often get ignored during DIY tune-ups)",
+      "Burnt spark plug wire or dead cylinder 8 ignition coil",
+      "Oil leaking from the rear valve cover into the plug boot",
+      "Clogged or stuck fuel injector",
+      "Valve/lifter failure or low compression on cylinder 8"
+    ],
+    "nextSteps": [
+      "Inspect the rear corner boot and wire closely for melted rubber or arcing marks.",
+      "Swap coil 8 with an easy front cylinder and check if the misfire number moves.",
+      "Pull spark plug 8—if it looks way older than the front plugs, a previous owner probably skipped changing it.",
+      "Check for oil seeping out of the rear valve cover edge right onto the coil/plug.",
+      "Verify injector click and run a compression check if ignition checks out clean."
+    ],
+    "tools": ["OBD-II scanner", "Swivel spark plug socket & locking extensions", "Torque wrench", "Flashlight", "Compression gauge"],
+    "safetyNote": "Never force a wrench on a hot exhaust manifold corner—let it cool down. Pull over immediately if the check engine light flashes.",
+    "relatedCodes": ["P0300", "P0307", "P0305", "P0306"],
+    "relatedTopics": ["engine-misfire"],
+    "relatedTips": ["easy-diy-car-jobs-under-an-hour", "why-check-engine-light-turns-on-what-to-do-first"],
+    "faqs": [
+      {
+        "question": "Why is cylinder 8 notorious for misfiring?",
+        "answer": "It sits tucked right under the cowl on most trucks and sedans—tough to reach, hotter than the front cylinders, and frequently skipped during plug changes."
+      },
+      {
+        "question": "Can a cracked coil cause P0308 only when hot?",
+        "answer": "Yes. Heat opens tiny cracks inside the coil epoxy, letting spark leak out once the bay warms up."
+      },
+      {
+        "question": "Is driving with P0308 safe for a long road trip?",
+        "answer": "No. Extended misfires dump unburned fuel straight into the bank 2 catalytic converter and can melt it down."
+      }
+    ]
+  },
+  "P0335": {
+    "code": "P0335",
+    "title": "Crankshaft Position Sensor A Circuit",
+    "system": "Powertrain / Timing & Ignition",
+    "severity": "High",
+    "canDrive": "Usually you can't—a dead crank signal makes the car stall out or crank endlessly without firing. If it's intermittent and stalls randomly, get it towed before it dies in an intersection.",
+    "summary": "The crankshaft position sensor tells the computer how fast the engine is spinning and exactly when to fire spark and fuel. When that signal vanishes (P0335), the engine loses its heartbeat—it'll crank nicely all day and never catch, or quit dead the second it gets hot.",
+    "symptoms": [
+      "Engine cranks strongly but won't start at all",
+      "Stalls randomly when fully warmed up, then magically restarts after cooling down 20 minutes",
+      "Tachometer needle stays dead on zero while cranking",
+      "Check engine light with hard starts or bucking"
+    ],
+    "causes": [
+      "Heat-failed crankshaft position sensor (classic hot-soak failure)",
+      "Oil-soaked or frayed wiring harness near the lower block or starter",
+      "Broken connector clip backing off the sensor",
+      "Damaged flywheel/flexplate reluctor wheel or metallic debris stuck to sensor tip",
+      "Severe timing chain slack (sometimes sets P0016 alongside it)"
+    ],
+    "nextSteps": [
+      "Watch the tachometer needle (or live RPM PID on your scanner) while cranking. Zero RPM while the starter spins strongly is a smoking gun for a dead crank sensor signal.",
+      "Inspect the sensor plug for oil saturation, heat-brittle wires, or chafing against exhaust pipes.",
+      "Check the sensor tip for rust scale or metal shavings stuck to its magnet.",
+      "If using a 3-wire Hall-effect sensor, confirm 5V/12V reference power and solid ground before buying a new sensor.",
+      "Replace with an OE-quality sensor—cheap off-brand crank sensors are notorious for DOA or rough-running issues."
+    ],
+    "tools": ["OBD-II scanner with live RPM", "Digital multimeter", "Floor jack & jack stands", "Metric sockets", "Flashlight"],
+    "safetyNote": "Stay clear of belts and fans while checking cranking signals. If the engine dies unexpectedly while driving, shift to Neutral and steer carefully to the shoulder.",
+    "relatedCodes": ["P0016", "P0017", "P0230", "P0615"],
+    "relatedTopics": ["starting-problems"],
+    "relatedTips": ["what-to-keep-in-your-car-emergency-kit", "safe-jacking-and-lifting-rules-for-diy-drivers"],
+    "faqs": [
+      {
+        "question": "Why does my car start fine cold, die when warm, then start again after sitting?",
+        "answer": "Internal windings inside a dying crank sensor open up once heat-soaked, then shrink back together and make contact after cooling down."
+      },
+      {
+        "question": "Are cheap aftermarket crank sensors okay to use?",
+        "answer": "Crank and cam sensors are one place mechanics almost always buy OE/OEM. Off-brand units trigger hard starts and phantom misfires way too often."
+      },
+      {
+        "question": "Does a new crank sensor need a relearn?",
+        "answer": "Many GM, Ford, and Nissan vehicles require a quick crankshaft variation relearn with a scan tool after replacement so misfire detection stays accurate."
+      }
+    ]
+  }
+}

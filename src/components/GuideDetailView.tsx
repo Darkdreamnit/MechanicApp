@@ -2712,6 +2712,8 @@ export function GuideDetailView({
           diagnosticSteps={diagnosticSteps}
           relatedCodes={relatedObdCodes}
           onOpenGuide={onOpenGuide}
+          isAdmin={isAdmin}
+          onEditGuide={isAdmin ? onEditGuide : undefined}
           onOpenObdCode={onOpenObdCode}
           exploreAllLabel={
             onSelectVehicleFixes && activeVehicle

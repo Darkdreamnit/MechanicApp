@@ -3563,5 +3563,316 @@ service cloud.firestore {
         incoming().updatedAt == request.time;
       allow delete: if false;
     }
+
+    // 61. SEO Site Audit Snapshots (Admin-only)
+    function isValidSeoAudit(data) {
+      return data.keys().hasAll([
+          'id', 'mode', 'pagesCrawled', 'score', 'criticalCount', 'highCount',
+          'mediumCount', 'lowCount', 'passedCount', 'summaryJson', 'createdBy', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'mode', 'pagesCrawled', 'score', 'criticalCount', 'highCount',
+          'mediumCount', 'lowCount', 'passedCount', 'summaryJson', 'createdBy', 'createdAt'
+        ]) &&
+        isValidId(data.id) &&
+        data.mode in ['full', 'quick', 'single', 'scheduled'] &&
+        data.pagesCrawled is int && data.pagesCrawled >= 0 && data.pagesCrawled <= 50000 &&
+        data.score is int && data.score >= 0 && data.score <= 100 &&
+        data.criticalCount is int && data.criticalCount >= 0 && data.criticalCount <= 50000 &&
+        data.highCount is int && data.highCount >= 0 && data.highCount <= 50000 &&
+        data.mediumCount is int && data.mediumCount >= 0 && data.mediumCount <= 50000 &&
+        data.lowCount is int && data.lowCount >= 0 && data.lowCount <= 50000 &&
+        data.passedCount is int && data.passedCount >= 0 && data.passedCount <= 50000 &&
+        data.summaryJson is string && data.summaryJson.size() >= 2 && data.summaryJson.size() <= 450000 &&
+        isValidId(data.createdBy) &&
+        data.createdAt is timestamp;
+    }
+
+    match /seo_audits/{auditId} {
+      allow get, list: if isAdmin();
+      allow create: if isAdmin() &&
+        isValidId(auditId) &&
+        isValidSeoAudit(incoming()) &&
+        incoming().id == auditId &&
+        incoming().createdBy == request.auth.uid &&
+        incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isAdmin() && isValidId(auditId);
+    }
+
+    // 62. SEO Action Center Tasks (Admin-only)
+    function isValidSeoActionTask(data) {
+      return data.keys().hasAll([
+          'id', 'source', 'severity', 'title', 'description', 'targetUrl',
+          'status', 'effort', 'updatedBy', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'source', 'severity', 'title', 'description', 'targetUrl',
+          'entityType', 'entityId', 'recommendedFix', 'whyItMatters',
+          'status', 'effort', 'updatedBy', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        data.source in ['site_audit', 'internal_links', 'image_seo', 'schema', 'page_speed', 'gsc', 'manual'] &&
+        data.severity in ['critical', 'high', 'medium', 'low'] &&
+        data.title is string && data.title.size() >= 2 && data.title.size() <= 180 &&
+        data.description is string && data.description.size() <= 1000 &&
+        data.targetUrl is string && data.targetUrl.size() <= 300 &&
+        (!('entityType' in data) || (data.entityType is string && data.entityType.size() <= 40)) &&
+        (!('entityId' in data) || (data.entityId is string && data.entityId.size() <= 128)) &&
+        (!('recommendedFix' in data) || (data.recommendedFix is string && data.recommendedFix.size() <= 1000)) &&
+        (!('whyItMatters' in data) || (data.whyItMatters is string && data.whyItMatters.size() <= 1000)) &&
+        data.status in ['pending', 'completed', 'dismissed'] &&
+        data.effort in ['quick', 'medium', 'deep'] &&
+        isValidId(data.updatedBy) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    match /seo_action_tasks/{taskId} {
+      allow get, list: if isAdmin();
+      allow create: if isAdmin() &&
+        isValidId(taskId) &&
+        isValidSeoActionTask(incoming()) &&
+        incoming().id == taskId &&
+        incoming().updatedBy == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isAdmin() &&
+        isValidId(taskId) &&
+        isValidSeoActionTask(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedBy == request.auth.uid &&
+        incoming().updatedAt == request.time;
+      allow delete: if isAdmin() && isValidId(taskId);
+    }
+
+    // 63. SEO Keyword Database (Admin-only)
+    function isValidSeoKeyword(data) {
+      return data.keys().hasAll([
+          'id', 'keyword', 'intent', 'source', 'clusterTopic',
+          'updatedBy', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'keyword', 'intent', 'source', 'clusterTopic', 'targetUrl', 'notes',
+          'searchVolume', 'keywordDifficulty', 'cpc', 'lastSyncedAt',
+          'updatedBy', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        data.keyword is string && data.keyword.size() >= 1 && data.keyword.size() <= 160 &&
+        data.intent in ['informational', 'commercial', 'transactional', 'navigational', 'question'] &&
+        data.source in ['provider_api', 'csv_import', 'gsc', 'ai_ideation', 'manual'] &&
+        data.clusterTopic is string && data.clusterTopic.size() <= 140 &&
+        (!('targetUrl' in data) || (data.targetUrl is string && data.targetUrl.size() <= 300)) &&
+        (!('notes' in data) || (data.notes is string && data.notes.size() <= 500)) &&
+        (!('searchVolume' in data) || (data.searchVolume is number && data.searchVolume >= 0 && data.searchVolume <= 100000000)) &&
+        (!('keywordDifficulty' in data) || (data.keywordDifficulty is number && data.keywordDifficulty >= 0 && data.keywordDifficulty <= 100)) &&
+        (!('cpc' in data) || (data.cpc is number && data.cpc >= 0 && data.cpc <= 10000)) &&
+        (!('lastSyncedAt' in data) || (data.lastSyncedAt is string && data.lastSyncedAt.size() <= 60)) &&
+        isValidId(data.updatedBy) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    match /seo_keywords/{keywordId} {
+      allow get, list: if isAdmin();
+      allow create: if isAdmin() &&
+        isValidId(keywordId) &&
+        isValidSeoKeyword(incoming()) &&
+        incoming().id == keywordId &&
+        incoming().updatedBy == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isAdmin() &&
+        isValidId(keywordId) &&
+        isValidSeoKeyword(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedBy == request.auth.uid &&
+        incoming().updatedAt == request.time;
+      allow delete: if isAdmin() && isValidId(keywordId);
+    }
+
+    // 64. SEO Rank Targets (Admin-only)
+    function isValidSeoRankTarget(data) {
+      return data.keys().hasAll([
+          'id', 'keyword', 'targetUrl', 'intent', 'country', 'device',
+          'historyJson', 'updatedBy', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'keyword', 'targetUrl', 'intent', 'country', 'device',
+          'currentPosition', 'previousPosition', 'gscClicks', 'gscImpressions',
+          'gscCtr', 'gscAvgPosition', 'source', 'lastCheckedAt', 'historyJson',
+          'updatedBy', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        data.keyword is string && data.keyword.size() >= 1 && data.keyword.size() <= 160 &&
+        data.targetUrl is string && data.targetUrl.size() <= 300 &&
+        data.intent in ['informational', 'commercial', 'transactional', 'navigational', 'question'] &&
+        data.country is string && data.country.size() >= 2 && data.country.size() <= 16 &&
+        data.device in ['desktop', 'mobile'] &&
+        data.historyJson is string && data.historyJson.size() >= 2 && data.historyJson.size() <= 30000 &&
+        (!('currentPosition' in data) || (data.currentPosition is number && data.currentPosition >= 0 && data.currentPosition <= 500)) &&
+        (!('previousPosition' in data) || (data.previousPosition is number && data.previousPosition >= 0 && data.previousPosition <= 500)) &&
+        (!('gscClicks' in data) || (data.gscClicks is number && data.gscClicks >= 0)) &&
+        (!('gscImpressions' in data) || (data.gscImpressions is number && data.gscImpressions >= 0)) &&
+        (!('gscCtr' in data) || (data.gscCtr is number && data.gscCtr >= 0 && data.gscCtr <= 100)) &&
+        (!('gscAvgPosition' in data) || (data.gscAvgPosition is number && data.gscAvgPosition >= 0 && data.gscAvgPosition <= 500)) &&
+        (!('source' in data) || (data.source is string && data.source.size() <= 40)) &&
+        (!('lastCheckedAt' in data) || (data.lastCheckedAt is string && data.lastCheckedAt.size() <= 60)) &&
+        isValidId(data.updatedBy) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    match /seo_rank_targets/{targetId} {
+      allow get, list: if isAdmin();
+      allow create: if isAdmin() &&
+        isValidId(targetId) &&
+        isValidSeoRankTarget(incoming()) &&
+        incoming().id == targetId &&
+        incoming().updatedBy == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isAdmin() &&
+        isValidId(targetId) &&
+        isValidSeoRankTarget(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedBy == request.auth.uid &&
+        incoming().updatedAt == request.time;
+      allow delete: if isAdmin() && isValidId(targetId);
+    }
+
+    // 65. Structured Data Schema Configs (public get/list for SSR & client JSON-LD, admin write)
+    function isValidSeoSchemaConfig(data) {
+      return data.keys().hasAll([
+          'id', 'pathKey', 'schemaType', 'enabled', 'jsonLdString', 'updatedBy', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'pathKey', 'schemaType', 'enabled', 'jsonLdString', 'notes', 'updatedBy', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        data.pathKey is string && data.pathKey.size() >= 1 && data.pathKey.size() <= 160 &&
+        data.schemaType in [
+          'Article', 'BlogPosting', 'HowTo', 'BreadcrumbList',
+          'Organization', 'WebSite', 'WebPage', 'Person', 'VideoObject', 'FAQPage'
+        ] &&
+        data.enabled is bool &&
+        data.jsonLdString is string && data.jsonLdString.size() >= 2 && data.jsonLdString.size() <= 50000 &&
+        (!('notes' in data) || (data.notes is string && data.notes.size() <= 400)) &&
+        isValidId(data.updatedBy) &&
+        data.updatedAt is timestamp;
+    }
+
+    match /seo_schema_configs/{schemaId} {
+      allow get, list: if true;
+      allow create, update: if isAdmin() &&
+        isValidId(schemaId) &&
+        isValidSeoSchemaConfig(incoming()) &&
+        incoming().id == schemaId &&
+        incoming().updatedBy == request.auth.uid &&
+        incoming().updatedAt == request.time;
+      allow delete: if isAdmin() && isValidId(schemaId);
+    }
+
+    // 66. Robots.txt Active & Version History (active readable publicly for SSR /robots.txt, versions admin-only)
+    function isValidSeoRobotsVersion(data) {
+      return data.keys().hasAll(['id', 'content', 'label', 'updatedBy', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'content', 'label', 'updatedBy', 'createdAt', 'updatedAt']) &&
+        isValidId(data.id) &&
+        data.content is string && data.content.size() >= 1 && data.content.size() <= 20000 &&
+        data.label is string && data.label.size() >= 1 && data.label.size() <= 120 &&
+        isValidId(data.updatedBy) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    match /seo_robots_versions/{versionId} {
+      allow get: if isValidId(versionId) && (versionId == 'active' || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isAdmin() &&
+        isValidId(versionId) &&
+        isValidSeoRobotsVersion(incoming()) &&
+        incoming().id == versionId &&
+        incoming().updatedBy == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isAdmin() &&
+        isValidId(versionId) &&
+        isValidSeoRobotsVersion(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedBy == request.auth.uid &&
+        incoming().updatedAt == request.time;
+      allow delete: if isAdmin() && isValidId(versionId) && versionId != 'active';
+    }
+
+    // 67. Generated SEO Executive Reports (Admin-only)
+    function isValidSeoReport(data) {
+      return data.keys().hasAll(['id', 'cadence', 'title', 'dateRangeLabel', 'payloadJson', 'createdBy', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'cadence', 'title', 'dateRangeLabel', 'payloadJson', 'createdBy', 'createdAt']) &&
+        isValidId(data.id) &&
+        data.cadence in ['weekly', 'monthly', 'custom'] &&
+        data.title is string && data.title.size() >= 2 && data.title.size() <= 160 &&
+        data.dateRangeLabel is string && data.dateRangeLabel.size() >= 2 && data.dateRangeLabel.size() <= 80 &&
+        data.payloadJson is string && data.payloadJson.size() >= 2 && data.payloadJson.size() <= 180000 &&
+        isValidId(data.createdBy) &&
+        data.createdAt is timestamp;
+    }
+
+    match /seo_reports/{reportId} {
+      allow get, list: if isAdmin();
+      allow create: if isAdmin() &&
+        isValidId(reportId) &&
+        isValidSeoReport(incoming()) &&
+        incoming().id == reportId &&
+        incoming().createdBy == request.auth.uid &&
+        incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isAdmin() && isValidId(reportId);
+    }
+
+    // 68. SEO Automation Schedule, Property IDs & Logs (Admin-only)
+    function isValidSeoAutomationConfig(data) {
+      return data.keys().hasAll([
+          'id', 'weeklyAuditEnabled', 'weeklyAuditDay', 'rankAlertDropThreshold',
+          'weeklyReportEnabled', 'monthlyReportEnabled', 'cwvCheckEnabled',
+          'gscSiteUrl', 'ga4PropertyId', 'logsJson', 'updatedBy', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'weeklyAuditEnabled', 'weeklyAuditDay', 'rankAlertDropThreshold',
+          'weeklyReportEnabled', 'monthlyReportEnabled', 'cwvCheckEnabled',
+          'gscSiteUrl', 'ga4PropertyId', 'bingSiteUrl', 'lastAuditRunAt',
+          'nextAuditRunAt', 'logsJson', 'updatedBy', 'updatedAt'
+        ]) &&
+        data.id == 'global' &&
+        data.weeklyAuditEnabled is bool &&
+        data.weeklyAuditDay in ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'] &&
+        data.rankAlertDropThreshold is int && data.rankAlertDropThreshold >= 1 && data.rankAlertDropThreshold <= 50 &&
+        data.weeklyReportEnabled is bool &&
+        data.monthlyReportEnabled is bool &&
+        data.cwvCheckEnabled is bool &&
+        data.gscSiteUrl is string && data.gscSiteUrl.size() <= 200 &&
+        data.ga4PropertyId is string && data.ga4PropertyId.size() <= 60 &&
+        (!('bingSiteUrl' in data) || (data.bingSiteUrl is string && data.bingSiteUrl.size() <= 200)) &&
+        (!('lastAuditRunAt' in data) || (data.lastAuditRunAt is string && data.lastAuditRunAt.size() <= 60)) &&
+        (!('nextAuditRunAt' in data) || (data.nextAuditRunAt is string && data.nextAuditRunAt.size() <= 60)) &&
+        data.logsJson is string && data.logsJson.size() >= 2 && data.logsJson.size() <= 50000 &&
+        isValidId(data.updatedBy) &&
+        data.updatedAt is timestamp;
+    }
+
+    match /seo_automation_config/{configId} {
+      allow get: if isAdmin() && configId == 'global';
+      allow list: if false;
+      allow create, update: if isAdmin() &&
+        configId == 'global' &&
+        isValidSeoAutomationConfig(incoming()) &&
+        incoming().updatedBy == request.auth.uid &&
+        incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
   }
 }
+

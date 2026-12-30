@@ -2460,6 +2460,55 @@
         "type": "object"
       },
       "description": "Per-page layout configurations (public read, admin-only write)."
+    },
+    "/seo_audits/{auditId}": {
+      "schema": {
+        "type": "object"
+      },
+      "description": "Admin-only site crawl and SEO health audit snapshots with issue breakdown."
+    },
+    "/seo_action_tasks/{taskId}": {
+      "schema": {
+        "type": "object"
+      },
+      "description": "Admin-only prioritized SEO Action Center tasks and remediation state."
+    },
+    "/seo_keywords/{keywordId}": {
+      "schema": {
+        "type": "object"
+      },
+      "description": "Admin-only saved keyword research database, clusters, and imported CSV metrics."
+    },
+    "/seo_rank_targets/{targetId}": {
+      "schema": {
+        "type": "object"
+      },
+      "description": "Admin-only tracked keyword rank targets and SERP history."
+    },
+    "/seo_schema_configs/{schemaId}": {
+      "schema": {
+        "type": "object"
+      },
+      "description": "Custom JSON-LD structured data templates and per-route overrides (public read, admin write)."
+    },
+    "/seo_robots_versions/{versionId}": {
+      "schema": {
+        "type": "object"
+      },
+      "description": "Active robots.txt configuration and version history (public read for SSR, admin write)."
+    },
+    "/seo_reports/{reportId}": {
+      "schema": {
+        "type": "object"
+      },
+      "description": "Admin-only generated weekly/monthly SEO executive report snapshots."
+    },
+    "/seo_automation_config/{configId}": {
+      "schema": {
+        "type": "object"
+      },
+      "description": "Admin-only SEO automation schedule, non-secret property IDs (GSC/GA4), and task execution logs."
     }
   }
 }
+

@@ -98,6 +98,8 @@ interface VehicleLookupViewProps {
   siteSettings?: SiteSettings | null;
   guides?: RepairGuide[];
   onOpenGuide?: (guide: RepairGuide) => void;
+  isAdmin?: boolean;
+  onEditGuide?: (guide: RepairGuide) => void;
 }
 
 export function VehicleLookupView({
@@ -125,6 +127,8 @@ export function VehicleLookupView({
   siteSettings,
   guides = [],
   onOpenGuide,
+  isAdmin = false,
+  onEditGuide,
 }: VehicleLookupViewProps) {
   const { activeTheme, isManagedThemeActive } = useThemeManager();
   const [searchQuery, setSearchQuery] = useState('');
@@ -1403,6 +1407,8 @@ export function VehicleLookupView({
               subtitle={`Recommended guides matched to ${formatVehicleTitle(selectedVehicle)} and related platforms.`}
               matches={vehicleRecs}
               onOpenGuide={onOpenGuide}
+              isAdmin={isAdmin}
+              onEditGuide={isAdmin ? onEditGuide : undefined}
               placement="vehicle_profile"
             />
           );
